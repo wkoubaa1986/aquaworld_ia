@@ -1,8 +1,34 @@
+{% include "aquaworld_ia/public/js/assistant_outils.js" %}
+
 frappe.pages['documents-produit'].on_page_load = function(wrapper) {
   const page = frappe.ui.make_app_page({parent:wrapper,title:'Documents produit IA',single_column:true});
   // Static markup: CSS media-query braces must not pass through the Jinja-style compiler.
   $(frappe.templates.documents_produit).appendTo(page.main);
   wrapper.dp = new DocumentsProduit(page, $(page.main).find('.dp-root'));
+  // L'assistant de l'outil (29/11/2026) : il lit ce que la page affiche et prépare des actions à confirmer.
+  // Toute évolution de cette page se reporte dans sa notice — voir « Tenir l'assistant à jour » dans le README.
+  wrapper.assistant = new aquaworld_ia.AssistantOutil({
+    parent: wrapper, espace: 'documents_produit', bas: 84,
+    ecran: () => {
+      const dp=wrapper.dp;let modifie=false;
+      try{modifie=!!(dp.name&&dp.data&&dp.root.find('.dp-bar').length&&dp.unsaved());}catch{modifie=false;}
+      return {nom:dp.name||null,onglet:dp.activeTab,etape:dp.name?dp.activeStep:null,document:dp.current?.doc?.name||null,non_enregistre:modifie};
+    },
+    ouvrir: async b => {
+      const dp=wrapper.dp;
+      if(b.cible==='guide'){dp.openGuide();return true;}
+      if(b.cible==='dossier'&&b.nom===dp.name&&frappe.get_route()[0]==='documents-produit'){if(b.etape)dp.showStep(b.etape);return true;}
+      return false;
+    },
+    // Comme les boutons de la page : ce qui a changé est enregistré avant de lancer une action.
+    avant_action: async () => {const dp=wrapper.dp;if(dp.name&&dp.data&&dp.root.find('.dp-bar').length&&dp.unsaved())await dp.enregistrerTout();},
+    apres_action: async r => {
+      const dp=wrapper.dp;
+      if(r.ouvrir?.cible!=='dossier'||r.ouvrir.nom!==dp.name)return false;
+      try{sessionStorage.setItem('dp-step:'+dp.name,r.ouvrir.etape||'relire');}catch{/* l'étape par défaut s'ouvrira */}
+      await dp.ouvrir();return true;
+    },
+  });
 };
 frappe.pages['documents-produit'].on_page_show = function(wrapper) { if (wrapper.dp) wrapper.dp.ouvrir(); };
 const DP_API = 'aquaworld_ia.documents_produit.service.';

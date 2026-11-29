@@ -10,6 +10,7 @@
 {% include "aquaworld_ia/public/js/studio_emballage/maquette_3d.js" %}
 {% include "aquaworld_ia/public/js/studio_emballage/editeur_lignes.js" %}
 {% include "aquaworld_ia/public/js/studio_emballage/aplats.js" %}
+{% include "aquaworld_ia/public/js/assistant_outils.js" %}
 
 // Studio emballage — la page plein écran pour concevoir un emballage.
 //
@@ -19,6 +20,33 @@
 frappe.pages["studio-emballage"].on_page_load = function (wrapper) {
 	frappe.ui.make_app_page({ parent: wrapper, title: __("Studio emballage"), single_column: true });
 	wrapper.studio = new StudioEmballage(wrapper);
+	// L'assistant de l'outil (29/11/2026) : il lit ce que la page affiche et prépare des actions à confirmer.
+	// Toute évolution de cette page se reporte dans sa notice — voir « Tenir l'assistant à jour » dans le README.
+	wrapper.assistant = new aquaworld_ia.AssistantOutil({
+		parent: wrapper, espace: "studio_emballage",
+		ecran: () => {
+			const s = wrapper.studio;
+			return { nom: s.nom || null, etape: s.nom ? String(s.etape) : null, vue: s.onglet };
+		},
+		ouvrir: async b => {
+			const s = wrapper.studio;
+			if (b.cible !== "design" || b.nom !== s.nom || frappe.get_route()[0] !== "studio-emballage") return false;
+			if (b.etape) { s.etape = +b.etape; s.rendre(); }
+			return true;
+		},
+		// Comme les boutons de la page : les saisies en cours sont enregistrées avant de lancer une action.
+		avant_action: async () => { if (wrapper.studio.nom) await wrapper.studio.attendre_sauvegardes(); },
+		apres_action: async (r, p) => {
+			const s = wrapper.studio;
+			if (r.ouvrir?.cible !== "design" || r.ouvrir.nom !== s.nom) return false;
+			await s.recharger();
+			if (r.ouvrir.etape) s.etape = +r.ouvrir.etape;
+			s.rendre();
+			if (p.action === "composer_pdf") s.suivre();
+			if (p.action === "proposer_textes") s.dialogue_textes(true);
+			return true;
+		},
+	});
 	// Le conteneur Frappe émet « hide » sans appeler automatiquement on_page_hide.
 	$(wrapper).on("hide.studioEmballage", e => {
 		if (e.target === wrapper) frappe.pages["studio-emballage"].on_page_hide(wrapper);

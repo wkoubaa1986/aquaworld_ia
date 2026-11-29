@@ -1,0 +1,169 @@
+"""Les quatre routes de l'assistant des écrans : état, question, confirmation, annulation.
+
+L'assistant est un invité de l'écran : il faut pouvoir ouvrir l'outil (lecture du type de document) pour lui parler,
+et tout ce qu'il lit ou prépare passe par les droits de l'utilisateur connecté. Le modèle ne reçoit aucun moyen
+d'écrire ; seule `confirmer`, appelée par le clic de l'employé, exécute une action.
+"""
+
+from __future__ import annotations
+
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import nowdate
+
+from aquaworld_ia.assistant import actions as A
+from aquaworld_ia.assistant import guide as G
+from aquaworld_ia.assistant import limites, moteur, outils
+
+INDISPONIBLE = "L’assistant n’a pas pu répondre pour le moment. Réessayez dans quelques instants."
+
+
+def _espace(espace) -> dict:
+	if espace not in G.ESPACES:
+		frappe.throw(_("Assistant inconnu."))
+	frappe.has_permission(G.ESPACES[espace]["doctype"], "read", throw=True)
+	return G.ESPACES[espace]
+
+
+def _ecran(espace: str, brut) -> dict:
+	"""Ce que la page dit de son état, réduit à quelques valeurs sûres. Tout le reste est relu par le serveur."""
+	if isinstance(brut, str):
+		if len(brut) > 4000:
+			frappe.throw(_("Le contexte de la page est trop long : rechargez la page."))
+		try:
+			brut = json.loads(brut or "{}")
+		except ValueError:
+			brut = {}
+	if not isinstance(brut, dict):
+		brut = {}
+
+	def texte(cle):
+		valeur = brut.get(cle)
+		return valeur.strip()[:140] if isinstance(valeur, str) and valeur.strip() else None
+
+	ecran = {"nom": texte("nom"), "document": texte("document")}
+	etape = str(brut.get("etape") or "")
+	ecran["etape"] = etape if etape in outils.ETAPES[espace] else None
+	ecran["onglet"] = brut.get("onglet") if brut.get("onglet") in ("fiche", "manuel") else None
+	ecran["vue"] = brut.get("vue") if brut.get("vue") in ("plan", "artwork", "3d") else None
+	ecran["non_enregistre"] = bool(brut.get("non_enregistre"))
+	return ecran
+
+
+def _faits(espace: str, ecran: dict) -> dict:
+	"""L'écran actuel, relu : où est l'employé, et le bilan du dossier ou du design ouvert."""
+	from aquaworld_ia.assistant import lecture as L
+
+	infos = G.ESPACES[espace]
+	faits = {
+		"date": nowdate(),
+		"employe": frappe.db.get_value("User", frappe.session.user, "first_name") or "",
+		"outil": infos["outil"],
+		"peut_creer": bool(frappe.has_permission(infos["doctype"], "create")),
+	}
+	if not ecran.get("nom"):
+		faits["page"] = "liste (aucun dossier ouvert)" if espace == "documents_produit" else "aucun design ouvert"
+		return faits
+	try:
+		if espace == "documents_produit":
+			faits["page"] = "dossier ouvert"
+			faits["onglet"] = {"fiche": "Fiche technique", "manuel": "Manuel d’utilisation"}.get(ecran.get("onglet"))
+			faits["dossier_ouvert"] = L.voir_dossier(ecran["nom"])
+			faits["version_affichee"] = ecran.get("document")
+		else:
+			faits["page"] = "design ouvert"
+			faits["vue"] = {"plan": "Édition", "artwork": "Aperçu imprimé", "3d": "3D"}.get(ecran.get("vue"))
+			faits["design_ouvert"] = L.voir_design(ecran["nom"])
+		if ecran.get("etape"):
+			faits["etape_affichee"] = outils.ETAPES[espace][ecran["etape"]]
+		if ecran.get("non_enregistre"):
+			faits["modifications_non_enregistrees"] = True
+	except Exception:
+		# Document supprimé, droit retiré… : l'assistant répond quand même, sans le bilan.
+		frappe.clear_messages()
+		faits["page"] = "document illisible (supprimé ou non autorisé)"
+	return faits
+
+
+@frappe.whitelist()
+def etat(espace):
+	"""Ce que le panneau affiche à l'ouverture : disponible ou non, message d'accueil, questions proposées."""
+	infos = _espace(espace)
+	r = limites.reglages_assistant()
+	disponible = r["actif"] and limites.cle_presente()
+	return {
+		"disponible": disponible,
+		"outil": infos["outil"],
+		"amorces": list(infos["amorces"]),
+		"accueil": ("Bonjour ! Je vous aide à utiliser « %s » : posez votre question, ou choisissez-en une." % infos["outil"])
+		if disponible else "L’assistant n’est pas activé. Demandez au responsable (Aquaworld IA Réglages).",
+		"guide_detaille": bool(G.passages_espace(espace)) if "System Manager" in frappe.get_roles() else None,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def demander(espace, question, historique=None, ecran=None):
+	infos = _espace(espace)
+	r = limites.reglages_assistant()
+	# Un refus (assistant éteint, trop de questions, budget atteint) est une réponse de la discussion, pas une
+	# fenêtre d'erreur : l'employé le lit là où il a posé sa question.
+	try:
+		if not r["actif"] or not limites.cle_presente():
+			frappe.throw(_("L’assistant n’est pas activé. Demandez au responsable (Aquaworld IA Réglages)."))
+		try:
+			question = moteur.question_valide(question)
+			precedents = moteur.historique_valide(historique)
+		except moteur.EntreeInvalide as e:
+			frappe.throw(_(str(e)))
+		limites.compter_question(r)
+		limites.verifier_budget(r)
+	except frappe.ValidationError as e:
+		frappe.clear_messages()
+		return {"reponse": frappe.utils.strip_html(str(e)), "boutons": [], "proposition": None, "refus": True}
+
+	session = outils.Session(espace, _ecran(espace, ecran))
+	messages = moteur.messages_initiaux(G.notice(espace), _faits(espace, session.ecran), precedents, question)
+
+	def appeler(msgs, definitions, choix):
+		from aquaworld_ia.ia.chat import chat_outils
+
+		return chat_outils(msgs, fonctionnalite=infos["fonctionnalite"], modele=r["modele"], outils=definitions, choix=choix)
+
+	try:
+		sortie = moteur.converser(messages, outils.definitions(espace), appeler,
+		                          lambda nom, arguments: outils.executer(session, nom, arguments))
+	except Exception:
+		# Le journal garde le type de l'erreur ; ni la réponse du fournisseur ni la clé ne sont montrées.
+		frappe.log_error(title="Assistant : appel au modèle", message=frappe.get_traceback())
+		return {"reponse": INDISPONIBLE, "boutons": [], "proposition": None, "reessayer": True}
+	return {"reponse": sortie["reponse"], "boutons": session.boutons, "proposition": session.proposition}
+
+
+def _lisible(appel):
+	"""Un refus de l'outil (traitement en cours, dimensions manquantes…) revient comme un message de la discussion,
+	pas comme une fenêtre d'erreur."""
+	try:
+		return {"ok": True, **(appel() or {})}
+	except frappe.PermissionError:
+		frappe.clear_messages()
+		frappe.db.rollback()
+		return {"ok": False, "message": "Votre compte n’a pas le droit de faire cette action."}
+	except frappe.ValidationError as e:
+		frappe.clear_messages()
+		frappe.db.rollback()
+		return {"ok": False, "message": frappe.utils.strip_html(str(e))[:400] or "L’action a été refusée."}
+
+
+@frappe.whitelist(methods=["POST"])
+def confirmer(espace, jeton):
+	_espace(espace)
+	return _lisible(lambda: A.confirmer(jeton))
+
+
+@frappe.whitelist(methods=["POST"])
+def annuler(espace, jeton):
+	_espace(espace)
+	A.annuler(jeton)
+	return {"ok": True}

@@ -487,6 +487,66 @@ Standard, hors cache, contexte long et suppléments éventuels. Le tarif promoti
 Sol est annoncé jusqu’au 30/11/2026 et devra être revérifié. Les estimations d’images restent
 configurées par qualité et doivent être adaptées au modèle et à la taille employés.
 
+**Assistant des outils** (section du même nom dans les réglages) : la case **Activer l’assistant**, son modèle
+(vide = GPT-6 Luna, le moins cher de la grille), son **Budget mensuel de l’assistant (USD)** — 5 par défaut ; au-delà,
+l’assistant se met en pause jusqu’au mois suivant ; 0 = pas de budget propre — et le nombre de questions par employé,
+par heure (30) et par jour (100). Le plafond mensuel général s’applique aussi à l’assistant. Ses dépenses sont
+dans le journal sous « Assistant — Documents produit » et « Assistant — Studio emballage ».
+
+## Assistant des outils — v0.60.0
+
+Demande du 29/11/2026 : « un chatbot spécialisé qui aide mes employés à utiliser les outils, les guide et leur
+fait découvrir les fonctionnalités », pour **Documents produit IA** et **Studio emballage**, qui « peut voir la base
+de données », « peut exécuter les tâches » et utilise « un modèle OpenAI pas cher ».
+
+**Pour l’employé** : un bouton **Assistant** en bas à droite des deux pages ouvre une discussion (plein écran sur
+téléphone). Il pose sa question en français, ou choisit une des questions proposées. L’assistant :
+
+- **explique** l’écran et la marche à suivre, avec le nom exact des boutons ;
+- **regarde les données** à sa place : où en est le dossier ou le design ouvert (il le sait sans qu’on le lui dise),
+  les dossiers et designs existants, un article et ses variantes, les marques, langues, pictogrammes, en-têtes, la
+  dépense IA du mois ;
+- **ouvre le bon écran** : un bouton sous la réponse mène au dossier, au design ou à l’étape concernée ;
+- **prépare une action**, que l’employé **confirme d’un clic** dans une carte (ce qui sera fait, sur quoi, payant ou
+  gratuit, **Confirmer** / **Annuler**). Documents produit : créer le dossier d’un article, rédiger la fiche, le
+  manuel ou les deux, générer le PDF d’une version, la valider, la traduire, créer ou actualiser les fiches par
+  variante. Studio emballage : créer un design pour un article, dupliquer un design, composer le PDF imprimeur, faire
+  proposer les textes par l’IA.
+
+La discussion est gardée tant que l’onglet du navigateur reste ouvert ; **Nouvelle discussion** l’efface.
+L’assistant ne modifie jamais un texte, une mise en page ou une image à la place de l’employé : il dit où cliquer.
+
+**Ce qui protège** :
+
+- L’assistant n’a **aucun moyen d’écrire**. Ses outils lisent, affichent un bouton ou préparent une action. Une
+  action préparée est gardée dix minutes sur le serveur, liée à l’utilisateur ; le clic sur **Confirmer** appelle la
+  même fonction que le bouton de l’écran, avec ses contrôles (traitement déjà en cours, points à vérifier, plafond,
+  dimensions manquantes…). Un « oui » écrit dans la discussion ne confirme rien, et une confirmation ne sert qu’une fois.
+- Il ne voit **que ce que l’employé a le droit de voir** : chaque lecture passe par les droits du compte connecté.
+  Il faut pouvoir ouvrir l’outil pour lui parler.
+- **Coût borné** : un modèle économique imposé (jamais le modèle général), quatre appels au plus par question,
+  réponses courtes, limites par employé et budget mensuel propre. Mesuré le 29/11/2026 sur le dev : 0,0003 à
+  0,0012 USD par question (un dixième de centime au plus), réponse en 2 à 5 secondes.
+- La clé OpenAI ne quitte pas le serveur ; le journal ne garde ni les questions ni les réponses, seulement les
+  compteurs.
+
+**Comment il sait** : une notice par outil, courte, part à chaque question (`aquaworld_ia/assistant/notices/`), avec
+l’état relu de l’écran. Pour le détail, il cherche lui-même dans ce README (les sections de l’outil, sans les parties
+pour développeurs). C’est pourquoi **documenter une évolution ici suffit à la lui apprendre** — voir « Tenir
+l’assistant à jour » ci-dessous.
+
+**Organisation du code** :
+
+- `assistant/api.py` : les quatre routes (état, question, confirmation, annulation).
+- `assistant/moteur.py` : la conversation et ses bornes (pur, testé avec des réponses simulées).
+- `assistant/outils.py`, `lecture.py`, `actions.py` : les outils décrits au modèle, les lectures, les actions à confirmer.
+- `assistant/guide.py`, `notices/`, `couverture.py` : ce qu’il sait, et le registre qui l’oblige à suivre les écrans.
+- `assistant/limites.py` : réglages, fréquence, budget. `ia/chat.py` (`chat_outils`) : l’appel au modèle, journalisé.
+- `public/js/assistant_outils.js` : le panneau, inclus par les deux pages.
+
+Ajouter un assistant à un autre écran : une entrée dans `ESPACES` (`assistant/guide.py`), sa notice, ses outils et
+ses actions, sa fonctionnalité dans le Journal IA, et le branchement du panneau dans la page.
+
 ## Développement
 
 ```
@@ -500,6 +560,29 @@ node --test aquaworld_ia/tests/test_studio_emballage.js  # depuis le dossier de 
 
 Aucun DocType en fixtures : langues et pictogrammes sont semés (idempotents) par
 `aquaworld_ia.install.after_migrate`.
+
+### Tenir l’assistant à jour
+
+Règle du projet (demande du 29/11/2026 : « à chaque fois que je corrige ou j’améliore une fonctionnalité, le chatbot
+s’actualise ») : **une correction ou une amélioration de Documents produit IA ou du Studio emballage n’est terminée
+que lorsque l’assistant la connaît.** À chaque évolution d’un de ces écrans :
+
+1. **Décrire l’évolution dans ce README**, dans la section de l’outil, en mots d’utilisateur (où cliquer, ce qui se
+   passe). L’assistant y cherche le détail : c’est sa bibliothèque, lue à chaque question, sans rien redéployer d’autre.
+2. **Corriger la notice** `aquaworld_ia/assistant/notices/<outil>.md` si l’évolution change une étape, un bouton, une
+   règle ou ce qui coûte. Elle reste courte (elle part à chaque question) : le détail va dans le README.
+3. **Classer toute nouvelle fonction de l’écran** dans `aquaworld_ia/assistant/couverture.py`, et se demander si
+   l’assistant doit la lire (`lecture.py`) ou pouvoir la préparer (`actions.py`).
+4. **À chaque changement de version**, relire les deux notices puis reporter la version dans `NOTICES_RELUES_POUR`.
+
+Les tests le rappellent (`tests/test_assistant_notices.py`) : ils échouent si un bouton cité par une notice n’existe
+plus dans l’écran (renommé, supprimé), si une fonction de l’écran n’est pas classée, ou si les notices n’ont pas été
+relues pour la version en cours. Deux pièges vus en écrivant le panneau : un fichier inclus dans le script d’une page
+ne doit jamais citer la directive d’inclusion de Frappe, même en commentaire (la page entière ne charge plus), ni
+exiger le Desk à son chargement (les tests Node des pages le chargent sans navigateur).
+
+Essayer l’assistant sans navigateur, sur un site de développement (appels réels, une fraction de centime) : appeler
+`aquaworld_ia.assistant.api.demander(espace, question, ecran=…)` depuis une console, connecté comme un employé.
 
 ## Documents produit IA
 

@@ -54,7 +54,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Fonctionnalité",
-   "options": "Manuel\nEmballage texte\nEmballage image\nEmballage faces\nMockup 3D\nEmballage fond\nLogo IA\nManuel illustration\nManuel lecture\nManuel mise en page\nTampon IA\nEnquête écarts stock\nDocument produit — lecture\nDocument produit — rédaction\nDocument produit — fiche technique\nDocument produit — manuel\nDocument produit — traduction",
+   "options": "Manuel\nEmballage texte\nEmballage image\nEmballage faces\nMockup 3D\nEmballage fond\nLogo IA\nManuel illustration\nManuel lecture\nManuel mise en page\nTampon IA\nEnquête écarts stock\nDocument produit — lecture\nDocument produit — rédaction\nDocument produit — fiche technique\nDocument produit — manuel\nDocument produit — traduction\nAssistant — Documents produit\nAssistant — Studio emballage",
    "read_only": 1
   },
   {
@@ -208,7 +208,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-10-06 12:00:00.000000",
+ "modified": "2026-11-29 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aquaworld IA",
  "name": "Journal IA",

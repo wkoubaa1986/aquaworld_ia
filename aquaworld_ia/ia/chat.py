@@ -125,3 +125,44 @@ def chat_json_image(system: str, user: str, image_png: bytes, *, fonctionnalite:
 		return json.loads(texte)
 	except Exception:
 		frappe.throw(_("Réponse IA illisible : {0}").format((texte or "")[:300]))
+
+
+#: Modèles qui raisonnent par défaut : l'assistant des écrans leur demande une réponse directe.
+_PREFIXES_RAISONNEURS = ("gpt-6-", "gpt-6.1-", "gpt-5.6-")
+
+
+def chat_outils(messages: list, *, fonctionnalite: str, modele: str, outils: list | None = None,
+                choix: str = "auto", max_completion_tokens: int = 700, delai: float = 40.0) -> dict:
+	"""Un tour de conversation où le modèle peut demander des outils (assistant des écrans, 29/11/2026).
+
+	-> {"content": texte ou None, "tool_calls": [{"id", "name", "arguments"}], "finish_reason"}.
+	Le modèle est imposé par l'appelant (un modèle économique, jamais le modèle général de l'app), sans reprise
+	automatique et avec une réponse bornée : le coût d'une question reste prévisible. Le journal ne garde que les
+	compteurs et le type de l'erreur, jamais la question ni la réponse du fournisseur.
+	"""
+	client, _, _ = client_et_modele("texte", fonctionnalite=fonctionnalite)
+	params = {"model": modele, "messages": messages, "store": False, "max_completion_tokens": max_completion_tokens}
+	if outils:
+		params.update(tools=outils, tool_choice=choix)
+	if modele.startswith(_PREFIXES_RAISONNEURS):
+		params["reasoning_effort"] = "none"
+	debut = time.monotonic()
+	reponse = None
+	erreur = None
+	try:
+		reponse = client.with_options(timeout=delai, max_retries=0).chat.completions.create(**params)
+		choisi = reponse.choices[0]
+		return {
+			"content": choisi.message.content,
+			"finish_reason": choisi.finish_reason,
+			"tool_calls": [{"id": a.id, "name": a.function.name, "arguments": a.function.arguments}
+			               for a in (getattr(choisi.message, "tool_calls", None) or [])
+			               if getattr(a, "function", None)],
+		}
+	except Exception as exc:
+		erreur = type(exc).__name__
+		raise
+	finally:
+		journal.enregistrer(fonctionnalite=fonctionnalite, appel="chat", modele=modele,
+		                    usage=getattr(reponse, "usage", None),
+		                    duree_ms=(time.monotonic() - debut) * 1000, erreur=erreur)
