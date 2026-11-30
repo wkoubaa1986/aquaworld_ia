@@ -412,7 +412,7 @@ de fichiers (`transfert.exporter_travail` emporte tout : des centaines de Mo pou
 À l’étape **Contenus**, sous l’image, **Modifier** ouvre « Modifier l’image » ; le bouton
 **Améliorer la résolution · gratuit** n’y figure que pour une image en pixels (PNG, JPG) — une image
 vectorielle (SVG, par exemple une photo passée par « SVG couleur ») est nette à toute taille et n’a pas
-ce bouton. Choisir ×2 ou ×4 :
+ce bouton, et la fenêtre le dit (v0.61.3). Choisir ×2 ou ×4 :
 **Photo · IA locale** utilise FSRCNN sur CPU, gratuitement, sans envoyer de photo à une API ;
 **agrandissement fidèle** utilise Lanczos, adapté aux logos et certifications. Comparer les deux
 images avec le zoom puis cliquer **Utiliser cette image**. L’original reste en médiathèque.

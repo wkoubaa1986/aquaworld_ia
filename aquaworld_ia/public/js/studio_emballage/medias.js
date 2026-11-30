@@ -293,7 +293,8 @@ class StudioMedias {
 		actions.push({ id: "garder", label: __("Garder en bibliothèque") }, { id: "retirer", label: __("Retirer du design") });
 		const dlg = new frappe.ui.Dialog({ title: __("Modifier l’image"), fields: [{ fieldtype: "HTML", fieldname: "outils", options:
 			`<img src="${esc(url)}" alt="" style="display:block;max-width:100%;height:180px;object-fit:contain;margin:0 auto 15px">
-			<div class="se-btns">${actions.map(a => `<button class="btn btn-default" data-outil="${a.id}">${a.label}</button>`).join("")}</div>` }] });
+			<div class="se-btns">${actions.map(a => `<button class="btn btn-default" data-outil="${a.id}">${a.label}</button>`).join("")}</div>
+			${/\.svg(?:[?#]|$)/i.test(url) ? `<p class="text-muted small" data-role="note-vectorielle" style="margin:12px 0 0">${__("Image vectorielle (SVG) : elle est nette à toute taille, il n’y a donc pas de résolution à améliorer. Pour retrouver une version en pixels, fermez cette fenêtre et cliquez « Remplacer » : la Médiathèque garde les versions précédentes.")}</p>` : ""}` }] });
 		dlg.fields_dict.outils.$wrapper.find("[data-outil]").on("click", e => {
 			dlg.hide();
 			const action = $(e.currentTarget).attr("data-outil");

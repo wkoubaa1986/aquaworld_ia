@@ -84,7 +84,8 @@ def image_du_design(champ: str, url, autres: list[str] | None = None) -> dict | 
 	if est_svg(url):
 		out["nature"] = ("dessin vectoriel (SVG) : net à toute taille, il n’a pas de résolution à améliorer — d’où l’absence du "
 		                 "bouton « Améliorer la résolution ». S’il paraît simplifié ou en aplats, c’est l’effet de la "
-		                 "vectorisation : reprendre l’image en pixels d’origine (bouton Remplacer, ou Médiathèque) ou la retoucher par IA.")
+		                 "vectorisation : reprendre une version en pixels (fermer la fenêtre, bouton Remplacer sous l’image : la Médiathèque "
+		                 "garde les versions précédentes) ou la retoucher par IA. La fenêtre affiche elle-même cette explication.")
 	else:
 		out["nature"] = "image en pixels (%s) : sa netteté dépend de sa taille" % (fichier.rsplit(".", 1)[-1].upper() if "." in fichier else "image")
 	if autres:

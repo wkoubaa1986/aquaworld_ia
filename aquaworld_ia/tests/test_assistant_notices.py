@@ -226,6 +226,10 @@ class TestBoutonsDesImages(unittest.TestCase):
 		self.assertEqual(P.boutons_modifier_image("photo_produit", None), [])
 		fiche = P.image_du_design("photo_produit", "/private/files/photo-vectorise.svg", ["photo.png"])
 		self.assertIn("pas de résolution à améliorer", fiche["nature"])
+		# La fenêtre « Modifier l'image » le dit elle-même, pour une image vectorielle seulement.
+		with open(os.path.join(APP, "public/js/studio_emballage/medias.js"), encoding="utf-8") as f:
+			ecran = f.read()
+		self.assertRegex(ecran, r'test\(url\) \? `<p[^`]*data-role="note-vectorielle"[^`]*il n’y a donc pas de résolution à améliorer')
 		self.assertEqual(fiche["autres_versions_dans_la_mediatheque"], ["photo.png"])
 		self.assertEqual(P.image_du_design("logo", ""), "aucune")
 
