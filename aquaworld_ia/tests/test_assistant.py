@@ -806,3 +806,114 @@ class TestRetouches(unittest.TestCase):
 				with self.assertRaises(A.Refus, msg=(action, p)) as refus:
 					A._verifier_retouche(action, doc, p, [])
 				self.assertIn(attendu, str(refus.exception))
+
+
+class TestTaillesDesCaracteristiques(unittest.TestCase):
+	"""30/11/2026 — « tu peux ajuster les tailles de chaque ligne pour qu'elles soient bien visibles dans le
+	packaging » : la plus grande échelle commune qui tient, puis les petites lignes relevées s'il reste de la place."""
+
+	LIGNES = ["{16pt, gras, sans puce, police: Poppins} SPECIFICATIONS", "{gras, sans puce} Housing:", "Plastic wrench",
+	          "{11pt} Maximum operating pressure: 6 bar", "{7pt, italique} Do not exceed the limits.", ""]
+
+	def setUp(self):
+		from aquaworld_ia.assistant import textes_emballage as T
+
+		self.T = T
+
+	def test_toutes_les_tailles_suivent_la_meme_echelle(self):
+		lignes, bloc = self.T.a_l_echelle(self.LIGNES, 12, 1.25)
+		self.assertEqual(bloc, 15.0)
+		self.assertEqual(lignes, ["{20pt, gras, sans puce, police: Poppins} SPECIFICATIONS", "{gras, sans puce} Housing:", "Plastic wrench",
+		                          "{14pt} Maximum operating pressure: 6 bar", "{9pt, italique} Do not exceed the limits.", ""])
+		# Une ligne sans taille propre n'est pas réécrite : elle suit le bloc. Les tailles vont au demi-point.
+		self.assertEqual(self.T.tailles(lignes, bloc), [20.0, 15.0, 15.0, 14.0, 9.0])
+		self.assertEqual(self.T.a_l_echelle(["{7pt} x"], 8.5, 1.02), (["{7pt} x"], 8.5))
+		self.assertEqual(self.T.a_l_echelle(["{70pt} x"], 60, 2)[0], ["{72pt} x"])       # bornes de l'éditeur
+		self.assertEqual(self.T.a_l_echelle(["{5pt} x"], 5, 0.5), (["{4pt} x"], 4.0))
+
+	def test_le_plancher_releve_les_petites_lignes_sans_toucher_les_grandes(self):
+		lignes, bloc = self.T.a_l_echelle(self.LIGNES, 12, 1.0, minimum=12)
+		self.assertEqual(self.T.tailles(lignes, bloc), [16.0, 12.0, 12.0, 12.0, 12.0])
+		self.assertIn("{12pt, italique} Do not exceed the limits.", lignes)
+		self.assertEqual(self.T.a_l_echelle(self.LIGNES, 8, 1.0, minimum=9)[1], 9.0)       # le bloc aussi
+
+	def test_une_ligne_decrite_comme_un_employe_la_lirait(self):
+		self.assertEqual(self.T.decrire_ligne(self.LIGNES[0], 12), "SPECIFICATIONS — 16 pt, gras, Poppins")
+		self.assertEqual(self.T.decrire_ligne("Plastic wrench", 12), "Plastic wrench — 12 pt")
+		self.assertEqual(self.T.decrire_ligne("WARNINGS", 8.5), "WARNINGS — 8.5 pt, gras")      # intertitre automatique
+		self.assertEqual(self.T.decrire_ligne("{7pt, italique} Mention", 12), "Mention — 7 pt, italique")
+
+	def mesure(self, hauteur_max, largeur_ok=lambda k, m: True, lignes=None, bloc=12.0):
+		"""Une mesure dont la mise en page est simulée : le texte tient en hauteur jusqu'à `hauteur_max` (échelle, ou
+		échelle et plancher), et en largeur selon `largeur_ok`."""
+		T = self.T
+		m = T.Mesure.__new__(T.Mesure)
+		m.minimum, m.lignes, m.zones, m.imprimes = None, list(lignes or self.LIGNES[:5]), [({"libelle": "Côté droit", "code": "cote_droit"}, {})], {"en": {}}
+		m.bloc = lambda zone=None: bloc
+		essais = []
+
+		def essayer(k):
+			essais.append((k, m.minimum))
+			haut = hauteur_max(k, m.minimum) if callable(hauteur_max) else k <= hauteur_max
+			return [{"face": "Côté droit", "tient_en_hauteur": haut, "tient": haut and largeur_ok(k, m.minimum), "occupe": min(1.0, k / 2), "echelle_imposee": 1.0}]
+		m.essayer, m.essais = essayer, essais
+		return m
+
+	def test_la_plus_grande_echelle_qui_tient(self):
+		self.assertAlmostEqual(self.mesure(1.37).meilleure_echelle(), 1.37, delta=0.011)
+		self.assertEqual(self.mesure(9).meilleure_echelle(), self.T.ECHELLE_MAX)
+		self.assertIsNone(self.mesure(0.2).meilleure_echelle())                     # ne tient même pas réduit
+		# La largeur ne suit pas l'échelle régulièrement (une ligne qui passe à la ligne, un contenu décalé coupé au
+		# cadre) : on redescend pas à pas depuis l'échelle qui tient en hauteur jusqu'à la première qui tient aussi en largeur.
+		m = self.mesure(1.19, lambda k, mini: k <= 1.02 or 1.10 <= k <= 1.12)
+		self.assertEqual(m.meilleure_echelle(), 1.12)
+		self.assertEqual(self.mesure(1.19, lambda k, mini: k <= 1.02).meilleure_echelle(), 1.02)
+
+	def test_les_petites_lignes_sont_relevees_s_il_reste_de_la_place(self):
+		# Échelle commune bloquée à 1 ; il reste de la hauteur jusqu'à un plancher de 10 pt.
+		m = self.mesure(lambda k, mini: k <= 1.0 and (mini or 0) <= 10)
+		r = m.meilleur_reglage()
+		self.assertEqual((r["echelle"], r["minimum"], r["bloc"]), (1.0, 10.0, 12.0))
+		self.assertEqual(self.T.tailles(r["lignes"], r["bloc"]), [16.0, 12.0, 12.0, 11.0, 10.0])
+		# Aucune place : seule l'échelle joue.
+		r = self.mesure(lambda k, mini: k <= 1.0 and not mini).meilleur_reglage()
+		self.assertEqual((r["echelle"], r["minimum"]), (1.0, None))
+		# Un minimum demandé est un AU MOINS : 9 demandé, 10 possible -> 10 (et non un refus).
+		self.assertEqual(self.mesure(lambda k, mini: k <= 1.0 and (mini or 0) <= 10).meilleur_reglage(9)["minimum"], 10.0)
+		# Minimum déjà respecté par toutes les lignes : rien à relever, pas de refus.
+		r = self.mesure(lambda k, mini: k <= 1.0 and not mini, lignes=["{11pt} a", "b"]).meilleur_reglage(9)
+		self.assertEqual((r["echelle"], r["minimum"]), (1.0, None))
+		# Minimum impossible : rien n'est proposé.
+		self.assertIsNone(self.mesure(lambda k, mini: k <= 1.0 and not mini).meilleur_reglage(9))
+		# Minimum au-dessus du bloc : tout le bloc est recalculé avec ce plancher.
+		r = self.mesure(lambda k, mini: (mini or 0) <= 14 and k <= 0.9).meilleur_reglage(14)
+		self.assertEqual((r["minimum"], min(self.T.tailles(r["lignes"], r["bloc"]))), (14.0, 14.0))
+
+	def test_la_retouche_enregistre_par_l_ecran_et_refuse_quand_rien_ne_change(self):
+		from aquaworld_ia.assistant import retouches as R
+
+		doc = MagicMock(); doc.name = "EMB-1"
+		doc.get.side_effect = lambda champ: {"mise_en_page": '{"cote_droit": [{"zone": "caracteristiques", "typo": {"taille": 10}}]}'}.get(champ)
+		mesure = self.mesure(lambda k, mini: k <= 1.0 and (mini or 0) <= 10)
+		deja = self.mesure(lambda k, mini: k <= 1.0 and not mini)       # construite avant que `Mesure` soit remplacée
+		studio = MagicMock()
+		import aquaworld_ia.emballage as em
+
+		with patch.object(frappe, "get_doc", return_value=doc), patch.object(self.T, "Mesure", return_value=mesure), \
+		     patch.dict("sys.modules", {"aquaworld_ia.emballage.studio": studio}), patch.object(em, "studio", studio, create=True), \
+		     patch.object(frappe, "parse_json", side_effect=json.loads):
+			r = A._executer("taille_des_caracteristiques", {"nom": "EMB-1"})
+			valeurs = studio.enregistrer.call_args.args[1]
+			self.assertEqual(valeurs["taille_caracteristiques"], 12.0)
+			self.assertEqual(valeurs["caracteristiques"].splitlines()[-1], "{10pt, italique} Do not exceed the limits.")
+			# La zone qui imposait sa propre taille suit le même plancher.
+			self.assertEqual(valeurs["mise_en_page"]["cote_droit"][0]["typo"]["taille"], 10.0)
+			self.assertIn("la plus petite ligne est à 10 pt", r["message"])
+			# Déjà au mieux : un refus expliqué, pas une carte vide.
+			with patch.object(self.T, "Mesure", return_value=deja), self.assertRaises(R.Impossible) as refus:
+				A._retouche_tailles(doc, {})
+			self.assertIn("déjà aux plus grandes tailles", str(refus.exception))
+			for p, attendu in (({"taille_minimale": "gros"}, "en points"), ({"taille_minimale": 90}, "entre 4 et 40")):
+				with self.assertRaises(R.Impossible) as refus:
+					A._retouche_tailles(doc, p)
+				self.assertIn(attendu, str(refus.exception))

@@ -43,6 +43,7 @@ ACTIONS = {
 	"couleur_texte": {"espace": "studio_emballage", "payant": False, "retouche": True},
 	"reprendre_logo": {"espace": "studio_emballage", "payant": False, "retouche": True},
 	"ajouter_a_la_palette": {"espace": "studio_emballage", "payant": False, "retouche": True},
+	"taille_des_caracteristiques": {"espace": "studio_emballage", "payant": False, "retouche": True},
 }
 
 
@@ -294,6 +295,37 @@ def _retouche_logo(doc, p: dict):
 	return {"faces": poses, "mep": mep, "codes": [f["code"] for f in cibles]}, source, apercu
 
 
+def _retouche_tailles(doc, p: dict):
+	"""-> (la mesure, le réglage trouvé {echelle, minimum, lignes, bloc}). Lève Impossible si rien à faire."""
+	from aquaworld_ia.assistant import retouches as R
+	from aquaworld_ia.assistant import textes_emballage as T
+
+	minimum = None
+	if p.get("taille_minimale") not in (None, ""):
+		try:
+			minimum = float(str(p["taille_minimale"]).replace(",", "."))
+		except ValueError:
+			raise R.Impossible("La taille minimale se donne en points, par exemple 9.")
+		if not 4 <= minimum <= 40:
+			raise R.Impossible("La taille minimale se choisit entre 4 et 40 pt.")
+	mesure = T.Mesure(doc)
+	if not mesure.lignes:
+		raise R.Impossible("Ce design n’a pas de caractéristiques : saisissez-les d’abord à l’étape 2 (Contenus).")
+	if not mesure.zones:
+		raise R.Impossible("Aucune face ne porte la zone Caractéristiques : ajoutez-la d’abord sur le plan (menu Ajouter).")
+	reglage = mesure.meilleur_reglage(minimum)
+	if not reglage:
+		raise R.Impossible(
+			("Avec %g pt au minimum, le texte ne tient pas dans sa zone sans être coupé." % minimum if minimum else
+			 "Le texte ne tient pas dans sa zone, même réduit.") + " Agrandissez la zone sur le plan ou raccourcissez le texte"
+			+ ("" if mesure.decalage_a_droite_mm() < 1.5 else " ; le contenu est aussi décalé de %g mm vers la droite dans son cadre "
+			   "(réglage « Contenu dans le cadre »), ce qui fait couper les lignes longues" % mesure.decalage_a_droite_mm()) + ".")
+	if reglage["lignes"] == mesure.lignes and abs(reglage["bloc"] - mesure.bloc()) < 0.01:
+		raise R.Impossible("Les caractéristiques sont déjà aux plus grandes tailles qui tiennent dans leur zone. Pour aller plus "
+		                   "loin : agrandissez la zone sur le plan ou raccourcissez le texte.")
+	return mesure, reglage
+
+
 def _verifier_retouche(action: str, doc, p: dict, lignes: list) -> dict:
 	from aquaworld_ia.assistant import plan as P
 	from aquaworld_ia.assistant import retouches as R
@@ -333,6 +365,34 @@ def _verifier_retouche(action: str, doc, p: dict, lignes: list) -> dict:
 			           ["Ensuite", "Elles apparaissent en pastilles à côté de « Couleur », dans les réglages d’un texte."]]
 			return {"titre": "Ajouter %s à la palette du design" % ("une couleur" if len(nouvelles) == 1 else "%d couleurs" % len(nouvelles)),
 			        "lignes": lignes, "params": {"nom": doc.name, "couleur": ", ".join(nouvelles)}}
+		if action == "taille_des_caracteristiques":
+			from aquaworld_ia.assistant import textes_emballage as T
+
+			mesure, reglage = _retouche_tailles(doc, p)
+			pt = lambda v: ("%g" % v).replace(".", ",") + " pt"
+			avant, apres = T.tailles(mesure.lignes, mesure.bloc()), T.tailles(reglage["lignes"], reglage["bloc"])
+			changees = sum(1 for a, b in zip(avant, apres) if abs(a - b) > 0.01)
+			lignes += [["Lignes agrandies ou réduites", "%d sur %d" % (changees, len(avant))],
+			           ["Plus petite ligne", "%s → %s" % (pt(min(avant)), pt(min(apres)))],
+			           ["Ligne ordinaire (taille du bloc)", "%s → %s" % (pt(mesure.bloc()), pt(reglage["bloc"]))],
+			           ["Plus grande ligne", "%s → %s" % (pt(max(avant)), pt(max(apres)))]]
+			mesure.minimum = reglage["minimum"]
+			for a, b in zip(mesure.essayer(1.0) if not reglage["minimum"] else T.Mesure(doc).essayer(1.0), mesure.essayer(reglage["echelle"])):
+				lignes.append([b["face"], "le texte remplit %d %% → %d %% de la hauteur de sa zone, sans être réduit ni coupé"
+				               % (round(a["occupe"] * 100), round(b["occupe"] * 100))])
+			mesure.minimum = None
+			possible = mesure.echelle_en_hauteur()
+			if possible and possible - reglage["echelle"] > 0.05 and mesure.decalage_a_droite_mm() >= 1.5:
+				lignes.append(["Ce qui empêche plus grand", "le contenu est décalé de %s mm vers la droite dans son cadre : plus grand, les "
+				               "lignes longues seraient coupées au bord. En réduisant ce décalage (« Contenu dans le cadre ») ou en "
+				               "élargissant la zone, tout le bloc pourrait grandir de %d %%."
+				               % (("%g" % mesure.decalage_a_droite_mm()).replace(".", ","), round((possible - 1) * 100))])
+			if len(mesure.imprimes) > 1:
+				lignes.append(["Autres langues", "elles reprennent les mêmes tailles, ligne pour ligne."])
+			params = {"nom": doc.name}
+			if p.get("taille_minimale") not in (None, ""):
+				params["taille_minimale"] = float(str(p["taille_minimale"]).replace(",", "."))
+			return {"titre": "Ajuster la taille des caractéristiques pour qu’elles soient bien visibles", "lignes": lignes, "params": params}
 		if action == "reprendre_logo":
 			quoi, source, apercu = _retouche_logo(doc, p)
 			lignes.append(["Logo repris de", "%s — %s" % (source.name, _court(source.nom_produit, 60))])
@@ -394,6 +454,25 @@ def _executer_retouche(action: str, p: dict) -> dict:
 			studio.enregistrer(doc.name, {"palette": palette})
 			return {"message": "%d couleur%s ajoutée%s à la palette. Elles sont proposées en pastilles dans les réglages de "
 			                   "couleur." % (len(nouvelles), "s" if len(nouvelles) > 1 else "", "s" if len(nouvelles) > 1 else ""), "ouvrir": ici}
+		if action == "taille_des_caracteristiques":
+			from aquaworld_ia.assistant import textes_emballage as T
+
+			mesure, reglage = _retouche_tailles(doc, p)
+			valeurs = {"caracteristiques": "\n".join(reglage["lignes"]), "taille_caracteristiques": reglage["bloc"]}
+			# Une zone qui impose sa propre taille (réglage « Taille (pt) » d'un texte) suit la même échelle.
+			mep, touche = _objet(doc.get("mise_en_page")), False
+			for zones in mep.values():
+				for z in zones if isinstance(zones, list) else []:
+					typo = z.get("typo") if isinstance(z, dict) and isinstance(z.get("typo"), dict) else None
+					if z.get("zone") == T.GENRE and typo and typo.get("taille"):
+						typo["taille"] = T.a_l_echelle([], float(typo["taille"]), reglage["echelle"], reglage["minimum"])[1]
+						touche = True
+			if touche:
+				valeurs["mise_en_page"] = mep
+			studio.enregistrer(doc.name, valeurs)
+			return {"message": "Les tailles des caractéristiques sont ajustées : la plus petite ligne est à %s pt. Regardez les "
+			                   "côtés dans Édition ; actualisez le PDF à l’étape 4 pour l’imprimer."
+			                   % ("%g" % min(T.tailles(reglage["lignes"], reglage["bloc"]))).replace(".", ","), "ouvrir": ici}
 		if action == "reprendre_logo":
 			quoi, source, _apercu = _retouche_logo(doc, p)
 			copies = {}
@@ -429,7 +508,7 @@ def preparer(espace: str, action: str, **p) -> dict:
 	"""-> la carte à afficher {jeton, titre, lignes, cout, bouton}. Lève Refus si l'action n'est pas possible."""
 	if action not in ACTIONS or ACTIONS[action]["espace"] != espace:
 		raise Refus("Cette action n’existe pas dans cet outil.")
-	p = {k: _court(v) for k, v in p.items() if v not in (None, "")}
+	p = {k: (v if isinstance(v, (int, float)) and not isinstance(v, bool) else _court(v)) for k, v in p.items() if v not in (None, "")}
 	try:
 		carte = _verifier(action, p)
 	except frappe.DoesNotExistError:

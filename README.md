@@ -549,6 +549,27 @@ frappe. Sans rien de proche, il montre les plus récents. Il connaît aussi le f
 celui de chaque face, sait si un logo est déjà gardé en bibliothèque, et explique comment le reprendre d’un design à
 l’autre (**Garder ce logo en bibliothèque**, puis **Médiathèque**, « Bibliothèque »).
 
+**L’assistant lit les textes et ajuste la taille des caractéristiques** (v0.63.0, demande du 30/11/2026 : « qu’est-ce
+qui est écrit dans caractéristiques ? » — il ne pouvait pas les lire — puis « tu peux ajuster les tailles de chaque
+ligne pour qu’elles soient bien visibles dans le packaging »).
+
+- **Lire** : il voit ce qui est écrit sur l’emballage — les caractéristiques ligne par ligne avec leur taille, leur
+  gras et leur police, l’accroche, les avertissements, le contact — et, pour les caractéristiques, si le bloc tient
+  dans sa zone ou s’il est réduit à l’impression.
+- **Ajuster les tailles** (cinquième retouche, à confirmer) : il calcule les plus grandes tailles qui tiennent. D’abord
+  la plus grande échelle commune à toutes les lignes (la hiérarchie titre / ligne / mention est gardée) pour laquelle
+  le texte tient dans sa zone sur chaque face, sans être réduit ni coupé ; puis, s’il reste de la hauteur, les lignes
+  les plus petites sont relevées, au plus jusqu’à la taille d’une ligne ordinaire. On peut exiger un minimum (« aucune
+  ligne en dessous de 9 pt ») : c’est un « au moins ». La mesure est celle du PDF — même texte, même moteur, mêmes
+  polices — sur une page jetable.
+- **La carte** donne la plus petite ligne, la ligne ordinaire et la plus grande, avant → après, la part de la zone
+  remplie sur chaque face, et **ce qui empêche d’aller plus loin** : par exemple un contenu décalé vers la droite dans
+  son cadre (« Contenu dans le cadre »), qui ferait couper les lignes longues.
+- Les autres langues reprennent les mêmes tailles, ligne pour ligne. Rien à gagner : il le dit, sans carte.
+
+Seules les caractéristiques sont ajustées ainsi ; l’accroche, les avertissements, le contact et les textes libres se
+règlent à la main (**Texte et apparence**, **Taille (pt)**).
+
 **L’assistant reste disponible quand une fenêtre est ouverte** (v0.62.0, demande du 30/11/2026 : « l’assistant doit
 être disponible à n’importe quelle fenêtre »). Son bouton et son panneau passent au-dessus des fenêtres de l’écran
 (« Modifier l’image », « Améliorer la photo du produit par IA », la Médiathèque, un message d’erreur…) dans les deux
@@ -644,6 +665,7 @@ l’assistant à jour » ci-dessous.
 - `assistant/plan.py` : la mise en page d’un emballage décrite face par face, et les différences entre faces (pur).
 - `assistant/recherche.py` : retrouver un design, un dossier ou un article par des mots, et de quoi proposer (pur).
 - `assistant/retouches.py` : ce qu’une retouche écrit et ce qu’elle change, face par face (pur).
+- `assistant/textes_emballage.py` : les textes imprimés lus, et la taille des caractéristiques mesurée comme le PDF.
 - `assistant/moteur.py` : la conversation et ses bornes (pur, testé avec des réponses simulées).
 - `assistant/outils.py`, `lecture.py`, `actions.py` : les outils décrits au modèle, les lectures, les actions à confirmer.
 - `assistant/guide.py`, `notices/`, `couverture.py` : ce qu’il sait, et le registre qui l’oblige à suivre les écrans.

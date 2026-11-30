@@ -411,6 +411,16 @@ def voir_mise_en_page(design: str, face: str | None = None) -> dict:
 	return {"design": doc.name, **P.vue_d_ensemble(faces), "couleurs_a_disposition": couleurs_a_disposition(doc)}
 
 
+def voir_textes(design: str) -> dict:
+	"""Ce qui est écrit sur l'emballage : les caractéristiques ligne par ligne avec leur taille, l'accroche, les
+	avertissements, le contact — et si le bloc des caractéristiques tient dans sa zone."""
+	from aquaworld_ia.assistant import textes_emballage as T
+
+	doc = frappe.get_doc("Design Emballage", _court(design))
+	doc.check_permission("read")
+	return T.lire(doc)
+
+
 def selection(design: str, face: str | None, zone=None) -> dict | None:
 	"""La face cliquée sur le plan, et l'élément sélectionné dedans : ce que l'employé a sous la main."""
 	from aquaworld_ia.assistant import plan as P

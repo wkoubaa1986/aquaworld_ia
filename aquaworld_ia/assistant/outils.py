@@ -71,6 +71,11 @@ def definitions(espace: str) -> list[dict]:
 			_outil("voir_design",
 			       "Bilan d’un design : forme, dimensions, contenus renseignés, ce qui bloque le PDF, état du PDF et de la 3D, coût.",
 			       {"design": {"type": "string", "description": "Numéro du design, EMB-…"}}),
+			_outil("voir_textes",
+			       "Ce qui est ÉCRIT sur un design : les caractéristiques ligne par ligne (texte, taille, gras), l’accroche, "
+			       "les avertissements, le contact, et si le bloc des caractéristiques tient dans sa zone. À appeler pour "
+			       "« qu’est-ce qui est écrit… », une faute, une ligne trop petite ou illisible.",
+			       {"design": {"type": "string", "description": "Numéro du design, EMB-…"}}),
 			_outil("voir_mise_en_page",
 			       "Ce que montre le plan d’un design, face par face : le fond de chaque face et ses éléments (logo, nom, "
 			       "textes, pictogrammes…) avec, pour chaque texte, sa couleur, son cartouche, sa police et sa taille ; et la "
@@ -113,7 +118,10 @@ def definitions(espace: str) -> list[dict]:
 		                    "description": "couleur_texte : nom du produit, accroche, caractéristiques, avertissements, contact ou texte libre."},
 		        "couleur": {"type": ["string", "null"],
 		                    "description": "couleur_texte : la couleur voulue, en code #rrggbb. ajouter_a_la_palette : un ou plusieurs codes."},
-		        "source": {"type": ["string", "null"], "description": "reprendre_logo : numéro (EMB-…) du design dont on reprend le logo."}}),
+		        "source": {"type": ["string", "null"], "description": "reprendre_logo : numéro (EMB-…) du design dont on reprend le logo."},
+		        "taille_minimale": {"type": ["number", "null"],
+		                            "description": "taille_des_caracteristiques : taille (pt) en dessous de laquelle aucune ligne ne doit "
+		                                           "rester, si la personne en donne une ; sinon null (calculée)."}}),
 	]
 	return communs + propres + agir
 
@@ -268,6 +276,8 @@ def executer(session: Session, nom: str, arguments) -> dict:
 			return _noter_candidats(session, L.lister_designs(a.get("recherche")))
 		if nom == "voir_design":
 			return L.voir_design(a.get("design") or "")
+		if nom == "voir_textes":
+			return L.voir_textes(a.get("design") or "")
 		if nom == "voir_mise_en_page":
 			return L.voir_mise_en_page(a.get("design") or "", a.get("face"))
 		if nom == "proposer_choix":
@@ -291,7 +301,7 @@ def executer(session: Session, nom: str, arguments) -> dict:
 			session.proposition = A.preparer(espace, a.get("action") or "", nom=a.get("nom"), article=a.get("article"),
 			                                 document=a.get("document"), langue=a.get("langue"), faces=a.get("faces"),
 			                                 fond=a.get("fond"), element=a.get("element"), couleur=a.get("couleur"),
-			                                 source=a.get("source"))
+			                                 source=a.get("source"), taille_minimale=a.get("taille_minimale"))
 			return {"ok": True, "carte_affichee": session.proposition["titre"],
 			        "a_dire": "L’action est prête : il reste à cliquer sur Confirmer dans la carte. Rien n’est encore fait."}
 	except (A.Refus, ValueError) as e:
