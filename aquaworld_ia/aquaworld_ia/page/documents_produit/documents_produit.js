@@ -20,6 +20,13 @@ frappe.pages['documents-produit'].on_page_load = function(wrapper) {
       if(b.cible==='dossier'&&b.nom===dp.name&&frappe.get_route()[0]==='documents-produit'){if(b.etape)dp.showStep(b.etape);return true;}
       return false;
     },
+    // Le coût d'une question s'ajoute à celui du dossier ouvert : le « Total du dossier » suit sans recharger.
+    apres_reponse: r => {
+      const dp=wrapper.dp;
+      if(r.cout.document!==dp.name||!dp.data?.couts_ia)return;
+      dp.data.couts_ia.total=r.cout.total;
+      if(dp.root.find('.dp-costs').length)dp.renderCosts();
+    },
     // Comme les boutons de la page : ce qui a changé est enregistré avant de lancer une action.
     avant_action: async () => {const dp=wrapper.dp;if(dp.name&&dp.data&&dp.root.find('.dp-bar').length&&dp.unsaved())await dp.enregistrerTout();},
     apres_action: async r => {
@@ -36,7 +43,7 @@ const dpEsc = v => frappe.utils.escape_html(String(v ?? ''));
 const dpCall = async (method,args={}) => (await frappe.call({method:DP_API+method,args})).message;
 const dpUrl = url => typeof url==='string' && /^\/(private\/)?files\//.test(url) ? dpEsc(url) : '';
 const dpMoney = value => Number(value || 0).toLocaleString('fr-FR',{minimumFractionDigits:4,maximumFractionDigits:4})+' $';
-const dpAction = action => ({fiche:'Fiche technique',manuel:'Manuel d’utilisation',les_deux:'Fiche + manuel',traduire:'Traduction',reecrire:'Réécriture d’une partie',illustrer:'Illustration d’une rubrique (graphe, tableau, image)',photos:'Lecture des photos des variantes',variantes:'Fiches par variante'})[action] || action;
+const dpAction = action => ({fiche:'Fiche technique',manuel:'Manuel d’utilisation',les_deux:'Fiche + manuel',traduire:'Traduction',reecrire:'Réécriture d’une partie',illustrer:'Illustration d’une rubrique (graphe, tableau, image)',photos:'Lecture des photos des variantes',variantes:'Fiches par variante',assistant:'Questions à l’assistant'})[action] || action;
 const DP_TYPES = {fiche:'Fiche technique',manuel:"Manuel d'utilisation"};
 // Logo en filigrane (13/11/2026) : mêmes valeurs par défaut que mise_en_page.FILIGRANE_DEFAUTS.
 const DP_FILIGRANE = {filigrane:0,filigrane_opacite:8,filigrane_largeur:60,filigrane_rotation:0,filigrane_pages:'toutes',filigrane_gris:0,filigrane_plan:'fond',filigrane_detourer:1};
@@ -675,7 +682,7 @@ class DocumentsProduit {
   renderCosts() {
     const c=this.data.couts_ia,z=this.root.find('.dp-costs');
     if(!c){z.hide();return;}
-    const latest=(c.historique||[])[0];
+    const latest=(c.historique||[]).find(g=>g.action!=='assistant'); // les questions à l’assistant comptent dans le total, pas comme une génération
     const latestCost=!latest?'—':Number(latest.inconnus)===Number(latest.appels)?'Non communiqué':dpMoney(latest.cout);
     const modeles=c.modeles?.filter(m=>[this.activeTab,'lecture','traduire'].includes(m.action))||[{libelle:'Rédaction, lecture et traduction',modele:c.modele,prix_entree:c.prix_entree,prix_sortie:c.prix_sortie}];
     const modeleRedaction=modeles.find(m=>m.action===this.activeTab)||modeles[0];

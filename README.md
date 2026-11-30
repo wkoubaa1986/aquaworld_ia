@@ -87,6 +87,12 @@ Noto. Relecture humaine recommandée pour les avertissements de sécurité et le
 
 ## 2. Design d'emballage (`Design Emballage`)
 
+**Chargement interrompu du Studio** : si le serveur ne répond pas, un message lisible et le
+bouton **Réessayer** remplacent l’erreur technique. Réessayer recharge uniquement le design,
+sans relancer de sauvegarde ni d’action IA. Quitter puis rouvrir le même design permet aussi
+de reprendre un chargement échoué. Les commandes du design précédent sont masquées pendant
+le chargement du suivant. Si la session a expiré, se reconnecter avant de réessayer.
+
 Pour un Article, avec les dimensions de la boîte (largeur de face avant, hauteur, profondeur),
 le logo de marque et la photo produit :
 
@@ -523,6 +529,24 @@ rapport au bord le plus proche (rangé à gauche, il reste à gauche quand la fe
 sur le bandeau remet le panneau et le bouton à leur place d’origine. Déplacé tout en haut, le panneau passe
 par-dessus les barres d’alerte fixes, pour que son bandeau reste saisissable. Sur téléphone, le panneau reste en
 plein écran (on le ferme avec ✕) ; seul le bouton se déplace.
+
+**L’assistant voit le plan de l’emballage** (v0.60.2, retour du 30/11/2026 : à « le dessus n’a pas les mêmes
+couleurs… je parle du texte », il avait répondu « je ne peux pas voir les couleurs de chaque face »). Dans le Studio
+emballage, il lit désormais chaque face telle que le studio la dessine : son fond, ses éléments et, pour chaque
+texte, sa couleur (par son nom et son code : « bleu foncé #245c89 »), son cartouche, sa police, sa taille, sa
+position. Il reçoit surtout la liste des **différences entre faces** pour un même élément (« Nom du produit : bleu
+foncé sur la face avant, bleu très foncé sur le dessus ») et dit quelle valeur recopier, et où : face, texte,
+volet **Texte et apparence**, **Couleur** avec « imposer », **Appliquer**. Il sait aussi quelle face est cliquée sur
+le plan et quel élément est sélectionné : « ce texte », « cette zone » désignent cet élément. Il ne voit toujours pas
+l’image de l’écran, ni les couleurs à l’intérieur d’une image (logo, photo, image de fond). Il explique ; il ne
+modifie pas la mise en page.
+
+**Le coût de l’assistant s’ajoute à celui du document ouvert** (v0.60.2, demande du 30/11/2026 : « le coût de
+l’assistant s’ajoute au coût du design dans lequel il fonctionne »). Une question posée devant un design ouvert est
+comptée dans « Coût IA de ce design » (le total affiché en haut du studio suit, sans recharger) ; devant un dossier
+produit, dans « Total du dossier », avec une ligne « Questions à l’assistant » par jour dans le coût par génération.
+Sans document ouvert (liste), la question reste dans la seule dépense générale de l’assistant. Dans tous les cas
+elle compte dans le budget mensuel de l’assistant et dans le journal sous « Assistant — … ».
 L’assistant ne modifie jamais un texte, une mise en page ou une image à la place de l’employé : il dit où cliquer.
 
 **Ce qui protège** :
@@ -547,6 +571,7 @@ l’assistant à jour » ci-dessous.
 **Organisation du code** :
 
 - `assistant/api.py` : les quatre routes (état, question, confirmation, annulation).
+- `assistant/plan.py` : la mise en page d’un emballage décrite face par face, et les différences entre faces (pur).
 - `assistant/moteur.py` : la conversation et ses bornes (pur, testé avec des réponses simulées).
 - `assistant/outils.py`, `lecture.py`, `actions.py` : les outils décrits au modèle, les lectures, les actions à confirmer.
 - `assistant/guide.py`, `notices/`, `couverture.py` : ce qu’il sait, et le registre qui l’oblige à suivre les écrans.

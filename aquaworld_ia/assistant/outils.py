@@ -71,6 +71,15 @@ def definitions(espace: str) -> list[dict]:
 			_outil("voir_design",
 			       "Bilan d’un design : forme, dimensions, contenus renseignés, ce qui bloque le PDF, état du PDF et de la 3D, coût.",
 			       {"design": {"type": "string", "description": "Numéro du design, EMB-…"}}),
+			_outil("voir_mise_en_page",
+			       "Ce que montre le plan d’un design, face par face : le fond de chaque face et ses éléments (logo, nom, "
+			       "textes, pictogrammes…) avec, pour chaque texte, sa couleur, son cartouche, sa police et sa taille ; et la "
+			       "liste des DIFFÉRENCES entre faces (couleur, police, taille d’un même élément). À appeler pour toute "
+			       "question sur les couleurs, les polices, les tailles, la place d’un élément, ou « pourquoi telle face "
+			       "n’est pas comme les autres ». Avec face : le détail de cette face (positions, début des textes).",
+			       {"design": {"type": "string", "description": "Numéro du design, EMB-…"},
+			        "face": {"type": ["string", "null"],
+			                 "description": "Nom de la face (Face avant, Dessus, Côté droit…), ou null pour toutes les faces."}}),
 		]
 	agir = [
 		_outil("proposer_bouton",
@@ -198,6 +207,8 @@ def executer(session: Session, nom: str, arguments) -> dict:
 			return L.lister_designs(a.get("recherche"))
 		if nom == "voir_design":
 			return L.voir_design(a.get("design") or "")
+		if nom == "voir_mise_en_page":
+			return L.voir_mise_en_page(a.get("design") or "", a.get("face"))
 		if nom == "proposer_bouton":
 			b = bouton(espace, a.get("cible") or "", a.get("nom"), a.get("etape"), _existe)
 			if b not in session.boutons and len(session.boutons) < 3:

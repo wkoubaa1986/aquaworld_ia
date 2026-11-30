@@ -26,7 +26,18 @@ frappe.pages["studio-emballage"].on_page_load = function (wrapper) {
 		parent: wrapper, espace: "studio_emballage",
 		ecran: () => {
 			const s = wrapper.studio;
-			return { nom: s.nom || null, etape: s.nom ? String(s.etape) : null, vue: s.onglet };
+			// La face cliquée sur le plan et l'élément sélectionné : l'assistant sait ce que l'employé a sous la main.
+			const sur_le_plan = s.nom && s.onglet === "plan";
+			return { nom: s.nom || null, etape: s.nom ? String(s.etape) : null, vue: s.onglet,
+				face: sur_le_plan ? s.epinglee || null : null,
+				zone: sur_le_plan && s.epinglee && Number.isInteger(s.zone_sel) ? s.zone_sel : null };
+		},
+		// Le coût d'une question s'ajoute à celui du design ouvert : le total affiché en haut suit.
+		apres_reponse: r => {
+			const s = wrapper.studio;
+			if (r.cout.document !== s.nom || !s.data) return;
+			(s.data.etat = s.data.etat || {}).cout_document = r.cout.total;
+			s.$barre.find(".se-cout").text(__("Coût IA de ce design : {0} $", [(+r.cout.total || 0).toFixed(3)]));
 		},
 		ouvrir: async b => {
 			const s = wrapper.studio;

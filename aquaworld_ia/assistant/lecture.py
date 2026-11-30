@@ -224,6 +224,74 @@ def voir_design(design: str) -> dict:
 
 
 # ------------------------------------------------------------------ coûts et listes de référence
+def _faces_decrites(doc) -> list | None:
+	"""Les faces du design telles que le studio les dessine, décrites pour l'assistant ; None sans dimensions."""
+	from aquaworld_ia.assistant import plan as P
+	from aquaworld_ia.emballage import composition as C
+	from aquaworld_ia.emballage import contenus, studio
+	from aquaworld_ia.emballage.variantes import CHAMPS_FACES
+
+	apercu = studio.apercu_du_doc(doc)
+	if not apercu or apercu.get("erreur") or not apercu.get("faces"):
+		return None
+	bruts = frappe.parse_json(doc.fonds_faces) if doc.get("fonds_faces") else {}
+	fonds = {f["code"]: C.reglage_fond(bruts, f["code"]) for f in apercu["faces"]}
+	# Même règle que la composition du PDF : le fond continu remplace les visuels de l'IA.
+	continu = bool(cint(doc.get("fond_continu"))) and bool(doc.get("image_fond"))
+	variante = None if continu else next(
+		(v for v in doc.get("variantes") or [] if v.numero == cint(doc.get("variante_choisie")) and v.statut == "Prête" and v.image), None)
+	visuels = set()
+	if variante:
+		visuels.add("avant")
+		if cint(doc.get("faces_identiques")):
+			visuels.add("arriere")
+		visuels.update(code for code, champ in CHAMPS_FACES.items() if getattr(variante, champ, None))
+	imprimes = contenus.imprimes(doc)
+	premiere = imprimes[next(iter(imprimes))] if imprimes else {}
+	# Ce qui s'applique à un texte dont ni la police ni la taille n'ont été choisies (mêmes valeurs que la composition).
+	defauts = {"nom": (None, "automatique : la plus grande qui tient dans le cadre"), "accroche": (None, 11),
+	           "caracteristiques": (doc.get("police_caracteristiques") or None, flt(doc.get("taille_caracteristiques")) or 8.5),
+	           "avertissements": (None, 7), "contact": (None, 7), "texte_libre": (None, C.TAILLE_TEXTE_LIBRE)}
+	return P.decrire(apercu["faces"], fonds=fonds, couleur_fond=doc.get("couleur_fond"), image_fond=bool(doc.get("image_fond")),
+	                 visuels_ia=visuels, nom_produit=doc.get("nom_produit") or doc.get("article"), textes=premiere, defauts=defauts)
+
+
+def voir_mise_en_page(design: str, face: str | None = None) -> dict:
+	"""Ce que le plan montre : pour chaque face, son fond et ses éléments (couleur du texte, cartouche, police,
+	taille), et ce qui diffère d'une face à l'autre. Avec `face`, le détail de cette face."""
+	from aquaworld_ia.assistant import plan as P
+
+	doc = frappe.get_doc("Design Emballage", _court(design))
+	doc.check_permission("read")
+	faces = _faces_decrites(doc)
+	if faces is None:
+		return {"erreur": "Pas encore de plan : les dimensions de l’emballage manquent (étape 1, Produit et format)."}
+	if _court(face):
+		choisie = P.trouver_face(faces, face)
+		if not choisie:
+			return {"erreur": "Face inconnue. Faces de ce design : " + ", ".join(f["face"] for f in faces)}
+		return {"design": doc.name, **choisie,
+		        "differences_entre_faces": [d for d in P.differences(faces) if choisie["face"] in d["par_face"]] or "aucune pour cette face"}
+	return {"design": doc.name, **P.vue_d_ensemble(faces)}
+
+
+def selection(design: str, face: str | None, zone=None) -> dict | None:
+	"""La face cliquée sur le plan, et l'élément sélectionné dedans : ce que l'employé a sous la main."""
+	from aquaworld_ia.assistant import plan as P
+
+	if not face:
+		return None
+	doc = frappe.get_doc("Design Emballage", _court(design))
+	doc.check_permission("read")
+	choisie = next((f for f in _faces_decrites(doc) or [] if f["code"] == face), None)
+	if not choisie:
+		return None
+	out = {"face_selectionnee": choisie["face"], "fond_de_la_face": choisie["fond"], "mise_en_page_de_la_face": choisie["mise_en_page"]}
+	if isinstance(zone, int) and 0 <= zone < len(choisie["elements"]):
+		out["element_selectionne"] = choisie["elements"][zone]
+	return out
+
+
 def couts_ia(fonctionnalites: tuple) -> dict:
 	"""Dépense IA du mois et plafonds : de quoi expliquer un refus « plafond atteint »."""
 	from aquaworld_ia.assistant import limites

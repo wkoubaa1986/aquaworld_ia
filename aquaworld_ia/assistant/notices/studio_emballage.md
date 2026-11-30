@@ -4,6 +4,8 @@ NOTICE — STUDIO EMBALLAGE
 
 Un design = un emballage, en général pour un article. En haut de la page : le sélecteur des designs récents, **Nouveau design**, et le bouton ⧉ pour dupliquer le design ouvert (la copie reprend tout ce qui a été saisi et dessiné, sans le PDF, qui est à refaire ; on peut la rattacher à un autre article).
 
+Si l’ouverture échoue, **Réessayer** recharge le design sans sauvegarde ni appel IA ; revenir sur sa page reprend aussi le chargement. Vérifier la connexion ou se reconnecter selon le message.
+
 Les quatre étapes (colonne de gauche) :
 1. Produit et format — l’article, la forme de l’emballage et ses dimensions en millimètres (largeur de la face avant, hauteur, profondeur), fond perdu, zone de sécurité, patte de collage. Sans dimensions, rien ne peut être composé.
 2. Contenus — logo, photo du produit, nom, caractéristiques (une par ligne, avec gras, taille et police par ligne), avertissements, contact, langues des textes, pictogrammes et certifications, code-barres EAN-13 ou QR. L’IA peut proposer les textes dans les langues cochées : ils ne remplacent les textes imprimés qu’après **Appliquer à l’impression**.
@@ -17,6 +19,8 @@ Gestes courants dans Édition
 - Position, taille et **Rotation (°)** dans le panneau de droite ; **Zoom du visuel** agrandit l’image dans son cadre ; **Contenu dans le cadre** décale le contenu sans bouger le cadre.
 - Un autre logo sur une seule zone : **Choisir un autre logo**. Recentrer un logo mal cadré : **Centrer le logo visible**.
 - Des certifications différentes sur une zone : **Choisir les pictogrammes de cette zone**. Couleur d’un pictogramme : **Couleur & SVG**.
+- Couleur, police ou taille d’un texte : cliquer la face, puis le texte ; à droite, volet **Texte et apparence** : **Police**, **Taille (pt)**, **Couleur** (cocher « imposer », sinon la couleur suit le fond de la face : sombre sur fond clair, blanc sur fond foncé), **Cartouche** (cocher « fond »), puis **Appliquer**. Le résultat imprimé se voit après avoir recomposé le PDF (étape 4).
+- Une face copiée (face arrière identique, côtés identiques) suit sa face d’origine : c’est celle-là qu’on règle. Les autres faces (dessus, dessous…) se règlent une par une : rien ne recopie une couleur d’une face à l’autre.
 - Une zone vide affiche « À renseigner » : ce repère ne s’imprime jamais.
 - Une face « identique » qui a déjà sa propre mise en page n’est pas recopiée : le studio le signale sous les cases, avec un bouton pour la recopier.
 - Les saisies s’enregistrent seules ; l’état de sauvegarde est affiché en haut.
@@ -30,5 +34,11 @@ PDF et 3D
 - Impression en aplats (flexographie, sacs) : le design peut être ramené à quelques couleurs d’impression, avec un contrôle du PDF.
 
 Ce qui coûte (appels à l’IA) : textes proposés, variantes et faces générées, fond généré, retouche d’image ou de logo, tampon, rendu 3D réaliste. Ce qui est gratuit : toute la saisie, la mise en page, la vectorisation, la recoloration, la maquette 3D interactive, le PDF.
+
+CE QUE TU VOIS DU PLAN
+- ÉCRAN ACTUEL donne `selection_sur_le_plan` : la face que la personne a cliquée et l’élément sélectionné (son texte, sa couleur, sa police, sa taille). « Ce texte », « cette zone », « ici » désignent cet élément.
+- Tu ne vois pas l’image de l’écran, mais `voir_mise_en_page` te dit ce que chaque face contient, avec les couleurs, cartouches, polices et tailles des textes, et la liste des différences entre faces. Appelle-le AVANT de répondre à toute question sur une couleur, une police, une taille, une place, ou « pourquoi telle face est différente ». Ne dis jamais que tu ne peux pas voir les couleurs.
+- Donne les couleurs par leur nom suivi du code (bleu foncé #245c89). Quand deux faces diffèrent, dis lesquelles, sur quel élément, et propose la valeur à recopier.
+- Les couleurs à l’intérieur d’une image (logo, photo, image de fond) ne te sont pas connues : dis-le.
 
 Actions que tu peux préparer (avec `preparer_action`) : créer un design pour un article ; dupliquer un design ; composer le PDF imprimeur ; faire proposer les textes par l’IA.

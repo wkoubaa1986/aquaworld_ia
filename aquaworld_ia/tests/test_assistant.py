@@ -375,3 +375,123 @@ class TestAppelModele(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestPlan(unittest.TestCase):
+	"""30/11/2026 — « le dessus n'a pas les mêmes couleurs… je parle du texte » : l'assistant répondait qu'il ne
+	voyait pas les couleurs. Il lit maintenant le plan, et surtout ce qui diffère d'une face à l'autre."""
+
+	def faces(self):
+		from aquaworld_ia.assistant import plan as P
+
+		nom = lambda x, y, couleur: {"zone": "nom", "libelle": "Nom du produit", "x": x, "y": y, "w": 224.6, "h": 29.6,
+		                             "style": {"texte": couleur}, "typo": {"police": "Poppins", "taille": 60, "gras": True, "align": "center"}}
+		apercu = [
+			{"code": "avant", "libelle": "Face avant", "x": 148, "y": 153, "w": 335, "h": 430, "copie_de": None, "personnalisee": True,
+			 "zones": [{"zone": "logo", "libelle": "Logo", "x": 192.7, "y": 159.9, "w": 244, "h": 92}, nom(205.2, 259.9, "#245c89")]},
+			{"code": "dessus", "libelle": "Dessus", "x": 148, "y": 23, "w": 335, "h": 130, "copie_de": None, "personnalisee": True,
+			 "zones": [nom(192.3, 129.5, "#113c5f")]},
+			{"code": "arriere", "libelle": "Face arrière", "x": 613, "y": 153, "w": 335, "h": 430, "copie_de": "avant", "personnalisee": False,
+			 "zones": [nom(670.2, 259.9, "#245c89")]},
+			{"code": "cote_droit", "libelle": "Côté droit", "x": 483, "y": 153, "w": 130, "h": 430, "copie_de": None, "personnalisee": False,
+			 "zones": [{"zone": "caracteristiques", "libelle": "Caractéristiques", "x": 490, "y": 261, "w": 114, "h": 232}]},
+		]
+		return P, P.decrire(apercu, fonds={"avant": {"mode": "blanc"}, "dessus": {"mode": "couleur", "couleur": "#0b1f3a"}},
+		                    image_fond=True, nom_produit="TRIPLE STAGE WATER FILTER", textes={"caracteristiques": ["3 étages", "10 pouces"]},
+		                    defauts={"caracteristiques": ("Poppins", 12.0)})
+
+	def test_la_difference_de_couleur_entre_deux_faces_est_nommee(self):
+		P, faces = self.faces()
+		self.assertEqual(P.differences(faces), [{"element": "Nom du produit", "reglage": "couleur du texte",
+		                                         "par_face": {"Face avant": "#245c89 (bleu foncé)", "Dessus": "#113c5f (bleu très foncé)"}}])
+		# La face copiée n'est pas comparée : elle suit sa source, on la dit telle.
+		arriere = P.trouver_face(faces, "face arrière")
+		self.assertIn("copie de « Face avant »", arriere["mise_en_page"])
+
+	def test_chaque_texte_dit_sa_couleur_sa_police_et_sa_taille(self):
+		P, faces = self.faces()
+		nom = P.trouver_face(faces, "dessus")["elements"][0]
+		self.assertEqual((nom["couleur_du_texte"], nom["police"], nom["taille_pt"], nom["alignement"], nom["texte"]),
+		                 ("#113c5f (bleu très foncé), imposée sur cet élément", "Poppins", 60, "centré", "TRIPLE STAGE WATER FILTER"))
+		self.assertEqual(nom["position_mm"], "à 44 mm du bord gauche et 106 mm du haut de la face")
+		# Rien d'imposé : la couleur vient du fond de la face quand il est uni, la police et la taille du design.
+		libre = P.element({"zone": "accroche", "libelle": "Accroche", "x": 0, "y": 0, "w": 10, "h": 10},
+		                  {"x": 0, "y": 0}, P.texte_sur("#0b1f3a"), defauts={"accroche": (None, 11)})
+		self.assertEqual((libre["couleur_du_texte"], libre["police"], libre["taille_pt"]),
+		                 ("#ffffff (blanc), par défaut selon le fond de la face", "celle du design (par défaut)", "11 (par défaut)"))
+		# Sur une image, la couleur par défaut dépend de l'image : l'assistant ne l'invente pas.
+		cote = P.trouver_face(faces, "Côté droit")
+		self.assertEqual(cote["fond"], "l’image de fond du design")
+		self.assertIn("dépend de l’image de fond", cote["elements"][0]["couleur_du_texte"])
+		self.assertEqual(cote["elements"][0]["taille_pt"], "12 (par défaut)")
+		self.assertEqual(cote["elements"][0]["texte"], "3 étages · 10 pouces")
+
+	def test_une_valeur_par_defaut_identique_n_est_pas_une_difference(self):
+		from aquaworld_ia.assistant import plan as P
+
+		face = lambda nom, typo: {"face": nom, "elements": [P.element(
+			{"zone": "caracteristiques", "libelle": "Caractéristiques", "x": 0, "y": 0, "w": 10, "h": 10, "typo": typo},
+			{"x": 0, "y": 0}, P.SOMBRE, defauts={"caracteristiques": ("Poppins", 8.5)})]}
+		self.assertEqual(P.differences([face("A", {}), face("B", {"police": "Poppins", "taille": 8.5})]), [])
+		self.assertEqual([d["reglage"] for d in P.differences([face("A", {}), face("B", {"taille": 9})])], ["taille (pt)"])
+
+	def test_vue_d_ensemble_courte_et_face_retrouvee_par_son_nom(self):
+		P, faces = self.faces()
+		vue = P.vue_d_ensemble(faces)
+		self.assertEqual(vue["faces"][1]["elements"], ["Nom du produit — texte #113c5f (bleu très foncé) imposé, police Poppins, taille 60 pt"])
+		self.assertEqual(vue["faces"][0]["elements"][0], "Logo")
+		# Le résultat d'un outil est coupé à 6 000 caractères : six faces chargées doivent tenir.
+		self.assertLess(len(json.dumps(P.vue_d_ensemble(faces * 3), ensure_ascii=False)), 6000)
+		for demande, code in (("Dessus", "dessus"), ("dessus", "dessus"), ("cote_droit", "cote_droit"), ("côté droit", "cote_droit"),
+		                      ("FACE AVANT", "avant"), ("arriere", "arriere")):
+			self.assertEqual(P.trouver_face(faces, demande)["code"], code, demande)
+		self.assertIsNone(P.trouver_face(faces, "face"))        # deux faces possibles : on ne devine pas
+		self.assertIsNone(P.trouver_face(faces, "rabat"))
+
+	def test_noms_des_couleurs(self):
+		from aquaworld_ia.assistant import plan as P
+
+		for hexa, nom in (("#ffffff", "blanc"), ("#000000", "noir"), ("#111827", "bleu très foncé"), ("#245c89", "bleu foncé"),
+		                  ("#113c5f", "bleu très foncé"), ("#dc2626", "rouge"), ("#16a34a", "vert foncé"), ("#9ca3af", "gris"),
+		                  ("#fde68a", "jaune clair")):
+			self.assertEqual(P.nom_couleur(hexa), nom, hexa)
+		self.assertIsNone(P.nom_couleur("bleu"))
+		self.assertIsNone(P.nom_couleur(None))
+
+
+class TestEcranEtCout(unittest.TestCase):
+	def test_la_selection_du_plan_est_reduite_a_des_valeurs_sures(self):
+		from aquaworld_ia.assistant import api
+
+		e = api._ecran("studio_emballage", json.dumps({"nom": "EMB-1", "etape": "3", "vue": "plan", "face": "dessus", "zone": 1}))
+		self.assertEqual((e["face"], e["zone"]), ("dessus", 1))
+		for face, zone in (("Dessus'; drop", 1), (None, 1), ("dessus", -1), ("dessus", "1"), ("dessus", True), ("x" * 41, 0)):
+			e = api._ecran("studio_emballage", {"nom": "EMB-1", "face": face, "zone": zone})
+			self.assertFalse(e["face"] and e["zone"] is not None and (face, zone) != (e["face"], e["zone"]))
+		self.assertEqual(api._ecran("studio_emballage", {"face": "rabat#h_avant", "zone": 0})["face"], "rabat#h_avant")
+		self.assertIsNone(api._ecran("studio_emballage", {"face": "Dessus'; drop", "zone": 1})["face"])
+		self.assertIsNone(api._ecran("studio_emballage", {"face": "dessus", "zone": True})["zone"])
+
+	def test_le_cout_va_au_document_que_le_serveur_a_relu(self):
+		from aquaworld_ia.assistant import api
+
+		self.assertEqual(api._document_ouvert("studio_emballage", {"design_ouvert": {"design": "EMB-2026-0013"}}), "EMB-2026-0013")
+		self.assertEqual(api._document_ouvert("documents_produit", {"dossier_ouvert": {"dossier": "DPR-2026-00004"}}), "DPR-2026-00004")
+		# Liste, document supprimé ou non autorisé : aucun bilan relu, donc aucun rattachement.
+		self.assertIsNone(api._document_ouvert("studio_emballage", {"page": "aucun design ouvert"}))
+		self.assertIsNone(api._document_ouvert("documents_produit", {"page": "document illisible (supprimé ou non autorisé)"}))
+		# Le nom envoyé par le navigateur ne suffit pas.
+		self.assertIsNone(api._document_ouvert("studio_emballage", {"dossier_ouvert": {"dossier": "DPR-1"}}))
+
+	def test_l_appel_au_modele_porte_le_document(self):
+		api_openai = MagicMock()
+		api_openai.with_options.return_value.chat.completions.create.return_value = SimpleNamespace(
+			choices=[SimpleNamespace(message=SimpleNamespace(content="ok", tool_calls=None), finish_reason="stop")],
+			usage=SimpleNamespace(prompt_tokens=10, completion_tokens=2))
+		with patch.object(chat, "client_et_modele", return_value=(api_openai, "x", None)), \
+		     patch.object(chat.journal, "enregistrer") as enregistrer:
+			chat.chat_outils([{"role": "user", "content": "?"}], fonctionnalite="Assistant — Studio emballage",
+			                 modele="gpt-6-luna", doc=("Design Emballage", "EMB-2026-0013"))
+			chat.chat_outils([{"role": "user", "content": "?"}], fonctionnalite="Assistant — Studio emballage", modele="gpt-6-luna")
+		self.assertEqual(enregistrer.call_args_list[0].kwargs["doc"], ("Design Emballage", "EMB-2026-0013"))
+		self.assertIsNone(enregistrer.call_args_list[1].kwargs["doc"])

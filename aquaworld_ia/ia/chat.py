@@ -132,13 +132,14 @@ _PREFIXES_RAISONNEURS = ("gpt-6-", "gpt-6.1-", "gpt-5.6-")
 
 
 def chat_outils(messages: list, *, fonctionnalite: str, modele: str, outils: list | None = None,
-                choix: str = "auto", max_completion_tokens: int = 700, delai: float = 40.0) -> dict:
+                choix: str = "auto", max_completion_tokens: int = 700, delai: float = 40.0, doc=None) -> dict:
 	"""Un tour de conversation où le modèle peut demander des outils (assistant des écrans, 29/11/2026).
 
 	-> {"content": texte ou None, "tool_calls": [{"id", "name", "arguments"}], "finish_reason"}.
 	Le modèle est imposé par l'appelant (un modèle économique, jamais le modèle général de l'app), sans reprise
 	automatique et avec une réponse bornée : le coût d'une question reste prévisible. Le journal ne garde que les
 	compteurs et le type de l'erreur, jamais la question ni la réponse du fournisseur.
+	`doc` : (type, nom) du document ouvert pendant la question — son coût s'ajoute à celui de ce document.
 	"""
 	client, _, _ = client_et_modele("texte", fonctionnalite=fonctionnalite)
 	params = {"model": modele, "messages": messages, "store": False, "max_completion_tokens": max_completion_tokens}
@@ -163,6 +164,6 @@ def chat_outils(messages: list, *, fonctionnalite: str, modele: str, outils: lis
 		erreur = type(exc).__name__
 		raise
 	finally:
-		journal.enregistrer(fonctionnalite=fonctionnalite, appel="chat", modele=modele,
+		journal.enregistrer(fonctionnalite=fonctionnalite, appel="chat", modele=modele, doc=doc,
 		                    usage=getattr(reponse, "usage", None),
 		                    duree_ms=(time.monotonic() - debut) * 1000, erreur=erreur)

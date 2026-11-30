@@ -104,7 +104,7 @@ aquaworld_ia.assistant_css = function () {
 
 aquaworld_ia.AssistantOutil = class {
 	/** opts : {parent, espace, bas, ecran(), ouvrir(bouton) -> vrai si la page s'en est chargée,
-	 *  avant_action(proposition), apres_action(resultat)} */
+	 *  avant_action(proposition), apres_action(resultat), apres_reponse(reponse) — reponse.cout = {document, total}} */
 	constructor(opts) {
 		this.opts = opts;
 		this.espace = opts.espace;
@@ -228,9 +228,12 @@ aquaworld_ia.AssistantOutil = class {
 		this.$bouton.prop("hidden", ouvert);
 		this.replacer();
 		if (!ouvert) return;
-		if (!this.etat) await this.charger_etat();
+		await this.pret();
 		this.$texte.trigger("focus");
 	}
+
+	/** L'état du panneau, chargé une seule fois — une question tapée très vite après l'ouverture l'attend. */
+	pret() { return this.etat ? Promise.resolve() : (this.chargement ||= this.charger_etat()); }
 
 	async charger_etat() {
 		try {
@@ -346,7 +349,9 @@ aquaworld_ia.AssistantOutil = class {
 	// ─── question ───────────────────────────────────────────────────────────────
 	async envoyer(texte) {
 		texte = String(texte || "").trim();
-		if (!texte || this.occupe || !this.etat?.disponible) return;
+		if (!texte || this.occupe) return;
+		await this.pret();
+		if (this.occupe || !this.etat?.disponible) return;
 		this.occupe = true;
 		this.$fil.find(".aqia-as-amorces").remove();
 		this.$texte.val("").trigger("input");
@@ -367,6 +372,8 @@ aquaworld_ia.AssistantOutil = class {
 		const $b = this.bulle("lui", r.reponse);
 		this.boutons($b, r.boutons);
 		if (r.proposition) this.carte(r.proposition);
+		// Le coût de la question vient de s'ajouter à celui du document ouvert : la page met son total à jour.
+		try { if (r.cout && this.opts.apres_reponse) this.opts.apres_reponse(r); } catch (e) { console.error(e); }
 		if (!r.reessayer && !r.refus) {
 			this.fil.push({ role: "user", content: texte }, { role: "assistant", content: r.reponse + (r.proposition ? "\n[Action préparée, en attente de confirmation : " + r.proposition.titre + "]" : "") });
 			this.memoriser();

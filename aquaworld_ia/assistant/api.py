@@ -8,6 +8,8 @@ d'écrire ; seule `confirmer`, appelée par le clic de l'employé, exécute une 
 from __future__ import annotations
 
 import json
+import re
+from contextlib import nullcontext
 
 import frappe
 from frappe import _
@@ -49,6 +51,10 @@ def _ecran(espace: str, brut) -> dict:
 	ecran["onglet"] = brut.get("onglet") if brut.get("onglet") in ("fiche", "manuel") else None
 	ecran["vue"] = brut.get("vue") if brut.get("vue") in ("plan", "artwork", "3d") else None
 	ecran["non_enregistre"] = bool(brut.get("non_enregistre"))
+	# Studio emballage : la face cliquée sur le plan et l'élément sélectionné dedans (son rang sur la face).
+	face, zone = brut.get("face"), brut.get("zone")
+	ecran["face"] = face if isinstance(face, str) and re.fullmatch(r"[a-z0-9_#]{1,40}", face) else None
+	ecran["zone"] = zone if isinstance(zone, int) and not isinstance(zone, bool) and 0 <= zone < 500 else None
 	return ecran
 
 
@@ -76,6 +82,10 @@ def _faits(espace: str, ecran: dict) -> dict:
 			faits["page"] = "design ouvert"
 			faits["vue"] = {"plan": "Édition", "artwork": "Aperçu imprimé", "3d": "3D"}.get(ecran.get("vue"))
 			faits["design_ouvert"] = L.voir_design(ecran["nom"])
+			if ecran.get("face"):
+				faits["selection_sur_le_plan"] = L.selection(ecran["nom"], ecran["face"], ecran.get("zone"))
+			else:
+				faits["selection_sur_le_plan"] = "aucune face cliquée"
 		if ecran.get("etape"):
 			faits["etape_affichee"] = outils.ETAPES[espace][ecran["etape"]]
 		if ecran.get("non_enregistre"):
@@ -85,6 +95,22 @@ def _faits(espace: str, ecran: dict) -> dict:
 		frappe.clear_messages()
 		faits["page"] = "document illisible (supprimé ou non autorisé)"
 	return faits
+
+
+def _document_ouvert(espace: str, faits: dict) -> str | None:
+	"""Le dossier ou le design que le serveur a réellement relu pour cette question (il existe, l'employé peut le
+	lire) : c'est lui qui porte le coût de la question."""
+	bilan = faits.get("dossier_ouvert") if espace == "documents_produit" else faits.get("design_ouvert")
+	return (bilan or {}).get("dossier" if espace == "documents_produit" else "design") or None
+
+
+def _cout_du_document(espace: str, nom: str) -> float:
+	from aquaworld_ia.ia import journal
+
+	if espace == "documents_produit":
+		return frappe.utils.flt(frappe.db.sql(
+			"select coalesce(sum(cout_estime), 0) from `tabJournal IA` where dossier_produit = %s", nom)[0][0], 4)
+	return journal.cout_document(G.ESPACES[espace]["doctype"], nom)
 
 
 @frappe.whitelist()
@@ -124,21 +150,42 @@ def demander(espace, question, historique=None, ecran=None):
 		return {"reponse": frappe.utils.strip_html(str(e)), "boutons": [], "proposition": None, "refus": True}
 
 	session = outils.Session(espace, _ecran(espace, ecran))
-	messages = moteur.messages_initiaux(G.notice(espace), _faits(espace, session.ecran), precedents, question)
+	faits = _faits(espace, session.ecran)
+	messages = moteur.messages_initiaux(G.notice(espace), faits, precedents, question)
+	# Demande du 30/11/2026 : « le coût de l'assistant s'ajoute au coût du design dans lequel il fonctionne ».
+	# Une question posée devant un dossier ou un design ouvert lui est comptée ; sans document ouvert, elle reste
+	# dans la dépense générale de l'assistant.
+	ouvert = _document_ouvert(espace, faits)
+	reference = (infos["doctype"], ouvert) if ouvert else None
 
 	def appeler(msgs, definitions, choix):
 		from aquaworld_ia.ia.chat import chat_outils
 
-		return chat_outils(msgs, fonctionnalite=infos["fonctionnalite"], modele=r["modele"], outils=definitions, choix=choix)
+		return chat_outils(msgs, fonctionnalite=infos["fonctionnalite"], modele=r["modele"], outils=definitions,
+		                   choix=choix, doc=reference)
+
+	def suivi():
+		# Un dossier produit additionne ses coûts par « génération » : les questions d'une journée y forment une
+		# seule ligne « Questions à l'assistant », au lieu d'une ligne par question.
+		if espace != "documents_produit" or not ouvert:
+			return nullcontext()
+		from aquaworld_ia.ia import journal
+
+		return journal.suivre_generation(ouvert, "assistant-" + nowdate(), "assistant", "—")
 
 	try:
-		sortie = moteur.converser(messages, outils.definitions(espace), appeler,
-		                          lambda nom, arguments: outils.executer(session, nom, arguments))
+		with suivi():
+			sortie = moteur.converser(messages, outils.definitions(espace), appeler,
+			                          lambda nom, arguments: outils.executer(session, nom, arguments))
 	except Exception:
 		# Le journal garde le type de l'erreur ; ni la réponse du fournisseur ni la clé ne sont montrées.
 		frappe.log_error(title="Assistant : appel au modèle", message=frappe.get_traceback())
 		return {"reponse": INDISPONIBLE, "boutons": [], "proposition": None, "reessayer": True}
-	return {"reponse": sortie["reponse"], "boutons": session.boutons, "proposition": session.proposition}
+	reponse = {"reponse": sortie["reponse"], "boutons": session.boutons, "proposition": session.proposition}
+	if ouvert:
+		# Le nouveau total, pour que la page l'affiche sans être rechargée.
+		reponse["cout"] = {"document": ouvert, "total": _cout_du_document(espace, ouvert)}
+	return reponse
 
 
 def _lisible(appel):
