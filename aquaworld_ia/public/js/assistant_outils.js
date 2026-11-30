@@ -15,19 +15,56 @@ aquaworld_ia.assistant_html = function (texte) {
 	return propre.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
 };
 
+// ─── place du panneau et du bouton (géométrie pure, testée sans navigateur) ────────
+// Une place est retenue par rapport au bord le plus proche — {g | d, h | b} : distances aux bords gauche / droit,
+// haut / bas — pour qu'un panneau rangé à droite reste à droite quand la fenêtre change de taille.
+aquaworld_ia.ASSISTANT_MARGE = 6;
+
+/** Coin haut-gauche ramené dans la fenêtre : le panneau ne peut pas sortir de l'écran (on ne le perd jamais). */
+aquaworld_ia.assistant_borner = function (x, y, taille, fenetre) {
+	const m = aquaworld_ia.ASSISTANT_MARGE;
+	return {
+		x: Math.round(Math.max(m, Math.min(x, fenetre.l - taille.l - m))),
+		y: Math.round(Math.max(m, Math.min(y, fenetre.h - taille.h - m))),
+	};
+};
+
+aquaworld_ia.assistant_ancrer = function (x, y, taille, fenetre) {
+	const place = {};
+	if (x + taille.l / 2 > fenetre.l / 2) place.d = Math.round(fenetre.l - x - taille.l); else place.g = Math.round(x);
+	if (y + taille.h / 2 > fenetre.h / 2) place.b = Math.round(fenetre.h - y - taille.h); else place.h = Math.round(y);
+	return place;
+};
+
+/** Place retenue -> coin haut-gauche dans la fenêtre actuelle, ou null si elle est illisible. */
+aquaworld_ia.assistant_position = function (place, taille, fenetre) {
+	const nombre = v => typeof v === "number" && Number.isFinite(v);
+	if (!place || typeof place !== "object") return null;
+	if (!(nombre(place.g) || nombre(place.d)) || !(nombre(place.h) || nombre(place.b))) return null;
+	const x = nombre(place.g) ? place.g : fenetre.l - taille.l - place.d;
+	const y = nombre(place.h) ? place.h : fenetre.h - taille.h - place.b;
+	return aquaworld_ia.assistant_borner(x, y, taille, fenetre);
+};
+
 aquaworld_ia.assistant_css = function () {
 	if (document.getElementById("aqia-assistant-css")) return;
 	const style = document.createElement("style");
 	style.id = "aqia-assistant-css";
 	style.textContent = `
-.aqia-as-bouton{position:fixed;right:18px;z-index:1020;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;
+/* Au-dessus des barres d’alerte fixes du haut (z-index 1030 à 1033) : déplacés tout en haut, le bouton et le bandeau
+   du panneau doivent rester saisissables. Sous le voile des fenêtres (1040). */
+.aqia-as-bouton{position:fixed;right:18px;z-index:1038;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;
   padding:11px 16px;background:#087e8b;color:#fff;font-weight:600;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.22);cursor:pointer}
+.aqia-as-bouton{touch-action:none;user-select:none;-webkit-user-select:none}
 .aqia-as-bouton:hover{background:#066a75}.aqia-as-bouton[hidden]{display:none}.aqia-as-bouton svg{width:18px;height:18px;flex:none}
-.aqia-as-panneau{position:fixed;right:18px;bottom:18px;z-index:1021;width:400px;max-width:calc(100vw - 24px);height:620px;
+.aqia-as-panneau{position:fixed;right:18px;bottom:18px;z-index:1039;width:400px;max-width:calc(100vw - 24px);height:620px;
   max-height:calc(100vh - 90px);display:flex;flex-direction:column;background:var(--card-bg,#fff);color:var(--text-color,#1f272e);
   border:1px solid var(--border-color,#d9dee3);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.25);overflow:hidden}
 .aqia-as-panneau[hidden]{display:none}
 .aqia-as-tete{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#087e8b;color:#fff}
+.aqia-as-tete{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.aqia-as-tete .prise{flex:none;width:10px;height:16px;opacity:.7}
+.aqia-as-glisse,.aqia-as-glisse *{cursor:grabbing!important}
 .aqia-as-tete b{flex:1;font-size:14px;line-height:1.25}.aqia-as-tete small{display:block;font-weight:400;opacity:.85;font-size:11px}
 .aqia-as-tete button{border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:8px;padding:6px 9px;font-size:12px;cursor:pointer}
 .aqia-as-tete button:hover{background:rgba(255,255,255,.3)}
@@ -56,8 +93,10 @@ aquaworld_ia.assistant_css = function () {
 .aqia-as-saisie button:disabled{opacity:.5;cursor:default}
 .aqia-as-pied{font-size:11px;color:var(--text-muted,#6b7683);text-align:center;padding:0 10px 8px;background:var(--card-bg,#fff)}
 @media (max-width:600px){
-  /* Plein écran sur téléphone, au-dessus des barres d’alerte fixes du haut (z-index 1030 à 1033), sous les fenêtres (1050). */
-  .aqia-as-panneau{right:0;bottom:0;left:0;top:0;width:auto;max-width:none;height:auto;max-height:none;border-radius:0;border:0;z-index:1040}
+  /* Plein écran sur téléphone. */
+  /* Le plein écran l’emporte sur une place choisie à la souris sur un écran large (d’où !important). */
+  .aqia-as-panneau{right:0!important;bottom:0!important;left:0!important;top:0!important;width:auto;max-width:none;height:auto;max-height:none;border-radius:0;border:0}
+  .aqia-as-tete{cursor:default}.aqia-as-tete .prise{display:none}
   .aqia-as-bouton{right:12px;padding:12px 15px}
 }`;
 	document.head.appendChild(style);
@@ -72,13 +111,15 @@ aquaworld_ia.AssistantOutil = class {
 		this.fil = [];          // {role: "user" | "assistant", content}
 		this.occupe = false;
 		aquaworld_ia.assistant_css();
-		this.$bouton = $(`<button type="button" class="aqia-as-bouton" aria-label="Ouvrir l’assistant">
+		this.$bouton = $(`<button type="button" class="aqia-as-bouton" aria-label="Ouvrir l’assistant" title="Ouvrir l’assistant — glissez-le pour le déplacer">
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
 			<span>Assistant</span></button>`).css("bottom", (opts.bas || 18) + "px").appendTo(opts.parent);
 		this.$panneau = $(`<section class="aqia-as-panneau" role="dialog" aria-label="Assistant" hidden>
-			<div class="aqia-as-tete"><b>Assistant<small data-role="outil"></small></b>
+			<div class="aqia-as-tete" title="Glissez pour déplacer l’assistant — double-clic : le remettre à sa place">
+				<svg class="prise" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></svg>
+				<b>Assistant<small data-role="outil"></small></b>
 				<button type="button" data-role="nouveau" title="Effacer la discussion et repartir de zéro">Nouvelle discussion</button>
-				<button type="button" data-role="fermer" aria-label="Fermer l’assistant">✕</button></div>
+				<button type="button" data-role="fermer" title="Fermer l’assistant" aria-label="Fermer l’assistant">✕</button></div>
 			<div class="aqia-as-fil" data-role="fil" aria-live="polite"></div>
 			<form class="aqia-as-saisie"><textarea rows="1" maxlength="1200" placeholder="Écrivez votre question…" aria-label="Votre question"></textarea>
 				<button type="submit">Envoyer</button></form>
@@ -86,7 +127,20 @@ aquaworld_ia.AssistantOutil = class {
 		</section>`).appendTo(opts.parent);
 		this.$fil = this.$panneau.find('[data-role="fil"]');
 		this.$texte = this.$panneau.find("textarea");
-		this.$bouton.on("click", () => this.afficher(true));
+		this.$bouton.on("click", () => { if (!this.vient_de_glisser()) this.afficher(true); });
+		// L'assistant ne doit jamais empêcher d'atteindre ce qu'il recouvre : le panneau se tire par son bandeau,
+		// le bouton se glisse, et leur place est retenue (sur cet appareil, pour cet outil).
+		this.deplacable("panneau", this.$panneau, this.$panneau.find(".aqia-as-tete"));
+		this.deplacable("bouton", this.$bouton, this.$bouton);
+		this.$panneau.find(".aqia-as-tete").on("dblclick", e => { if (!$(e.target).closest("button").length) this.remettre_en_place(); });
+		$(window).on("resize.aqia-assistant-" + this.espace, () => this.replacer());
+		// La page est encore invisible quand elle se construit : le bouton n'a pas de taille, donc pas de place possible.
+		// On le replace dès qu'il en prend une (page affichée, panneau ouvert ou fermé).
+		if (window.ResizeObserver) {
+			const guet = new ResizeObserver(() => this.replacer());
+			guet.observe(this.$bouton[0]); guet.observe(this.$panneau[0]);
+		}
+		this.replacer();
 		this.$panneau.find('[data-role="fermer"]').on("click", () => this.afficher(false));
 		this.$panneau.find('[data-role="nouveau"]').on("click", () => this.recommencer());
 		this.$panneau.on("keydown", e => { if (e.key === "Escape") this.afficher(false); });
@@ -96,10 +150,83 @@ aquaworld_ia.AssistantOutil = class {
 		}).on("input", () => { const t = this.$texte[0]; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; });
 	}
 
+	// ─── déplacement ────────────────────────────────────────────────────────────
+	telephone() { return window.matchMedia("(max-width: 600px)").matches; }
+
+	vient_de_glisser() { return Date.now() - (this.fin_glisse || 0) < 400; }
+
+	places() {
+		try {
+			const lu = JSON.parse(localStorage.getItem("aqia-assistant-place:" + this.espace) || "{}");
+			return lu && typeof lu === "object" && !Array.isArray(lu) ? lu : {};
+		} catch { return {}; }
+	}
+
+	retenir(cle, place) {
+		const toutes = this.places();
+		if (place) toutes[cle] = place; else delete toutes[cle];
+		try { localStorage.setItem("aqia-assistant-place:" + this.espace, JSON.stringify(toutes)); } catch { /* sans stockage, la place vaut pour cette page */ }
+		this["place_" + cle] = place || null;
+	}
+
+	poser($el, x, y) {
+		const taille = { l: $el[0].offsetWidth, h: $el[0].offsetHeight }, fenetre = { l: window.innerWidth, h: window.innerHeight };
+		const p = aquaworld_ia.assistant_borner(x, y, taille, fenetre);
+		$el.css({ left: p.x + "px", top: p.y + "px", right: "auto", bottom: "auto" });
+		return aquaworld_ia.assistant_ancrer(p.x, p.y, taille, fenetre);
+	}
+
+	/** Le panneau (sur écran large) ou le bouton suit le pointeur tant qu'on le tient par sa poignée. */
+	deplacable(cle, $el, $poignee) {
+		let depart = null;
+		const fin = e => {
+			if (!depart || e.pointerId !== depart.id) return;
+			if (depart.bouge) { this.retenir(cle, depart.place); this.fin_glisse = Date.now(); }
+			depart = null;
+			$el.removeClass("aqia-as-glisse");
+		};
+		$poignee.on("pointerdown", e => {
+			if (e.button > 0 || depart) return;
+			if (cle === "panneau" && (this.telephone() || $(e.target).closest("button").length)) return;
+			const r = $el[0].getBoundingClientRect();
+			depart = { id: e.pointerId, x: e.clientX, y: e.clientY, gauche: r.left, haut: r.top, bouge: false };
+			try { $poignee[0].setPointerCapture(e.pointerId); } catch { /* le déplacement marche aussi sans capture */ }
+		}).on("pointermove", e => {
+			if (!depart || e.pointerId !== depart.id) return;
+			const dx = e.clientX - depart.x, dy = e.clientY - depart.y;
+			// Un clic tremble de quelques pixels : en dessous, ce n'est pas un déplacement.
+			if (!depart.bouge && Math.hypot(dx, dy) < 6) return;
+			depart.bouge = true;
+			$el.addClass("aqia-as-glisse");
+			depart.place = this.poser($el, depart.gauche + dx, depart.haut + dy);
+		}).on("pointerup pointercancel", fin);
+	}
+
+	/** Remet à leur place choisie ce qui est affiché (ouverture, fenêtre redimensionnée, téléphone tourné). */
+	replacer() {
+		if (!this.places_lues) {
+			const lues = this.places();
+			this.place_panneau = lues.panneau || null; this.place_bouton = lues.bouton || null; this.places_lues = true;
+		}
+		[["panneau", this.$panneau], ["bouton", this.$bouton]].forEach(([cle, $el]) => {
+			const place = this["place_" + cle];
+			if (!place || $el.prop("hidden") || !$el[0].offsetWidth) return;
+			const p = aquaworld_ia.assistant_position(place, { l: $el[0].offsetWidth, h: $el[0].offsetHeight }, { l: window.innerWidth, h: window.innerHeight });
+			if (p) $el.css({ left: p.x + "px", top: p.y + "px", right: "auto", bottom: "auto" });
+		});
+	}
+
+	remettre_en_place() {
+		this.retenir("panneau", null); this.retenir("bouton", null);
+		this.$panneau.css({ left: "", top: "", right: "", bottom: "" });
+		this.$bouton.css({ left: "", top: "", right: "", bottom: (this.opts.bas || 18) + "px" });
+	}
+
 	// ─── ouverture ──────────────────────────────────────────────────────────────
 	async afficher(ouvert) {
 		this.$panneau.prop("hidden", !ouvert);
 		this.$bouton.prop("hidden", ouvert);
+		this.replacer();
 		if (!ouvert) return;
 		if (!this.etat) await this.charger_etat();
 		this.$texte.trigger("focus");

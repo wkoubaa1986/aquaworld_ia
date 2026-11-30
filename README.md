@@ -514,6 +514,15 @@ téléphone). Il pose sa question en français, ou choisit une des questions pro
   proposer les textes par l’IA.
 
 La discussion est gardée tant que l’onglet du navigateur reste ouvert ; **Nouvelle discussion** l’efface.
+
+**L’assistant se déplace** (v0.60.1, demande du 30/11/2026 : « me permettre de déplacer l’assistant pour que je
+puisse accéder à des parties de l’emballage ») : le panneau ouvert se tire par son bandeau du haut (les six points),
+à la souris ou au doigt, et le bouton **Assistant** se glisse de la même façon — un simple clic l’ouvre toujours.
+Ni l’un ni l’autre ne peut sortir de l’écran. La place choisie est retenue sur l’appareil, pour chaque outil, par
+rapport au bord le plus proche (rangé à gauche, il reste à gauche quand la fenêtre change de taille). Un double-clic
+sur le bandeau remet le panneau et le bouton à leur place d’origine. Déplacé tout en haut, le panneau passe
+par-dessus les barres d’alerte fixes, pour que son bandeau reste saisissable. Sur téléphone, le panneau reste en
+plein écran (on le ferme avec ✕) ; seul le bouton se déplace.
 L’assistant ne modifie jamais un texte, une mise en page ou une image à la place de l’employé : il dit où cliquer.
 
 **Ce qui protège** :

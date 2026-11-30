@@ -765,3 +765,39 @@ test("une face « identique » qui a sa propre mise en page est signalée sous l
 	// l'alerte suit le plan : elle est redessinée chaque fois que le plan l'est
 	assert.match(page, /if \(this\.rendre_alertes_copie\) this\.rendre_alertes_copie\(\);/);
 });
+
+// ─── Assistant : le panneau se déplace sans jamais sortir de l'écran ────────────────────────────────────────────
+function assistant() {
+	const context = vm.createContext({ frappe: { utils: {} } });
+	vm.runInContext(lireScript(path.join(__dirname, "../public/js/assistant_outils.js")), context);
+	return context.aquaworld_ia;
+}
+
+test("l'assistant déplacé reste entier dans la fenêtre, d'où qu'on le lâche", () => {
+	const a = assistant(), panneau = {l: 400, h: 620}, fenetre = {l: 1440, h: 900};
+	assert.deepEqual({...a.assistant_borner(-300, -50, panneau, fenetre)}, {x: 6, y: 6});
+	assert.deepEqual({...a.assistant_borner(5000, 5000, panneau, fenetre)}, {x: 1034, y: 274});
+	assert.deepEqual({...a.assistant_borner(200.4, 100.6, panneau, fenetre)}, {x: 200, y: 101});
+});
+
+test("la place de l'assistant est retenue par rapport au bord le plus proche", () => {
+	const a = assistant(), panneau = {l: 400, h: 620}, grande = {l: 1440, h: 900}, petite = {l: 1024, h: 700};
+	// Rangé en haut à gauche : il y reste, quelle que soit la fenêtre.
+	const gauche = a.assistant_ancrer(20, 60, panneau, grande);
+	assert.deepEqual({...gauche}, {g: 20, h: 60});
+	assert.deepEqual({...a.assistant_position(gauche, panneau, petite)}, {x: 20, y: 60});
+	// Rangé en bas à droite : il suit le coin quand la fenêtre rétrécit, au lieu de sortir de l'écran.
+	const droite = a.assistant_ancrer(1000, 250, panneau, grande);
+	assert.deepEqual({...droite}, {d: 40, b: 30});
+	assert.deepEqual({...a.assistant_position(droite, panneau, grande)}, {x: 1000, y: 250});
+	assert.deepEqual({...a.assistant_position(droite, panneau, petite)}, {x: 584, y: 50});
+	// Fenêtre plus petite que le panneau : il est ramené contre le bord, jamais en négatif au-delà de la marge.
+	assert.deepEqual({...a.assistant_position(droite, panneau, {l: 380, h: 500})}, {x: 6, y: 6});
+});
+
+test("une place illisible dans le navigateur est ignorée : l'assistant reprend sa place d'origine", () => {
+	const a = assistant(), panneau = {l: 400, h: 620}, fenetre = {l: 1440, h: 900};
+	for (const place of [null, "x", [], {}, {g: 10}, {h: 10}, {g: "10", h: 10}, {g: NaN, h: 10}, {d: Infinity, b: 0}]) {
+		assert.equal(a.assistant_position(place, panneau, fenetre), null, JSON.stringify(place));
+	}
+});
