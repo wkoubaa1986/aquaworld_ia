@@ -111,7 +111,8 @@ def definitions(espace: str) -> list[dict]:
 		                 "description": "fond_des_faces : le réglage à poser. automatique = l’image de fond du design."},
 		        "element": {"type": ["string", "null"],
 		                    "description": "couleur_texte : nom du produit, accroche, caractéristiques, avertissements, contact ou texte libre."},
-		        "couleur": {"type": ["string", "null"], "description": "couleur_texte : la couleur voulue, en code #rrggbb."},
+		        "couleur": {"type": ["string", "null"],
+		                    "description": "couleur_texte : la couleur voulue, en code #rrggbb. ajouter_a_la_palette : un ou plusieurs codes."},
 		        "source": {"type": ["string", "null"], "description": "reprendre_logo : numéro (EMB-…) du design dont on reprend le logo."}}),
 	]
 	return communs + propres + agir

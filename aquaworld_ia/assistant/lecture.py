@@ -8,6 +8,7 @@ Aucune écriture ici. Chaque lecture passe par les contrôles de l'app (`service
 from __future__ import annotations
 
 import json
+import re
 
 import frappe
 from frappe.utils import cint, flt, strip_html
@@ -219,6 +220,7 @@ def sans_accent_min(texte) -> str:
 
 def voir_design(design: str) -> dict:
 	"""Le bilan d'un design : ce qui est renseigné, ce qui bloque le PDF, où en sont le PDF et la 3D."""
+	from aquaworld_ia.assistant import plan as P
 	from aquaworld_ia.emballage import contenus, exports
 	from aquaworld_ia.emballage.variantes import GENRE, url_logo, url_photo
 	from aquaworld_ia.ia import etat, journal
@@ -236,6 +238,7 @@ def voir_design(design: str) -> dict:
 		"dimensions_mm": {"largeur_face_avant": flt(doc.longueur_mm), "hauteur": flt(doc.hauteur_mm),
 		                  "profondeur": flt(doc.profondeur_mm)},
 		"logo_principal": _fichier(url_logo(doc)) or "aucun",
+		"palette_du_design": [P.couleur_lisible(c) for c in _palette(doc)] or "vide",
 		# Ce que ce design a déjà mis en bibliothèque : un autre design peut le reprendre depuis sa Médiathèque.
 		"logos_de_ce_design_gardes_en_bibliotheque": frappe.get_list(
 			"Ressource Emballage", filters={"design_origine": doc.name, "categorie": "Logo"}, pluck="nom", limit_page_length=10) or "aucun",
@@ -300,6 +303,56 @@ def _faces_decrites(doc) -> list | None:
 	                 logo_principal=url_logo(doc))
 
 
+def _palette(doc) -> list[str]:
+	from aquaworld_ia.emballage.logo_couleur import normaliser
+
+	return list(dict.fromkeys(c for c in (normaliser(x) for x in re.split(r"[\s,;]+", doc.get("palette") or "")) if c))
+
+
+def couleurs_a_disposition(doc) -> dict:
+	"""Les couleurs que l'employé peut vouloir reprendre : la palette du design, puis celles que le studio sait lire
+	dans les logos, l'image de fond et la photo (30/11/2026 : « deux couleurs qui viennent du bleu de mon logo et du
+	bleu de mon image, pour les textes »). Mêmes lectures que le dialogue « Logo d'une seule couleur »."""
+	from aquaworld_ia.assistant import plan as P
+	from aquaworld_ia.emballage import logo_couleur as LC
+	from aquaworld_ia.emballage import studio
+	from aquaworld_ia.emballage.composition import couleurs_dominantes
+	from aquaworld_ia.emballage.variantes import url_logo, url_photo
+	from aquaworld_ia.ia import fichiers
+
+	def lisibles(couleurs, limite=3):
+		return [P.couleur_lisible(c) for c in P.couleurs_distinctes([LC.normaliser(c) for c in couleurs])][:limite]
+
+	def lire(url, extraire):
+		try:
+			return lisibles(extraire(fichiers.lire(url)))
+		except Exception:
+			return []      # fichier absent ou illisible : cette source est simplement omise
+
+	out = {"palette_du_design": [P.couleur_lisible(c) for c in _palette(doc)] or "vide"}
+	logos = {}
+	if url_logo(doc):
+		logos[url_logo(doc)] = ["logo principal"]
+	for face in (studio.apercu_du_doc(doc) or {}).get("faces") or []:
+		for zone in face.get("zones") or []:
+			if zone.get("zone") == "logo" and zone.get("logo"):
+				logos.setdefault(zone["logo"], []).append(face["libelle"])
+	for url, ou in list(logos.items())[:4]:
+		couleurs = lire(url, LC.couleurs_logo)
+		if couleurs:
+			out.setdefault("couleurs_des_logos", {})["%s — fichier %s" % (", ".join(dict.fromkeys(ou)), _fichier(url))] = couleurs
+	if doc.get("image_fond"):
+		couleurs = lire(doc.image_fond, lambda octets: couleurs_dominantes(octets, 6))
+		if couleurs:
+			out["couleurs_de_l_image_de_fond"] = couleurs
+	if url_photo(doc):
+		couleurs = lire(url_photo(doc), lambda octets: LC.couleurs_logo(octets, 5))
+		if couleurs:
+			out["couleurs_de_la_photo_du_produit"] = couleurs
+	out["note"] = "Couleurs dominantes lues dans les fichiers : approximatives pour une photo ou un dégradé."
+	return out
+
+
 def _bilan_fond(doc) -> dict | str:
 	from aquaworld_ia.assistant import plan as P
 
@@ -325,7 +378,7 @@ def voir_mise_en_page(design: str, face: str | None = None) -> dict:
 			return {"erreur": "Face inconnue. Faces de ce design : " + ", ".join(f["face"] for f in faces)}
 		return {"design": doc.name, **choisie,
 		        "differences_entre_faces": [d for d in P.differences(faces) if choisie["face"] in d["par_face"]] or "aucune pour cette face"}
-	return {"design": doc.name, **P.vue_d_ensemble(faces)}
+	return {"design": doc.name, **P.vue_d_ensemble(faces), "couleurs_a_disposition": couleurs_a_disposition(doc)}
 
 
 def selection(design: str, face: str | None, zone=None) -> dict | None:

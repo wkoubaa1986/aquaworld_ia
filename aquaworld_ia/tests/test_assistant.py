@@ -483,6 +483,9 @@ class TestPlan(unittest.TestCase):
 			self.assertEqual(P.nom_couleur(hexa), nom, hexa)
 		self.assertIsNone(P.nom_couleur("bleu"))
 		self.assertIsNone(P.nom_couleur(None))
+		# Un logo en image donne dix bleus à un point d'écart : un seul est gardé ; le blanc n'est pas proposé.
+		self.assertEqual(P.couleurs_distinctes(["#124573", "#114573", "#114572", "#104371", "#FFFFFF", "#dceff8", "#2c89c7", None, "bleu"]),
+		                 ["#124573", "#2c89c7"])
 
 
 class TestEcranEtCout(unittest.TestCase):
@@ -683,6 +686,35 @@ class TestRetouches(unittest.TestCase):
 		                       ("texte libre", "texte_libre"), ("accroche", "accroche"), ("logo", None), ("", None)):
 			self.assertEqual(self.R.genre_d_element(demande), genre, demande)
 
+	def test_la_meme_couleur_sur_plusieurs_faces(self):
+		"""« Uniformise la couleur du nom » : toutes les faces qui portent l'élément, une fois chacune."""
+		mep = {"dessus": [{"zone": "nom", "x": 1, "y": 9, "w": 5, "h": 2, "style": {"texte": "#113c5f"}}]}
+		apres, faites = self.R.colorer_textes(mep, self.apercu, ["avant", "dessus", "arriere", "dessous"], "nom", "#1e5a8a")
+		# L'arrière copie l'avant (une seule écriture) ; le dessous n'a pas de nom (laissé de côté).
+		self.assertEqual([(f["code"], a) for f, a in faites], [("avant", ["#245c89"]), ("dessus", ["#113c5f"])])
+		self.assertEqual({c: [z["style"]["texte"] for z in zs if z["zone"] == "nom"] for c, zs in apres.items()},
+		                 {"avant": ["#1e5a8a"], "dessus": ["#1e5a8a"]})
+		# Une face déjà à la bonne couleur n'est pas réécrite.
+		_, faites = self.R.colorer_textes(mep, self.apercu, ["avant", "dessus"], "nom", "#245c89")
+		self.assertEqual([f["code"] for f, _ in faites], ["dessus"])
+		with self.assertRaises(self.R.Impossible) as refus:       # rien à changer nulle part : la raison est dite
+			self.R.colorer_textes({}, self.apercu, ["avant", "arriere"], "nom", "#245c89")
+		self.assertIn("déjà de cette couleur", str(refus.exception))
+		with self.assertRaises(self.R.Impossible) as refus:       # une couleur invalide arrête tout, tout de suite
+			self.R.colorer_textes(mep, self.apercu, ["dessous", "dessus"], "nom", "bleu")
+		self.assertIn("par son code", str(refus.exception))
+
+	def test_palette_comme_la_pipette(self):
+		palette, avant, nouvelles = self.R.ajouter_a_la_palette("#dceff8, #8cc9e8;#1E5A8A", "#245C89 113c5f, #1e5a8a")
+		self.assertEqual((palette, avant, nouvelles), ("#dceff8, #8cc9e8, #1e5a8a, #245c89, #113c5f",
+		                                               ["#dceff8", "#8cc9e8", "#1e5a8a"], ["#245c89", "#113c5f"]))
+		self.assertEqual(self.R.ajouter_a_la_palette(None, "#abc")[0], "#aabbcc")
+		for actuelle, demande, attendu in (("#245c89", "#245C89", "déjà dans la palette"), ("", "bleu foncé", "au moins une couleur"),
+		                                   (", ".join("#0000%02x" % i for i in range(12)), "#ffffff", "plus de 12")):
+			with self.assertRaises(self.R.Impossible) as refus:
+				self.R.ajouter_a_la_palette(actuelle, demande)
+			self.assertIn(attendu, str(refus.exception))
+
 	def test_logo_d_une_face(self):
 		# Le logo qu'une face MONTRE : le sien s'il en a un, sinon le logo principal.
 		self.assertEqual(self.R.logo_de_la_face(self.apercu, "dessus", "/files/principal.png"), "/private/files/simple.svg")
@@ -724,8 +756,13 @@ class TestRetouches(unittest.TestCase):
 		self.assertIn("La hauteur manque.", r["message"])
 		self.assertNotIn("suivre", r)
 		studio.reset_mock()
-		A._executer("couleur_texte", {"nom": "EMB-1", "code": "dessus", "genre": "nom", "couleur": "#245c89"})
+		A._executer("couleur_texte", {"nom": "EMB-1", "codes": ["dessus"], "genre": "nom", "couleur": "#245c89"})
 		self.assertEqual(studio.enregistrer.call_args.args[1]["mise_en_page"]["dessus"][0]["style"], {"texte": "#245c89"})
+		studio.reset_mock()
+		doc.get.side_effect = lambda champ: {"palette": "#dceff8, #1e5a8a"}.get(champ)
+		r = A._executer("ajouter_a_la_palette", {"nom": "EMB-1", "couleur": "#245c89, #1E5A8A"})
+		studio.enregistrer.assert_called_once_with("EMB-1", {"palette": "#dceff8, #1e5a8a, #245c89"})
+		self.assertIn("1 couleur ajoutée", r["message"])
 
 	def test_une_retouche_impossible_est_un_refus_explique(self):
 		doc = MagicMock(); doc.name = "EMB-1"; doc.nom_produit = "Triple"
@@ -736,7 +773,8 @@ class TestRetouches(unittest.TestCase):
 			                           ("fond_des_faces", {"faces": "dessus", "fond": "image_de_fond"}, "pas d’image de fond"),
 			                           ("fond_des_faces", {"faces": "couvercle"}, "ne reconnais pas la face"),
 			                           ("couleur_texte", {"faces": "dessus", "element": "logo", "couleur": "#000000"}, "Il faut l’élément"),
-			                           ("couleur_texte", {"element": "nom", "couleur": "#000000"}, "Il faut la face"),
+			                           ("couleur_texte", {"element": "nom", "couleur": "#000000"}, "Il faut la ou les faces"),
+			                           ("ajouter_a_la_palette", {"couleur": "bleu"}, "au moins une couleur"),
 			                           ("reprendre_logo", {}, "Il faut le design")):
 				with self.assertRaises(A.Refus, msg=(action, p)) as refus:
 					A._verifier_retouche(action, doc, p, [])

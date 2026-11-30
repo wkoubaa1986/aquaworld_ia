@@ -87,12 +87,6 @@ Noto. Relecture humaine recommandée pour les avertissements de sécurité et le
 
 ## 2. Design d'emballage (`Design Emballage`)
 
-**Chargement interrompu du Studio** : si le serveur ne répond pas, un message lisible et le
-bouton **Réessayer** remplacent l’erreur technique. Réessayer recharge uniquement le design,
-sans relancer de sauvegarde ni d’action IA. Quitter puis rouvrir le même design permet aussi
-de reprendre un chargement échoué. Les commandes du design précédent sont masquées pendant
-le chargement du suivant. Si la session a expiré, se reconnecter avant de réessayer.
-
 Pour un Article, avec les dimensions de la boîte (largeur de face avant, hauteur, profondeur),
 le logo de marque et la photo produit :
 
@@ -564,6 +558,18 @@ ouvert, que l’employé **confirme d’un clic** comme les autres actions :
   libre) : « mets le nom du dessus de la même couleur que la face avant ».
 - **Le logo d’un autre design** : sur les faces citées, le logo que l’autre design montre sur ces mêmes faces ; sans
   face citée, le logo principal. « Sur la face avant, le même logo que le design double. »
+
+Depuis la v0.61.1 (retour du 30/11/2026 : « il m’a conseillé la palette mais je ne la trouve pas ») :
+
+- il dit **où est la palette** : étape 3, tout en bas, dans le volet replié « Création assistée par IA
+  (facultatif) » — champ **Palette (hex)** et bouton **＋ Couleur / pipette** ;
+- il **lit les couleurs à disposition** : la palette du design, et les couleurs dominantes de chaque logo (par
+  face), de l’image de fond et de la photo du produit — « le bleu de mon logo » devient un code qu’il peut reprendre
+  (les nuances voisines sont regroupées, le blanc écarté ; approximatif pour une photo ou un dégradé) ;
+- **la couleur d’un texte** se change sur une face, plusieurs ou toutes à la fois (« mets le nom du produit en
+  #1e5a8a sur toutes les faces ») ;
+- quatrième retouche, **ajouter des couleurs à la palette** du design (« ajoute le bleu du logo de la face avant à
+  la palette ») : elles se proposent ensuite en pastilles à côté de **Couleur**, dans les réglages d’un texte.
 
 La carte dit ce qui change **face par face, avec la valeur d’avant** (« Dessus : Blanc → Automatique », « bleu très
 foncé #113c5f → bleu foncé #245c89 »). Une face copiée renvoie à sa face d’origine pour la couleur et le logo (les

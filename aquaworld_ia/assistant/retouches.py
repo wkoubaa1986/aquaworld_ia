@@ -139,6 +139,54 @@ def colorer_texte(mise_en_page: dict | None, faces_apercu: list[dict], code: str
 	return mep, avant, face
 
 
+def colorer_textes(mise_en_page: dict | None, faces_apercu: list[dict], codes: list[str], genre: str, couleur: str) -> tuple[dict, list]:
+	"""La même couleur sur l'élément de plusieurs faces. -> (mise en page, [(face modifiée, couleurs d'avant)]).
+	Une face qui ne porte pas l'élément, ou qui a déjà cette couleur, est laissée de côté ; s'il n'en reste aucune,
+	la raison de la dernière est rendue."""
+	mep, faites, raison = mise_en_page, [], None
+	for code in codes:
+		source = face_a_modifier(faces_apercu, code)
+		if any(f["code"] == source["code"] for f, _a in faites):
+			continue      # « avant et arrière » quand l'arrière copie l'avant : une seule face à modifier
+		try:
+			mep, avant, face = colorer_texte(mep, faces_apercu, source["code"], genre, couleur)
+		except Impossible as e:
+			if "par son code" in str(e) or "Je sais changer" in str(e):
+				raise
+			raison = e
+			continue
+		faites.append((face, avant))
+	if not faites:
+		raise raison or Impossible("Aucune face à modifier.")
+	return mep, faites
+
+
+def ajouter_a_la_palette(palette_actuelle, couleurs) -> tuple[str, list[str], list[str]]:
+	"""-> (la palette à enregistrer, la palette d'avant, les couleurs réellement ajoutées). Même écriture que la
+	pipette de l'écran : des codes #rrggbb séparés par « , », sans doublon, les nouveaux à la fin."""
+	def codes(texte):
+		trouves = []
+		for morceau in re.split(r"[\s,;]+", str(texte or "")):
+			c = morceau.strip().lower()
+			if c and not c.startswith("#"):
+				c = "#" + c
+			if re.fullmatch(r"#[0-9a-f]{3}", c):
+				c = "#" + "".join(x * 2 for x in c[1:])
+			if _HEX.match(c) and c not in trouves:
+				trouves.append(c)
+		return trouves
+
+	avant, demandees = codes(palette_actuelle), codes(couleurs)
+	if not demandees:
+		raise Impossible("Il faut au moins une couleur par son code, par exemple #245c89.")
+	nouvelles = [c for c in demandees if c not in avant]
+	if not nouvelles:
+		raise Impossible("Ces couleurs sont déjà dans la palette du design.")
+	if len(avant) + len(nouvelles) > 12:
+		raise Impossible("La palette aurait plus de 12 couleurs : retirez-en d’abord (cliquer une pastille la retire).")
+	return ", ".join(avant + nouvelles), avant, nouvelles
+
+
 def logo_de_la_face(faces_apercu: list[dict], code: str | None, logo_principal: str | None) -> str | None:
 	"""Le logo qu'une face MONTRE : celui de sa zone Logo s'il lui est propre, sinon le logo principal du design.
 	Sans face (ou face sans zone Logo), le logo principal."""

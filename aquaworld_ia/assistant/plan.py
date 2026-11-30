@@ -42,6 +42,22 @@ def nom_couleur(hexa) -> str | None:
 	return nom + nuance
 
 
+def couleurs_distinctes(couleurs: list, ecart: float = 28.0) -> list[str]:
+	"""Les couleurs utiles pour choisir : sans le blanc ni le presque blanc (ce ne sont pas des couleurs de texte), et
+	sans les nuances voisines d'une couleur déjà gardée — un logo en image donne dix bleus à un point d'écart."""
+	gardees = []
+	for c in couleurs:
+		if not isinstance(c, str) or not _HEX.match(c):
+			continue
+		rvb = tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+		nom = nom_couleur(c) or ""
+		if nom == "blanc" or nom.endswith("très clair"):
+			continue
+		if all(sum((a - b) ** 2 for a, b in zip(rvb, autre)) ** 0.5 > ecart for _c, autre in gardees):
+			gardees.append((c.lower(), rvb))
+	return [c for c, _rvb in gardees]
+
+
 def couleur_lisible(hexa) -> str | None:
 	nom = nom_couleur(hexa)
 	return "%s (%s)" % (hexa.lower(), nom) if nom else None

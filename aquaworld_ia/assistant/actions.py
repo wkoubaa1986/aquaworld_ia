@@ -42,6 +42,7 @@ ACTIONS = {
 	"fond_des_faces": {"espace": "studio_emballage", "payant": False, "retouche": True},
 	"couleur_texte": {"espace": "studio_emballage", "payant": False, "retouche": True},
 	"reprendre_logo": {"espace": "studio_emballage", "payant": False, "retouche": True},
+	"ajouter_a_la_palette": {"espace": "studio_emballage", "payant": False, "retouche": True},
 }
 
 
@@ -237,23 +238,19 @@ def _retouche_fond(doc, p: dict):
 
 
 def _retouche_couleur(doc, p: dict):
-	"""-> (mise en page à enregistrer, couleurs d'avant, face modifiée, face demandée, genre d'élément, faces de l'aperçu)."""
-	from aquaworld_ia.assistant import plan as P
+	"""-> (mise en page à enregistrer, [(face modifiée, couleurs d'avant)], codes demandés, genre d'élément, faces de l'aperçu)."""
 	from aquaworld_ia.assistant import retouches as R
 
 	apercu, decrites = _plan(doc)
-	if p.get("code"):
-		demandee = next((f for f in decrites if f["code"] == p["code"]), None)
-	else:
-		demandee = P.trouver_face(decrites, p.get("faces"))
-	if not demandee:
-		raise R.Impossible("Il faut la face concernée. Faces de ce design : %s." % ", ".join(f["face"] for f in decrites))
+	if not p.get("codes") and not p.get("faces"):
+		raise R.Impossible("Il faut la ou les faces concernées (ou « toutes »). Faces de ce design : %s." % ", ".join(f["face"] for f in decrites))
+	codes = p.get("codes") or [f["code"] for f in R.faces_demandees(decrites, p.get("faces"))]
 	genre = p.get("genre") or R.genre_d_element(p.get("element"))
 	if not genre:
 		raise R.Impossible("Il faut l’élément à colorer : nom du produit, accroche, caractéristiques, avertissements, "
 		                   "contact ou texte libre.")
-	mep, avant, modifiee = R.colorer_texte(_objet(doc.get("mise_en_page")), apercu, demandee["code"], genre, p.get("couleur"))
-	return mep, avant, modifiee, demandee, genre, apercu
+	mep, faites = R.colorer_textes(_objet(doc.get("mise_en_page")), apercu, codes, genre, p.get("couleur"))
+	return mep, faites, codes, genre, apercu
 
 
 def _retouche_logo(doc, p: dict):
@@ -317,19 +314,25 @@ def _verifier_retouche(action: str, doc, p: dict, lignes: list) -> dict:
 				("%d faces" % len(changements) if len(changements) > 1 else "la face « %s »" % changements[0][0]),
 				R.LIBELLES_FOND[R.FONDS[reglage]]), "lignes": lignes, "params": {"nom": doc.name, "codes": codes, "fond": reglage}}
 		if action == "couleur_texte":
-			_mep, avant, modifiee, demandee, genre, apercu = _retouche_couleur(doc, p)
+			_mep, faites, codes, genre, apercu = _retouche_couleur(doc, p)
 			couleur = p["couleur"].lower()
-			libelle = next((z.get("libelle") for z in modifiee.get("zones") or [] if z.get("zone") == genre), genre)
-			if modifiee["code"] != demandee["code"]:
-				lignes.append(["À savoir", "« %s » copie « %s » : c’est « %s » qui est modifiée, les deux changent."
-				               % (demandee["face"], modifiee["libelle"], modifiee["libelle"])])
-			suivent = [n for n in _copieuses(apercu, modifiee["code"]) if n != demandee["face"]]
-			lignes += [["Face", modifiee["libelle"] + (" (et %s, qui la copie)" % ", ".join(suivent) if suivent else "")],
-			           ["Élément", libelle],
-			           ["Couleur du texte", "%s → %s" % (" / ".join(dict.fromkeys(P.couleur_lisible(a) or "par défaut" for a in avant)),
-			                                             P.couleur_lisible(couleur))]]
-			return {"titre": "Changer la couleur de « %s » sur la face « %s »" % (libelle, modifiee["libelle"]), "lignes": lignes,
-			        "params": {"nom": doc.name, "code": demandee["code"], "genre": genre, "couleur": couleur}}
+			libelle = next((z.get("libelle") for f, _a in faites for z in f.get("zones") or [] if z.get("zone") == genre), genre)
+			lignes.append(["Élément", libelle])
+			for modifiee, avant in faites:
+				suivent = _copieuses(apercu, modifiee["code"])
+				lignes.append([modifiee["libelle"] + (" (et %s, qui la copie)" % ", ".join(suivent) if suivent else ""),
+				               "%s → %s" % (" / ".join(dict.fromkeys(P.couleur_lisible(a) or "couleur par défaut" for a in avant)),
+				                            P.couleur_lisible(couleur))])
+			return {"titre": "Changer la couleur de « %s » sur %s" % (
+				libelle, "la face « %s »" % faites[0][0]["libelle"] if len(faites) == 1 else "%d faces" % len(faites)),
+				"lignes": lignes, "params": {"nom": doc.name, "codes": codes, "genre": genre, "couleur": couleur}}
+		if action == "ajouter_a_la_palette":
+			_palette, avant, nouvelles = R.ajouter_a_la_palette(doc.get("palette"), p.get("couleur"))
+			lignes += [["Palette actuelle", ", ".join(P.couleur_lisible(c) for c in avant) or "vide"],
+			           ["Couleurs ajoutées", ", ".join(P.couleur_lisible(c) for c in nouvelles)],
+			           ["Ensuite", "Elles apparaissent en pastilles à côté de « Couleur », dans les réglages d’un texte."]]
+			return {"titre": "Ajouter %s à la palette du design" % ("une couleur" if len(nouvelles) == 1 else "%d couleurs" % len(nouvelles)),
+			        "lignes": lignes, "params": {"nom": doc.name, "couleur": ", ".join(nouvelles)}}
 		if action == "reprendre_logo":
 			quoi, source, apercu = _retouche_logo(doc, p)
 			lignes.append(["Logo repris de", "%s — %s" % (source.name, _court(source.nom_produit, 60))])
@@ -382,10 +385,15 @@ def _executer_retouche(action: str, p: dict) -> dict:
 			return {"message": "%s Le PDF se recompose : environ une minute, puis regardez Aperçu imprimé." % fait,
 			        "ouvrir": {"cible": "design", "nom": doc.name, "etape": "4"}, "suivre": True}
 		if action == "couleur_texte":
-			mep, _avant, modifiee, _demandee, _genre, _apercu = _retouche_couleur(doc, p)
+			mep, faites, _codes, _genre, _apercu = _retouche_couleur(doc, p)
 			studio.enregistrer(doc.name, {"mise_en_page": mep})
-			return {"message": "La couleur est changée sur la face « %s ». Elle se voit dans Édition ; actualisez le PDF à "
-			                   "l’étape 4 pour l’imprimer." % modifiee["libelle"], "ouvrir": ici}
+			return {"message": "La couleur est changée sur %s. Elle se voit dans Édition ; actualisez le PDF à l’étape 4 pour "
+			                   "l’imprimer." % ", ".join("« %s »" % f["libelle"] for f, _a in faites), "ouvrir": ici}
+		if action == "ajouter_a_la_palette":
+			palette, _avant, nouvelles = R.ajouter_a_la_palette(doc.get("palette"), p.get("couleur"))
+			studio.enregistrer(doc.name, {"palette": palette})
+			return {"message": "%d couleur%s ajoutée%s à la palette. Elles sont proposées en pastilles dans les réglages de "
+			                   "couleur." % (len(nouvelles), "s" if len(nouvelles) > 1 else "", "s" if len(nouvelles) > 1 else ""), "ouvrir": ici}
 		if action == "reprendre_logo":
 			quoi, source, _apercu = _retouche_logo(doc, p)
 			copies = {}
