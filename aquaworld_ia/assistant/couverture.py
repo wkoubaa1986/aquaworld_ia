@@ -13,7 +13,7 @@ Niveaux :
 
 #: La version de l'app (public/version.txt) pour laquelle les notices ont été relues. À chaque changement de version :
 #: relire les notices, les corriger si un écran a changé, puis reporter la nouvelle version ici.
-NOTICES_RELUES_POUR = "0.61.1"
+NOTICES_RELUES_POUR = "0.61.2"
 
 NIVEAUX = ("action", "lue", "expliquee", "interne")
 

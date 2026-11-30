@@ -239,6 +239,7 @@ def voir_design(design: str) -> dict:
 		                  "profondeur": flt(doc.profondeur_mm)},
 		"logo_principal": _fichier(url_logo(doc)) or "aucun",
 		"palette_du_design": [P.couleur_lisible(c) for c in _palette(doc)] or "vide",
+		"images": _images(doc),
 		# Ce que ce design a déjà mis en bibliothèque : un autre design peut le reprendre depuis sa Médiathèque.
 		"logos_de_ce_design_gardes_en_bibliotheque": frappe.get_list(
 			"Ressource Emballage", filters={"design_origine": doc.name, "categorie": "Logo"}, pluck="nom", limit_page_length=10) or "aucun",
@@ -350,6 +351,35 @@ def couleurs_a_disposition(doc) -> dict:
 		if couleurs:
 			out["couleurs_de_la_photo_du_produit"] = couleurs
 	out["note"] = "Couleurs dominantes lues dans les fichiers : approximatives pour une photo ou un dégradé."
+	return out
+
+
+def _images(doc) -> dict:
+	"""Le logo, la photo et l'image de fond du design, avec les boutons que l'écran propose pour chacune ; puis ce que
+	le dernier PDF a mesuré de leur résolution."""
+	from aquaworld_ia.assistant import plan as P
+	from aquaworld_ia.emballage import studio
+
+	try:
+		fichiers = studio.images_du_design(doc)
+	except Exception:
+		fichiers = []
+	genres = {"logo": ("Logo",), "photo_produit": ("Photo",), "image_fond": ("Fond", "Motif")}
+
+	def autres(champ):
+		actuel = _fichier(doc.get(champ))
+		return list(dict.fromkeys(
+			i.get("file_name") for i in fichiers
+			if str(i.get("genre") or "").startswith(genres[champ]) and i.get("file_name") and i.get("file_name") != actuel))
+
+	out = {{"logo": "logo", "photo_produit": "photo_du_produit", "image_fond": "image_de_fond"}[champ]:
+	       P.image_du_design(champ, doc.get(champ), autres(champ) if doc.get(champ) else None) for champ in P.IMAGES_DU_DESIGN}
+	rapport = frappe.parse_json(doc.get("rapport_resolution")) if doc.get("rapport_resolution") else None
+	if isinstance(rapport, dict) and "ameliorees" in rapport:
+		out["resolution_mesuree_au_dernier_pdf"] = (
+			"%d image(s) agrandie(s), %d encore sous %d ppp — détail : étape 4, bouton « Bilan résolution ». Pour tout préparer "
+			"d’un coup : étape 4, cocher « Préparer toutes les images à 300 ppp », puis actualiser le PDF."
+			% (cint(rapport.get("ameliorees")), cint(rapport.get("insuffisantes")), cint(rapport.get("cible_ppp")) or 300))
 	return out
 
 

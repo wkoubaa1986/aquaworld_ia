@@ -409,7 +409,10 @@ de fichiers (`transfert.exporter_travail` emporte tout : des centaines de Mo pou
 
 ## Résolution des images et export groupé
 
-Dans **Contenus → Modifier l’image → Améliorer la résolution**, choisir ×2 ou ×4 :
+À l’étape **Contenus**, sous l’image, **Modifier** ouvre « Modifier l’image » ; le bouton
+**Améliorer la résolution · gratuit** n’y figure que pour une image en pixels (PNG, JPG) — une image
+vectorielle (SVG, par exemple une photo passée par « SVG couleur ») est nette à toute taille et n’a pas
+ce bouton. Choisir ×2 ou ×4 :
 **Photo · IA locale** utilise FSRCNN sur CPU, gratuitement, sans envoyer de photo à une API ;
 **agrandissement fidèle** utilise Lanczos, adapté aux logos et certifications. Comparer les deux
 images avec le zoom puis cliquer **Utiliser cette image**. L’original reste en médiathèque.
@@ -570,6 +573,12 @@ Depuis la v0.61.1 (retour du 30/11/2026 : « il m’a conseillé la palette mais
   #1e5a8a sur toutes les faces ») ;
 - quatrième retouche, **ajouter des couleurs à la palette** du design (« ajoute le bleu du logo de la face avant à
   la palette ») : elles se proposent ensuite en pastilles à côté de **Couleur**, dans les réglages d’un texte.
+
+Depuis la v0.61.2 (retour du 30/11/2026 : « le chatbot m’a donné un truc que je ne trouve pas » — il envoyait vers
+« Améliorer la résolution » un employé dont la photo était un dessin vectoriel), l’assistant reçoit pour le logo, la
+photo et l’image de fond : le fichier, sa nature (pixels ou vectoriel), **les boutons que la fenêtre « Modifier
+l’image » affiche réellement pour cette image**, les autres versions gardées en Médiathèque, et ce que le dernier
+PDF a mesuré de la résolution. Il ne cite que ces boutons ; un test vérifie que la liste reste celle de l’écran.
 
 La carte dit ce qui change **face par face, avec la valeur d’avant** (« Dessus : Blanc → Automatique », « bleu très
 foncé #113c5f → bleu foncé #245c89 »). Une face copiée renvoie à sa face d’origine pour la couleur et le logo (les

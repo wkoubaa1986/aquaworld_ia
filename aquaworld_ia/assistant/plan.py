@@ -42,6 +42,56 @@ def nom_couleur(hexa) -> str | None:
 	return nom + nuance
 
 
+#: Les trois images d'un design réglées à l'étape 2 ou 3, et leur nom à l'écran.
+IMAGES_DU_DESIGN = {"logo": "Logo", "photo_produit": "Photo du produit", "image_fond": "Image de fond"}
+
+
+def est_svg(url) -> bool:
+	return bool(re.search(r"\.svg(?:[?#]|$)", str(url or ""), re.I))
+
+
+def boutons_modifier_image(champ: str, url) -> list[str]:
+	"""Les boutons que la fenêtre « Modifier l’image » affiche VRAIMENT pour cette image — même règle que l'écran
+	(`modifier_media`). 30/11/2026 : l'assistant a envoyé un employé vers « Améliorer la résolution » alors que sa
+	photo était un dessin vectoriel : ce bouton n'existe que pour une image en pixels."""
+	if champ not in IMAGES_DU_DESIGN or not url:
+		return []
+	pixels = not est_svg(url)
+	boutons = ["Voir et prélever une couleur"]
+	if pixels:
+		boutons.append("Améliorer la résolution · gratuit")
+	if champ == "logo":
+		boutons.append("Recolorer le logo")
+	if champ in ("logo", "photo_produit") and pixels:
+		boutons.append("SVG couleur · gratuit")
+	boutons.append("Préparer ou retoucher par IA…")
+	if champ == "photo_produit":
+		boutons.append("Composer une mosaïque")
+	if champ == "image_fond":
+		boutons.append("Nettoyer le fond blanc")
+	return boutons + ["Garder en bibliothèque", "Retirer du design"]
+
+
+def image_du_design(champ: str, url, autres: list[str] | None = None) -> dict | str:
+	"""Ce qu'il faut savoir d'une image avant d'en parler : son fichier, sa nature, les boutons proposés."""
+	if not url:
+		return "aucune"
+	fichier = str(url).rsplit("/", 1)[-1]
+	out = {"fichier": fichier, "ou": "étape %s, sous « %s » : bouton Modifier, qui ouvre la fenêtre « Modifier l’image »"
+	       % ("3 (Mise en page)" if champ == "image_fond" else "2 (Contenus)", IMAGES_DU_DESIGN[champ]),
+	       "boutons_affiches_dans_modifier_l_image": boutons_modifier_image(champ, url),
+	       "consigne": "Pour cette image, ne cite QUE ces boutons : les autres ne s’affichent pas."}
+	if est_svg(url):
+		out["nature"] = ("dessin vectoriel (SVG) : net à toute taille, il n’a pas de résolution à améliorer — d’où l’absence du "
+		                 "bouton « Améliorer la résolution ». S’il paraît simplifié ou en aplats, c’est l’effet de la "
+		                 "vectorisation : reprendre l’image en pixels d’origine (bouton Remplacer, ou Médiathèque) ou la retoucher par IA.")
+	else:
+		out["nature"] = "image en pixels (%s) : sa netteté dépend de sa taille" % (fichier.rsplit(".", 1)[-1].upper() if "." in fichier else "image")
+	if autres:
+		out["autres_versions_dans_la_mediatheque"] = autres[:5]
+	return out
+
+
 def couleurs_distinctes(couleurs: list, ecart: float = 28.0) -> list[str]:
 	"""Les couleurs utiles pour choisir : sans le blanc ni le presque blanc (ce ne sont pas des couleurs de texte), et
 	sans les nuances voisines d'une couleur déjà gardée — un logo en image donne dix bleus à un point d'écart."""

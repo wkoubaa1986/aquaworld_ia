@@ -17,18 +17,17 @@ Gestes courants dans Édition
 - Position, taille et **Rotation (°)** à droite ; **Zoom du visuel** agrandit l’image dans son cadre ; **Contenu dans le cadre** la décale.
 - Un autre logo sur une zone : **Choisir un autre logo**. Le recentrer : **Centrer le logo visible**.
 - Un design a un logo principal (étape 2) ; une face peut porter le sien (les outils donnent les fichiers : compare leurs noms).
-- Certifications d’une zone : **Choisir les pictogrammes de cette zone**. Couleur d’un pictogramme : **Couleur & SVG**.
+- Certifications d’une zone : **Choisir les pictogrammes de cette zone**.
 - Palette du design : étape 3, tout en bas, OUVRIR le volet « Création assistée par IA (facultatif) » ; champ **Palette (hex)** et bouton **＋ Couleur / pipette** (cliquer le logo, la photo ou le fond prend sa couleur). Ses pastilles se proposent ensuite à côté de **Couleur**.
 - Couleur, police ou taille d’un texte : cliquer la face, puis le texte ; à droite, **Texte et apparence** : **Police**, **Taille (pt)**, **Couleur** (cocher « imposer », sinon elle suit le fond), **Cartouche**, puis **Appliquer**.
 - Une face copiée (arrière identique, côtés identiques) suit sa face d’origine : c’est celle-là qu’on règle. Les autres faces se règlent une par une.
 - Fond : le design a une image ou une couleur de fond (étape 3), et chaque face a son réglage **Fond de cette face** (cliquer la face) : « Automatique » (l’image de fond du design), « Image de fond », « Couleur », « Blanc » (rien d’imprimé). Il passe devant l’image de fond, face par face, même sur une face copiée. ÉCRAN ACTUEL (`fond`) dit où l’image est imprimée et pourquoi pas ailleurs.
 - La vue **Édition** ne dessine pas l’image de fond du design : elle se voit dans **Aperçu imprimé**, PDF actualisé (étape 4).
 - Une zone vide affiche « À renseigner » : ce repère ne s’imprime jamais. Les saisies s’enregistrent seules.
-- Une face « identique » qui a sa propre mise en page n’est pas recopiée : le studio le signale.
 
 PDF et autres sujets
 - L’étape 4 dit si le PDF est « à créer », « à jour » ou « à régénérer » (le design a changé depuis).
-- Retouche d’image, vectorisation, mosaïque, 3D, impression en aplats, export : cherche dans le guide.
+- Images : ÉCRAN ACTUEL (`images`) dit, pour le logo, la photo et le fond, leur nature et les boutons réellement affichés dans « Modifier l’image ». Ne cite que ceux-là. Vectorisation, mosaïque, 3D, aplats : cherche dans le guide.
 
 Payant (appels à l’IA) : textes proposés, variantes, faces et fond générés, retouche d’image ou de logo, tampon, rendu 3D réaliste. Tout le reste est gratuit.
 

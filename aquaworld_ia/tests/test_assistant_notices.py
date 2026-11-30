@@ -191,3 +191,41 @@ Appliquer le schéma avec bench migrate avant d’utiliser les nouveaux scripts 
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestBoutonsDesImages(unittest.TestCase):
+	"""30/11/2026 — l'assistant a envoyé un employé vers « Améliorer la résolution », absent de sa fenêtre : sa photo
+	était un dessin vectoriel. L'assistant reçoit désormais la liste des boutons de « Modifier l'image » ; elle doit
+	rester celle de l'écran."""
+
+	def test_les_boutons_annonces_sont_ceux_de_l_ecran(self):
+		from aquaworld_ia.assistant import plan as P
+
+		with open(os.path.join(APP, "public/js/studio_emballage/medias.js"), encoding="utf-8") as f:
+			ecran = f.read()
+		fonction = ecran[ecran.index("async modifier_media(champ)"):ecran.index("dlg.show();", ecran.index("async modifier_media(champ)"))]
+		cas = [(champ, url) for champ in P.IMAGES_DU_DESIGN for url in ("/private/files/a.png", "/private/files/a.svg")]
+		annonces = {b for champ, url in cas for b in P.boutons_modifier_image(champ, url)}
+		for bouton in annonces:
+			self.assertIn('__("%s")' % bouton, fonction, "bouton annoncé par l’assistant mais absent de « Modifier l’image » : " + bouton)
+		# Et dans l'autre sens : un bouton ajouté à l'écran doit être connu de l'assistant.
+		for libelle in re.findall(r'label: __\("([^"]+)"\)', fonction):
+			self.assertIn(libelle, annonces, "bouton de « Modifier l’image » inconnu de l’assistant (plan.boutons_modifier_image) : " + libelle)
+
+	def test_une_image_vectorielle_n_a_pas_de_resolution_a_ameliorer(self):
+		from aquaworld_ia.assistant import plan as P
+
+		svg, png = P.boutons_modifier_image("photo_produit", "/private/files/photo-vectorise.svg"), P.boutons_modifier_image("photo_produit", "/files/photo.PNG?x=1")
+		self.assertNotIn("Améliorer la résolution · gratuit", svg)
+		self.assertNotIn("SVG couleur · gratuit", svg)
+		self.assertIn("Améliorer la résolution · gratuit", png)
+		self.assertEqual(svg, ["Voir et prélever une couleur", "Préparer ou retoucher par IA…", "Composer une mosaïque",
+		                       "Garder en bibliothèque", "Retirer du design"])     # la fenêtre de la capture
+		self.assertIn("Recolorer le logo", P.boutons_modifier_image("logo", "/files/logo.svg"))
+		self.assertIn("Nettoyer le fond blanc", P.boutons_modifier_image("image_fond", "/files/fond.png"))
+		self.assertEqual(P.boutons_modifier_image("photo_produit", None), [])
+		fiche = P.image_du_design("photo_produit", "/private/files/photo-vectorise.svg", ["photo.png"])
+		self.assertIn("pas de résolution à améliorer", fiche["nature"])
+		self.assertEqual(fiche["autres_versions_dans_la_mediatheque"], ["photo.png"])
+		self.assertEqual(P.image_du_design("logo", ""), "aucune")
+
