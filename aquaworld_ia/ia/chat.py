@@ -8,8 +8,77 @@ import time
 import frappe
 from frappe import _
 
-from aquaworld_ia.ia import journal
-from aquaworld_ia.ia.client import client_et_modele
+from aquaworld_ia.ia import couts, journal
+from aquaworld_ia.ia.client import client_et_modele, reglages
+
+
+CHAT_BORNE_RESERVE_USD = 0.01
+
+
+def chat_json_borne(messages: list, *, fonctionnalite: str, modele: str, schema: dict,
+                    max_completion_tokens: int = 1000, trace: dict | None = None) -> dict:
+	"""Réponse structurée courte pour l’assistant, sans outil ni reprise coûteuse.
+
+	Le point d’entrée applique son budget avant l’appel. Une réservation durable du
+	coût maximal précède la requête : si elle échoue, aucun appel externe ne part.
+	Elle reste comptée en cas de crash ou de consommation fournisseur inconnue.
+	Le journal conserve les compteurs et le type d’erreur, jamais les questions.
+	`trace` reçoit la référence durable du journal, hors de la réponse du modèle.
+	"""
+	if trace is not None:
+		trace.clear()
+	client, _modele_defaut, _temperature = client_et_modele("texte", fonctionnalite=fonctionnalite)
+	reservation = journal.enregistrer(fonctionnalite=fonctionnalite, appel="chat", modele=modele,
+		erreur="Appel en cours : coût provisoire réservé")
+	if not reservation:
+		frappe.throw(_("Le suivi de consommation IA est indisponible. Aucun appel n’a été envoyé."))
+	frappe.db.set_value("Journal IA", reservation,
+		{"cout_estime": CHAT_BORNE_RESERVE_USD, "usage_inconnu": 1})
+	frappe.db.commit()
+	if trace is not None:
+		trace["journal"] = reservation
+	debut = time.monotonic()
+	reponse = None
+	erreur = None
+	try:
+		reponse = client.with_options(timeout=30.0, max_retries=0).chat.completions.create(
+			model=modele, messages=messages, reasoning_effort="none", store=False,
+			max_completion_tokens=max_completion_tokens,
+			response_format={"type": "json_schema", "json_schema": {
+				"name": "pilotage_assistant", "strict": True, "schema": schema}},
+		)
+		if reponse.choices[0].finish_reason != "stop" or reponse.choices[0].message.refusal:
+			raise ValueError("Réponse IA incomplète")
+		return json.loads(reponse.choices[0].message.content)
+	except Exception as exc:
+		erreur = type(exc).__name__
+		raise
+	finally:
+		try:
+			usage = getattr(reponse, "usage", None)
+			connu = usage is not None and all(
+				any(getattr(usage, champ, None) is not None for champ in noms)
+				for noms in (("prompt_tokens", "input_tokens"), ("completion_tokens", "output_tokens")))
+			entree, sortie = journal._jetons(usage) if connu else (0, 0)
+			if entree < 0 or sortie < 0:
+				raise ValueError("Consommation IA invalide")
+			cout = (couts.estimer_cout(entree, sortie,
+				tarifs=couts.tarifs_depuis_reglages(reglages(), modele=modele))
+				if connu else CHAT_BORNE_RESERVE_USD)
+			frappe.db.set_value("Journal IA", reservation, {
+				"jetons_entree": entree, "jetons_sortie": sortie, "cout_estime": cout,
+				"usage_inconnu": int(not connu), "duree_ms": int((time.monotonic() - debut) * 1000),
+				"statut": "Erreur" if erreur else "OK", "erreur": erreur,
+			})
+			frappe.db.commit()
+		except Exception as exc:
+			# La réservation a déjà été validée ; annuler seulement sa mise à jour
+			# incomplète et conserver le coût provisoire pour le prochain budget.
+			frappe.db.rollback()
+			try:
+				frappe.log_error(title="Journal IA : réservation conservée", message=type(exc).__name__)
+			except Exception:
+				pass
 
 
 def _completer(client, modele: str, temperature, messages: list):
