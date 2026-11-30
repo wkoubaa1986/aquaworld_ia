@@ -549,6 +549,16 @@ frappe. Sans rien de proche, il montre les plus récents. Il connaît aussi le f
 celui de chaque face, sait si un logo est déjà gardé en bibliothèque, et explique comment le reprendre d’un design à
 l’autre (**Garder ce logo en bibliothèque**, puis **Médiathèque**, « Bibliothèque »).
 
+**L’assistant reste disponible quand une fenêtre est ouverte** (v0.62.0, demande du 30/11/2026 : « l’assistant doit
+être disponible à n’importe quelle fenêtre »). Son bouton et son panneau passent au-dessus des fenêtres de l’écran
+(« Modifier l’image », « Améliorer la photo du produit par IA », la Médiathèque, un message d’erreur…) dans les deux
+outils : on l’ouvre, on lui écrit et on lit sa réponse sans fermer la fenêtre, qui reste utilisable à côté — le
+panneau se déplace s’il la recouvre. **Échap** dans l’assistant ne ferme que l’assistant. Il reçoit aussi **la
+fenêtre que l’employé a devant lui** : son titre, ses boutons et ses champs tels qu’affichés (jamais ce qui est
+saisi dedans), et le texte d’un message d’erreur ou d’avertissement ; « je mets quoi dans cette fenêtre ? » ou
+« c’est quoi ce message ? » obtiennent une réponse qui s’y rapporte. Sans fenêtre ouverte, il reprend sa place
+habituelle, sous les messages furtifs de l’écran.
+
 **L’assistant exécute des retouches sur un emballage** (v0.61.0, demande du 30/11/2026 : « est-ce que l’assistant
 peut exécuter une procédure pour moi des fois ? … vas-y »). Ce jour-là il avait buté trois fois sur un geste qu’il
 savait expliquer sans pouvoir le faire. Dans le Studio emballage, il prépare désormais trois retouches du design

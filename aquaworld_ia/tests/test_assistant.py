@@ -501,6 +501,33 @@ class TestEcranEtCout(unittest.TestCase):
 		self.assertIsNone(api._ecran("studio_emballage", {"face": "Dessus'; drop", "zone": 1})["face"])
 		self.assertIsNone(api._ecran("studio_emballage", {"face": "dessus", "zone": True})["zone"])
 
+	def test_la_fenetre_ouverte_est_transmise_bornee(self):
+		"""30/11/2026 — « l'assistant doit être disponible à n'importe quelle fenêtre » : il sait aussi laquelle."""
+		from aquaworld_ia.assistant import api
+
+		e = api._ecran("studio_emballage", json.dumps({"nom": "EMB-1", "fenetre": {
+			"titre": "  Améliorer la photo\n du produit par IA ", "boutons": ["Générer", "Générer", "", 7, "x" * 200] + ["b%d" % i for i in range(30)],
+			"champs": ["Que changer ?", None, {"a": 1}], "autre": "ignoré"}}))
+		f = e["fenetre"]
+		self.assertEqual((f["titre"], f["champs"]), ("Améliorer la photo du produit par IA", ["Que changer ?"]))
+		self.assertEqual((f["boutons"][0], len(f["boutons"]), max(len(b) for b in f["boutons"])), ("Générer", 14, 60))
+		self.assertNotIn("autre", f)
+		self.assertNotIn("message_affiche", f)
+		erreur = api._ecran("studio_emballage", {"fenetre": {"titre": "Message", "boutons": [], "message": "  La hauteur\n manque. " + "x" * 900}})["fenetre"]
+		self.assertTrue(erreur["message_affiche"].startswith("La hauteur manque."))
+		self.assertEqual(len(erreur["message_affiche"]), 400)
+		for brut in (None, "texte", [], {}, {"titre": 5}, {"boutons": "Générer"}):
+			self.assertIsNone(api._ecran("studio_emballage", {"fenetre": brut})["fenetre"], brut)
+		# Elle arrive au modèle avec sa consigne, même sans document ouvert.
+		with patch.object(frappe, "db", MagicMock()), patch.object(frappe, "session", SimpleNamespace(user="s@x.test"), create=True), \
+		     patch.object(frappe, "has_permission", return_value=True), patch.object(api, "nowdate", return_value="2026-11-30"):
+			faits = api._faits("studio_emballage", {"nom": None, "fenetre": f})
+		self.assertEqual(faits["fenetre_ouverte_devant_la_personne"]["titre"], "Améliorer la photo du produit par IA")
+		self.assertIn("ne citant que ces boutons", faits["fenetre_ouverte_devant_la_personne"]["consigne"])
+		with patch.object(frappe, "db", MagicMock()), patch.object(frappe, "session", SimpleNamespace(user="s@x.test"), create=True), \
+		     patch.object(frappe, "has_permission", return_value=True), patch.object(api, "nowdate", return_value="2026-11-30"):
+			self.assertNotIn("fenetre_ouverte_devant_la_personne", api._faits("studio_emballage", {"nom": None, "fenetre": None}))
+
 	def test_le_cout_va_au_document_que_le_serveur_a_relu(self):
 		from aquaworld_ia.assistant import api
 

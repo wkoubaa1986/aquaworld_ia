@@ -801,3 +801,41 @@ test("une place illisible dans le navigateur est ignorée : l'assistant reprend 
 		assert.equal(a.assistant_position(place, panneau, fenetre), null, JSON.stringify(place));
 	}
 });
+
+// ─── Assistant : disponible quand une fenêtre est ouverte, et il sait laquelle ──────────────────────────────────
+test("l'assistant lit la fenêtre du dessus : son titre, ses boutons et ses champs visibles", () => {
+	const a = assistant();
+	const noeud = (texte, visible = true) => ({innerText: texte, getClientRects: () => (visible ? [1] : []), offsetParent: visible ? {} : null});
+	const fenetre = (titre, boutons, champs, visible = true) => ({
+		...noeud("", visible),
+		querySelector: s => (s === ".modal-title" ? noeud(titre) : null),
+		querySelectorAll: s => (s.startsWith("button") ? boutons : champs),
+	});
+	const racine = liste => ({querySelectorAll: () => liste});
+	assert.equal(a.assistant_fenetre(racine([])), null);
+	assert.equal(a.assistant_fenetre(racine([fenetre("Cachée", [], [], false)])), null);
+	const lue = a.assistant_fenetre(racine([
+		fenetre("Dessous", [noeud("Ancien")], []),
+		fenetre("  Améliorer la photo\n du produit par IA ", [noeud("Pipette / image"), noeud("Générer"), noeud("Générer"), noeud(""), noeud("Invisible", false), noeud("x".repeat(61))],
+			[noeud("Que changer ?"), noeud("Couleur demandée à l’IA (HEX, facultatif)")]),
+	]));
+	// La fenêtre du dessus seulement ; libellés nettoyés, sans doublon, sans les invisibles ni les textes trop longs.
+	assert.equal(JSON.stringify(lue), JSON.stringify({titre: "Améliorer la photo du produit par IA", boutons: ["Pipette / image", "Générer"],
+		champs: ["Que changer ?", "Couleur demandée à l’IA (HEX, facultatif)"]}));
+});
+
+test("l'assistant passe juste au-dessus de la fenêtre la plus haute, et garde le clavier quand on y écrit", () => {
+	const a = assistant();
+	assert.equal(a.assistant_niveaux([]), null);                                   // aucune fenêtre : niveaux de repos
+	assert.equal(JSON.stringify(a.assistant_niveaux([1050])), '{"bouton":1055,"panneau":1056}');     // fenêtre ordinaire
+	assert.equal(JSON.stringify(a.assistant_niveaux([1050, 2000])), '{"bouton":2005,"panneau":2006}'); // message de Frappe (2000)
+	assert.equal(JSON.stringify(a.assistant_niveaux([NaN])), '{"bouton":1055,"panneau":1056}');     // niveau illisible
+	const source = readFileSync(path.join(__dirname, "../public/js/assistant_outils.js"), "utf8");
+	const repos = classe => +source.match(new RegExp(`\\.${classe}\\{position:fixed;[^}]*?z-index:(\\d+)`))[1];
+	// Au repos : au-dessus des barres d'alerte fixes (1033), sous les messages furtifs et les fenêtres (1050).
+	for (const classe of ["aqia-as-bouton", "aqia-as-panneau"]) assert.ok(repos(classe) > 1033 && repos(classe) < 1050, classe);
+	assert.match(source, /\$\(document\)\.on\(\["show", "shown", "hidden"\]/);
+	// Sans cela, la fenêtre ouverte reprend le clavier à chaque clic dans l'assistant.
+	assert.match(source, /this\.\$panneau\[0\]\.addEventListener\("focusin", e => e\.stopPropagation\(\)\)/);
+	assert.match(source, /if \(e\.key === "Escape"\) \{ e\.stopPropagation\(\); this\.afficher\(false\); \}/);
+});

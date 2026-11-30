@@ -46,13 +46,43 @@ aquaworld_ia.assistant_position = function (place, taille, fenetre) {
 	return aquaworld_ia.assistant_borner(x, y, taille, fenetre);
 };
 
+/** Les niveaux d'empilement du bouton et du panneau quand des fenêtres sont ouvertes : juste au-dessus de la plus
+ *  haute. `niveaux` : le z-index de chaque fenêtre visible. Aucune fenêtre -> null (les niveaux de la feuille de style). */
+aquaworld_ia.assistant_niveaux = function (niveaux) {
+	const valides = (niveaux || []).map(Number).filter(n => Number.isFinite(n));
+	if (!(niveaux || []).length) return null;
+	const sommet = Math.max(1050, ...valides);      // 1050 : une fenêtre sans niveau lisible est une fenêtre ordinaire
+	return { bouton: sommet + 5, panneau: sommet + 6 };
+};
+
+/** La fenêtre (modale) du dessus, lue telle que l'employé la voit : {titre, boutons, champs}, ou null.
+ *  Bornée ici comme sur le serveur : ce sont des libellés d'écran, jamais le contenu des champs. */
+aquaworld_ia.assistant_fenetre = function (racine) {
+	const visibles = [...racine.querySelectorAll(".modal.show")].filter(m => m.offsetParent !== null || m.getClientRects().length);
+	const fenetre = visibles[visibles.length - 1];
+	if (!fenetre) return null;
+	const texte = n => String(n.innerText || n.textContent || "").replace(/\s+/g, " ").trim();
+	const libelles = (selecteur, maximum) => [...new Set([...fenetre.querySelectorAll(selecteur)]
+		.filter(n => n.getClientRects().length).map(texte).filter(t => t && t.length <= 60))].slice(0, maximum);
+	const lue = {
+		titre: texte(fenetre.querySelector(".modal-title") || fenetre).slice(0, 120),
+		boutons: libelles("button:not(.btn-modal-close):not(.close), a.btn", 14),
+		champs: libelles("label.control-label, .modal-body label, .modal-body h6", 16),
+	};
+	// Un message de l'écran (erreur, avertissement) : son texte, pour pouvoir demander « c'est quoi ce message ? ».
+	const message = fenetre.querySelector(".msgprint");
+	if (message && texte(message)) lue.message = texte(message).slice(0, 400);
+	return lue;
+};
+
 aquaworld_ia.assistant_css = function () {
 	if (document.getElementById("aqia-assistant-css")) return;
 	const style = document.createElement("style");
 	style.id = "aqia-assistant-css";
 	style.textContent = `
-/* Au-dessus des barres d’alerte fixes du haut (z-index 1030 à 1033) : déplacés tout en haut, le bouton et le bandeau
-   du panneau doivent rester saisissables. Sous le voile des fenêtres (1040). */
+/* Au repos : au-dessus des barres d’alerte fixes du haut (1030 à 1033), sous les messages furtifs de l’écran (1050).
+   Dès qu’une fenêtre s’ouvre, le script les fait passer juste au-dessus d’elle (voir « niveler ») : une fenêtre
+   ordinaire est à 1050, un message de Frappe à 2000 — aucun niveau fixe ne convient aux deux. */
 .aqia-as-bouton{position:fixed;right:18px;z-index:1038;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;
   padding:11px 16px;background:#087e8b;color:#fff;font-weight:600;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.22);cursor:pointer}
 .aqia-as-bouton{touch-action:none;user-select:none;-webkit-user-select:none}
@@ -143,7 +173,15 @@ aquaworld_ia.AssistantOutil = class {
 		this.replacer();
 		this.$panneau.find('[data-role="fermer"]').on("click", () => this.afficher(false));
 		this.$panneau.find('[data-role="nouveau"]').on("click", () => this.recommencer());
-		this.$panneau.on("keydown", e => { if (e.key === "Escape") this.afficher(false); });
+		// Échap ferme l'assistant seulement : la fenêtre ouverte derrière lui ne doit pas se fermer du même geste.
+		this.$panneau.on("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); this.afficher(false); } });
+		// Une fenêtre ouverte (modale) reprend le clavier dès qu'on clique ailleurs : sans ceci, impossible d'écrire
+		// dans l'assistant pendant qu'elle est là. L'événement s'arrête au panneau, la fenêtre ne le voit pas.
+		this.$panneau[0].addEventListener("focusin", e => e.stopPropagation());
+		// L'assistant reste disponible quand une fenêtre de l'écran s'ouvre : il passe juste au-dessus d'elle.
+		$(document).on(["show", "shown", "hidden"].map(e => `${e}.bs.modal.aqia-assistant-${this.espace}`).join(" "),
+			() => { this.niveler(); setTimeout(() => this.niveler(), 0); });
+		this.niveler();
 		this.$panneau.find("form").on("submit", e => { e.preventDefault(); this.envoyer(this.$texte.val()); });
 		this.$texte.on("keydown", e => {
 			if (e.key === "Enter" && !e.shiftKey && !e.originalEvent?.isComposing) { e.preventDefault(); this.envoyer(this.$texte.val()); }
@@ -354,6 +392,22 @@ aquaworld_ia.AssistantOutil = class {
 		this.$fil.scrollTop(this.$fil[0].scrollHeight);
 	}
 
+	/** Place le bouton et le panneau au-dessus des fenêtres ouvertes, ou les rend aux niveaux de la feuille de style. */
+	niveler() {
+		const fenetres = [...document.querySelectorAll(".modal")].filter(m => m.getClientRects().length && getComputedStyle(m).display !== "none");
+		const n = aquaworld_ia.assistant_niveaux(fenetres.map(m => parseInt(getComputedStyle(m).zIndex, 10)));
+		this.$bouton.css("z-index", n ? n.bouton : "");
+		this.$panneau.css("z-index", n ? n.panneau : "");
+	}
+
+	// ─── ce que l'employé a devant lui ───────────────────────────────────────────
+	/** L'état de la page, plus la fenêtre ouverte par-dessus : son titre, ses boutons et ses champs tels qu'affichés. */
+	ecran() {
+		const page = this.opts.ecran ? this.opts.ecran() : {};
+		try { const f = aquaworld_ia.assistant_fenetre(document); if (f) page.fenetre = f; } catch (e) { console.error(e); }
+		return page;
+	}
+
 	// ─── question ───────────────────────────────────────────────────────────────
 	async envoyer(texte) {
 		texte = String(texte || "").trim();
@@ -371,7 +425,7 @@ aquaworld_ia.AssistantOutil = class {
 		try {
 			r = (await frappe.call({
 				method: aquaworld_ia.ASSISTANT_API + "demander", type: "POST",
-				args: { espace: this.espace, question: texte, historique: JSON.stringify(historique), ecran: JSON.stringify(this.opts.ecran ? this.opts.ecran() : {}) },
+				args: { espace: this.espace, question: texte, historique: JSON.stringify(historique), ecran: JSON.stringify(this.ecran()) },
 			})).message;
 		} catch (e) {
 			r = { reponse: "Je n’ai pas pu répondre (connexion ou serveur). Réessayez dans un instant.", reessayer: true };

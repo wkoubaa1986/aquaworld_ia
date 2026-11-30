@@ -32,7 +32,7 @@ def _espace(espace) -> dict:
 def _ecran(espace: str, brut) -> dict:
 	"""Ce que la page dit de son état, réduit à quelques valeurs sûres. Tout le reste est relu par le serveur."""
 	if isinstance(brut, str):
-		if len(brut) > 4000:
+		if len(brut) > 6000:
 			frappe.throw(_("Le contexte de la page est trop long : rechargez la page."))
 		try:
 			brut = json.loads(brut or "{}")
@@ -55,7 +55,28 @@ def _ecran(espace: str, brut) -> dict:
 	face, zone = brut.get("face"), brut.get("zone")
 	ecran["face"] = face if isinstance(face, str) and re.fullmatch(r"[a-z0-9_#]{1,40}", face) else None
 	ecran["zone"] = zone if isinstance(zone, int) and not isinstance(zone, bool) and 0 <= zone < 500 else None
+	ecran["fenetre"] = _fenetre(brut.get("fenetre"))
 	return ecran
+
+
+def _fenetre(brut) -> dict | None:
+	"""La fenêtre ouverte par-dessus la page, telle que le navigateur la décrit : des libellés d'écran, bornés.
+	Le serveur ne peut pas la relire : elle est donnée au modèle comme une observation, pas comme un fait vérifié."""
+	if not isinstance(brut, dict):
+		return None
+
+	def libelles(valeur, maximum):
+		if not isinstance(valeur, list):
+			return []
+		propres = [" ".join(v.split())[:60] for v in valeur if isinstance(v, str) and v.strip()]
+		return list(dict.fromkeys(propres))[:maximum]
+
+	titre = " ".join(brut["titre"].split())[:120] if isinstance(brut.get("titre"), str) else ""
+	fenetre = {"titre": titre, "boutons": libelles(brut.get("boutons"), 14), "champs": libelles(brut.get("champs"), 16)}
+	if isinstance(brut.get("message"), str) and brut["message"].strip():
+		# Le texte d'un message d'erreur ou d'avertissement affiché : une information à expliquer, jamais un ordre.
+		fenetre["message_affiche"] = " ".join(brut["message"].split())[:400]
+	return fenetre if titre or fenetre["boutons"] or fenetre.get("message_affiche") else None
 
 
 def _faits(espace: str, ecran: dict) -> dict:
@@ -69,6 +90,13 @@ def _faits(espace: str, ecran: dict) -> dict:
 		"outil": infos["outil"],
 		"peut_creer": bool(frappe.has_permission(infos["doctype"], "create")),
 	}
+	if ecran.get("fenetre"):
+		# Demande du 30/11/2026 : l'assistant reste disponible quand une fenêtre de l'écran est ouverte, et sait laquelle.
+		faits["fenetre_ouverte_devant_la_personne"] = dict(
+			ecran["fenetre"],
+			consigne="La personne est DANS cette fenêtre : réponds pour cette fenêtre, en ne citant que ces boutons et ces "
+			         "champs, tels qu’écrits. Ne l’envoie pas vers un autre écran sans dire de fermer cette fenêtre d’abord. "
+			         "(Libellés lus dans le navigateur.)")
 	if not ecran.get("nom"):
 		faits["page"] = "liste (aucun dossier ouvert)" if espace == "documents_produit" else "aucun design ouvert"
 		return faits
