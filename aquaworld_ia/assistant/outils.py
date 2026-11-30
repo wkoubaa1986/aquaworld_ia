@@ -49,7 +49,7 @@ def definitions(espace: str) -> list[dict]:
 		_outil("consulter_liste",
 		       "Consulte une liste de référence de la base.",
 		       {"liste": {"type": "string", "enum": ["marques", "familles_d_articles", "langues", "pictogrammes",
-		                                              "en_tetes_des_pdf", "manuels_multilingues"]},
+		                                              "en_tetes_des_pdf", "manuels_multilingues", "bibliotheque_du_studio"]},
 		        "recherche": _TEXTE_OU_RIEN}),
 		_outil("couts_ia", "Dépense IA du mois, plafonds et budget de l’assistant. Pour expliquer un refus ou un coût.", {}),
 	]
@@ -82,6 +82,13 @@ def definitions(espace: str) -> list[dict]:
 			                 "description": "Nom de la face (Face avant, Dessus, Côté droit…), ou null pour toutes les faces."}}),
 		]
 	agir = [
+		_outil("proposer_choix",
+		       "Affiche sous ta réponse des choix à cliquer (6 au plus) : la personne clique au lieu de taper. À utiliser "
+		       "dès que tu hésites entre plusieurs designs, dossiers, articles, faces ou versions, ou quand une recherche "
+		       "ne donne pas de résultat exact : propose les lignes trouvées (leur « libelle »). Le choix cliqué devient "
+		       "le message suivant de la personne.",
+		       {"choix": {"type": "array", "items": {"type": "string"},
+		                  "description": "Un libellé court par choix, par exemple « EMB-2026-0010 — Dual Stage Water Filter »."}}),
 		_outil("proposer_bouton",
 		       "Affiche sous ta réponse un bouton qui ouvre un écran. cible : liste (la liste de cet outil), dossier "
 		       "(un dossier produit), design (un design d’emballage), article (la fiche de l’article), guide (le mode "
@@ -102,6 +109,10 @@ def definitions(espace: str) -> list[dict]:
 	return communs + propres + agir
 
 
+MAX_CHOIX = 6
+MAX_CHOIX_LIBELLE = 90
+
+
 class Session:
 	"""Ce qu'une question accumule pour l'écran : les boutons à afficher et l'action préparée."""
 
@@ -110,6 +121,10 @@ class Session:
 		self.ecran = ecran or {}
 		self.boutons: list[dict] = []
 		self.proposition: dict | None = None
+		self.choix: list[str] = []
+		#: Les lignes de la dernière recherche restée ambiguë : montrées d'office si le modèle pose une question
+		#: sans appeler `proposer_choix` (un petit modèle recopie volontiers la liste dans son texte).
+		self.candidats: list[str] = []
 
 
 def _arguments(brut) -> dict:
@@ -119,8 +134,14 @@ def _arguments(brut) -> dict:
 		return {}
 	if not isinstance(valeurs, dict):
 		return {}
-	return {k: (v.strip()[:200] if isinstance(v, str) else v) for k, v in valeurs.items()
-	        if isinstance(v, (str, int, float, bool)) or v is None}
+	def propre(v):
+		if isinstance(v, str):
+			return v.strip()[:200]
+		if isinstance(v, list):       # les libellés de `proposer_choix` : des textes courts, rien d'autre
+			return [x.strip()[:200] for x in v[:12] if isinstance(x, str)]
+		return v
+
+	return {k: propre(v) for k, v in valeurs.items() if isinstance(v, (str, int, float, bool, list)) or v is None}
 
 
 def bouton(espace: str, cible: str, nom: str | None, etape: str | None, existe=lambda genre, nom: True) -> dict:
@@ -171,6 +192,37 @@ def _existe(genre: str, nom: str | None) -> bool:
 		return False
 
 
+def _noter_candidats(session: Session, resultat: dict) -> dict:
+	"""Retient les lignes d'une recherche restée ambiguë (plusieurs résultats, ou aucun résultat exact)."""
+	lignes = next((v for v in resultat.values() if isinstance(v, list)), []) if isinstance(resultat, dict) else []
+	session.candidats = [l["libelle"][:MAX_CHOIX_LIBELLE] for l in lignes if isinstance(l, dict) and l.get("libelle")][:MAX_CHOIX] \
+		if resultat.get("a_faire") else []
+	return resultat
+
+
+def choix_a_montrer(session: Session, reponse: str) -> list[str]:
+	"""Les choix cliquables de la réponse : ceux que le modèle a demandés, sinon — s'il pose une question après une
+	recherche ambiguë — les lignes de cette recherche. Rien quand une action est déjà préparée. PUR."""
+	if session.choix:
+		return list(session.choix)
+	if session.candidats and not session.proposition and "?" in (reponse or ""):
+		return list(session.candidats)
+	return []
+
+
+def sans_la_liste(reponse: str, choix: list[str]) -> str:
+	"""La réponse sans les lignes qui recopient les choix affichés en boutons juste dessous. PUR."""
+	references = [c.split(" — ")[0].strip().lower() for c in choix if c.strip()]
+	if not references:
+		return reponse
+	gardees = [ligne for ligne in (reponse or "").split("\n")
+	           if not any(ligne.strip().lstrip("-•*0123456789. ").replace("**", "").lower().startswith(r) for r in references)]
+	propre = "\n".join(gardees).strip()
+	while "\n\n\n" in propre:
+		propre = propre.replace("\n\n\n", "\n\n")
+	return propre or reponse
+
+
 def executer(session: Session, nom: str, arguments) -> dict:
 	"""Exécute un outil demandé par le modèle et rend un résultat sérialisable. Ne lève jamais."""
 	import frappe
@@ -188,7 +240,7 @@ def executer(session: Session, nom: str, arguments) -> dict:
 			return {"extraits": trouves} if trouves else {"extraits": [], "note": "Rien dans le guide sur ces mots : "
 			                                              "dis que tu ne sais pas, ou essaie d’autres mots."}
 		if nom == "chercher_articles":
-			return L.chercher_articles(a.get("recherche") or "")
+			return _noter_candidats(session, L.chercher_articles(a.get("recherche") or ""))
 		if nom == "voir_article":
 			return L.voir_article(a.get("article") or "")
 		if nom == "consulter_liste":
@@ -198,17 +250,27 @@ def executer(session: Session, nom: str, arguments) -> dict:
 
 			return L.couts_ia(limites.FONCTIONNALITES)
 		if nom == "lister_dossiers":
-			return L.lister_dossiers(a.get("recherche"))
+			return _noter_candidats(session, L.lister_dossiers(a.get("recherche")))
 		if nom == "voir_dossier":
 			return L.voir_dossier(a.get("dossier") or "")
 		if nom == "voir_version":
 			return L.voir_version(a.get("document") or "")
 		if nom == "lister_designs":
-			return L.lister_designs(a.get("recherche"))
+			return _noter_candidats(session, L.lister_designs(a.get("recherche")))
 		if nom == "voir_design":
 			return L.voir_design(a.get("design") or "")
 		if nom == "voir_mise_en_page":
 			return L.voir_mise_en_page(a.get("design") or "", a.get("face"))
+		if nom == "proposer_choix":
+			choix = a.get("choix") if isinstance(a.get("choix"), list) else []
+			for libelle in choix:
+				libelle = " ".join(str(libelle or "").split())[:MAX_CHOIX_LIBELLE]
+				if libelle and libelle not in session.choix and len(session.choix) < MAX_CHOIX:
+					session.choix.append(libelle)
+			if not session.choix:
+				return {"erreur": "Aucun choix à afficher : donne au moins un libellé."}
+			return {"ok": True, "choix_affiches": len(session.choix),
+			        "a_dire": "Demande en une phrase lequel est le bon ; ne recopie pas la liste dans ta réponse."}
 		if nom == "proposer_bouton":
 			b = bouton(espace, a.get("cible") or "", a.get("nom"), a.get("etape"), _existe)
 			if b not in session.boutons and len(session.boutons) < 3:

@@ -439,7 +439,7 @@ class TestPlan(unittest.TestCase):
 		P, faces = self.faces()
 		vue = P.vue_d_ensemble(faces)
 		self.assertEqual(vue["faces"][1]["elements"], ["Nom du produit — texte #113c5f (bleu très foncé) imposé, police Poppins, taille 60 pt"])
-		self.assertEqual(vue["faces"][0]["elements"][0], "Logo")
+		self.assertEqual(vue["faces"][0]["elements"][0], "Logo — aucun logo choisi")
 		# Le résultat d'un outil est coupé à 6 000 caractères : six faces chargées doivent tenir.
 		self.assertLess(len(json.dumps(P.vue_d_ensemble(faces * 3), ensure_ascii=False)), 6000)
 		for demande, code in (("Dessus", "dessus"), ("dessus", "dessus"), ("cote_droit", "cote_droit"), ("côté droit", "cote_droit"),
@@ -495,3 +495,93 @@ class TestEcranEtCout(unittest.TestCase):
 			chat.chat_outils([{"role": "user", "content": "?"}], fonctionnalite="Assistant — Studio emballage", modele="gpt-6-luna")
 		self.assertEqual(enregistrer.call_args_list[0].kwargs["doc"], ("Design Emballage", "EMB-2026-0013"))
 		self.assertIsNone(enregistrer.call_args_list[1].kwargs["doc"])
+
+
+class TestRetrouver(unittest.TestCase):
+	"""30/11/2026 — « le même logo que le design double » : « je ne trouve pas de design nommé double, donnez-moi son
+	numéro ». Le design existait sous le nom de son article, et l'assistant ne proposait rien."""
+
+	DESIGNS = [
+		{"name": "EMB-2026-0013", "nom_produit": "TRIPLE STAGE WATER FILTER", "article": "P-F-T-10'-O-SC", "nom_article": "Porte filtre, triple bleu, 10'"},
+		{"name": "EMB-2026-0010", "nom_produit": "Dual Stage Water Filter", "article": "P-F-D-10'-O-SC", "nom_article": "Porte filtre, double bleu, 10'"},
+		{"name": "EMB-2026-0009", "nom_produit": "DRINKING WATER FAUCET", "article": "Rob-LI", "nom_article": "Robinet, Luxe Inox"},
+		{"name": "EMB-2026-0008", "nom_produit": "DRINKING WATER FAUCET", "article": "Rob-LC", "nom_article": "Robinet, Luxe Chromé"},
+	]
+	CHAMPS = ("name", "nom_produit", "article", "nom_article")
+
+	def noms(self, recherche):
+		from aquaworld_ia.assistant import recherche as R
+
+		exactes, proches = R.classer(self.DESIGNS, recherche, self.CHAMPS)
+		return [l["name"] for l in exactes], [l["name"] for l in proches]
+
+	def test_un_design_se_retrouve_par_le_nom_de_son_article(self):
+		self.assertEqual(self.noms("double"), (["EMB-2026-0010"], []))
+		self.assertEqual(self.noms("le design double"), (["EMB-2026-0010"], []))        # les mots vides ne comptent pas
+		self.assertEqual(self.noms("Dual"), (["EMB-2026-0010"], []))
+		self.assertEqual(self.noms("robinet chrome"), (["EMB-2026-0008"], []))           # sans accent, mot par mot
+		self.assertEqual(self.noms("filtre triple"), (["EMB-2026-0013"], []))            # dans le désordre
+		self.assertEqual(self.noms("0009"), (["EMB-2026-0009"], []))
+		self.assertEqual(self.noms("robinet")[0], ["EMB-2026-0009", "EMB-2026-0008"])    # plusieurs : l'ordre reçu est gardé
+		self.assertEqual(self.noms(""), ([d["name"] for d in self.DESIGNS], []))
+
+	def test_sans_resultat_exact_les_plus_proches(self):
+		self.assertEqual(self.noms("robinet doré"), ([], ["EMB-2026-0009", "EMB-2026-0008"]))   # un mot sur deux
+		self.assertEqual(self.noms("tripple"), ([], ["EMB-2026-0013"]))                         # faute de frappe
+		self.assertEqual(self.noms("zorglub"), ([], []))
+
+	def test_la_reponse_donne_toujours_de_quoi_proposer(self):
+		from aquaworld_ia.assistant import recherche as R
+
+		montrer = lambda l: {"design": l["name"], "libelle": l["name"] + " — " + l["nom_produit"]}
+		un = R.reponse("designs", self.DESIGNS, "double", self.CHAMPS, 12, montrer)
+		self.assertEqual([d["design"] for d in un["designs"]], ["EMB-2026-0010"])
+		self.assertNotIn("a_faire", un)                    # un seul candidat : l'assistant continue avec lui
+		deux = R.reponse("designs", self.DESIGNS, "robinet", self.CHAMPS, 12, montrer)
+		self.assertIn("proposer_choix", deux["a_faire"])
+		aucun = R.reponse("designs", self.DESIGNS, "zorglub", self.CHAMPS, 12, montrer)
+		self.assertEqual(aucun["aucun_resultat_exact_pour"], "zorglub")
+		self.assertEqual(len(aucun["les_plus_recents"]), 4)
+		self.assertIn("Ne demande pas de numéro", aucun["a_faire"])
+		proche = R.reponse("designs", self.DESIGNS, "robinet doré", self.CHAMPS, 12, montrer)
+		self.assertEqual([d["design"] for d in proche["les_plus_proches"]], ["EMB-2026-0009", "EMB-2026-0008"])
+		# Liste sans recherche : pas de consigne de choix.
+		self.assertNotIn("a_faire", R.reponse("designs", self.DESIGNS, None, self.CHAMPS, 12, montrer))
+
+	def test_articles_le_nom_court_qui_commence_par_le_mot_passe_devant(self):
+		from aquaworld_ia.assistant import recherche as R
+
+		articles = [{"name": "Acc020-C", "item_name": "Robinet d'entrée Osmoseur Plastique (Filetage -F 3/8)"},
+		            {"name": "E-LI-LC", "item_name": "Echange, Robinet Luxe Inox -> Luxe Chromé"},
+		            {"name": "Rob-LI", "item_name": "Robinet, Luxe Inox"}]
+		exactes, _ = R.classer(articles, "robinet", ("name", "item_name"), pertinence=True)
+		self.assertEqual([a["name"] for a in exactes], ["Rob-LI", "Acc020-C", "E-LI-LC"])
+
+	def test_les_candidats_deviennent_des_choix_a_cliquer(self):
+		session = outils.Session("studio_emballage")
+		lignes = [{"design": "EMB-2026-0009", "libelle": "EMB-2026-0009 — DRINKING WATER FAUCET (Robinet, Luxe Inox)"},
+		          {"design": "EMB-2026-0008", "libelle": "EMB-2026-0008 — DRINKING WATER FAUCET (Robinet, Luxe Chromé)"}]
+		with patch("aquaworld_ia.assistant.lecture.lister_designs", return_value={"designs": lignes, "a_faire": "…"}):
+			outils.executer(session, "lister_designs", '{"recherche": "robinet"}')
+		libelles = [l["libelle"] for l in lignes]
+		# Le modèle pose une question sans appeler proposer_choix : les lignes trouvées sont montrées d'office.
+		self.assertEqual(outils.choix_a_montrer(session, "J’ai trouvé deux designs. Lequel ?"), libelles)
+		# Il a conclu tout seul (pas de question) : aucun bouton parasite.
+		self.assertEqual(outils.choix_a_montrer(session, "Le design du robinet inox est prêt."), [])
+		# Une recherche suivante qui tranche efface les candidats.
+		with patch("aquaworld_ia.assistant.lecture.lister_designs", return_value={"designs": lignes[:1]}):
+			outils.executer(session, "lister_designs", '{"recherche": "inox"}')
+		self.assertEqual(outils.choix_a_montrer(session, "Lequel ?"), [])
+		# Les choix demandés par le modèle priment ; six au plus, sans doublon.
+		r = outils.executer(session, "proposer_choix", json.dumps({"choix": ["A", "A", "B", "", "C", "D", "E", "F", "G"]}))
+		self.assertEqual((r["ok"], session.choix), (True, ["A", "B", "C", "D", "E", "F"]))
+		self.assertEqual(outils.choix_a_montrer(session, "sans question"), ["A", "B", "C", "D", "E", "F"])
+		self.assertIn("erreur", outils.executer(outils.Session("studio_emballage"), "proposer_choix", '{"choix": []}'))
+
+	def test_la_liste_recopiee_dans_le_texte_est_retiree(self):
+		choix = ["EMB-2026-0009 — DRINKING WATER FAUCET (Robinet, Luxe Inox)", "EMB-2026-0008 — DRINKING WATER FAUCET (Robinet, Luxe Chromé)"]
+		texte = "J’ai trouvé deux designs. Lequel ?\n\n- EMB-2026-0009 — DRINKING WATER FAUCET (Robinet, Luxe Inox)\n- **EMB-2026-0008** — DRINKING WATER FAUCET"
+		self.assertEqual(outils.sans_la_liste(texte, choix), "J’ai trouvé deux designs. Lequel ?")
+		self.assertEqual(outils.sans_la_liste("Lequel ?", []), "Lequel ?")
+		# Une réponse faite seulement de la liste reste entière : mieux vaut un doublon qu'une bulle vide.
+		self.assertEqual(outils.sans_la_liste("- EMB-2026-0009 — x", choix), "- EMB-2026-0009 — x")

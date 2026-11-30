@@ -13,10 +13,22 @@ import frappe
 from frappe.utils import cint, flt, strip_html
 
 LIMITE_LISTE = 12
+#: Lignes relues pour une recherche mot par mot (designs et dossiers se comptent en dizaines, pas en milliers).
+LIMITE_RECHERCHE = 400
 
 
 def _court(valeur, taille=140) -> str:
 	return " ".join(str(valeur or "").split())[:taille]
+
+
+def _abrege(texte, taille: int) -> str:
+	texte = _court(texte, 400)
+	return texte if len(texte) <= taille else texte[:taille - 1].rstrip(" ,(") + "…"
+
+
+def _fichier(url) -> str | None:
+	"""Le nom d'un fichier, sans son chemin : assez pour dire « le même logo » ou « un autre »."""
+	return str(url).rsplit("/", 1)[-1] if url else None
 
 
 def _comme(recherche) -> str:
@@ -24,21 +36,38 @@ def _comme(recherche) -> str:
 
 
 # ------------------------------------------------------------------ articles
+def _noms_d_articles(references) -> dict:
+	"""{référence: nom de l'article}, pour chercher un design ou un dossier par le nom de son article."""
+	references = sorted({r for r in references if r})
+	if not references:
+		return {}
+	return dict(frappe.get_all("Item", filters={"name": ("in", references)}, fields=["name", "item_name"], as_list=True))
+
+
 def chercher_articles(recherche: str) -> dict:
+	from aquaworld_ia.assistant import recherche as R
+
 	recherche = _court(recherche, 80)
-	if len(recherche) < 2:
+	demandes = R.mots(recherche)
+	if len(recherche) < 2 or not demandes:
 		return {"erreur": "Donnez au moins deux caractères de la référence ou du nom."}
-	lignes = frappe.get_list(
-		"Item", filters={"disabled": 0},
-		or_filters=[["Item", "name", "like", _comme(recherche)], ["Item", "item_name", "like", _comme(recherche)]],
-		fields=["name", "item_name", "item_group", "brand", "has_variants", "variant_of"],
-		order_by="has_variants desc, modified desc", limit_page_length=LIMITE_LISTE + 1)
-	return {
-		"articles": [{"reference": l.name, "nom": _court(l.item_name, 90), "famille": l.item_group, "marque": l.brand,
-		              "role": "modèle avec variantes" if l.has_variants else ("variante de " + l.variant_of if l.variant_of else "article simple")}
-		             for l in lignes[:LIMITE_LISTE]],
-		"autres_resultats": len(lignes) > LIMITE_LISTE,
-	}
+	champs = ["name", "item_name", "item_group", "brand", "has_variants", "variant_of"]
+
+	def lire(mot):
+		return frappe.get_list("Item", filters={"disabled": 0},
+		                       or_filters=[["Item", "name", "like", _comme(mot)], ["Item", "item_name", "like", _comme(mot)]],
+		                       fields=champs, order_by="has_variants desc, modified desc", limit_page_length=300)
+
+	# La base filtre sur le mot le plus long (le plus discriminant) ; les autres mots sont vérifiés ensuite.
+	lignes = lire(max(demandes, key=len))
+	if not R.classer(lignes, recherche, ("name", "item_name"))[0]:
+		vus = {l.name for l in lignes}
+		for mot in demandes:
+			lignes += [l for l in lire(mot) if l.name not in vus and not vus.add(l.name)]
+	return R.reponse("articles", lignes, recherche, ("name", "item_name"), LIMITE_LISTE, lambda l: {
+		"reference": l.name, "nom": _court(l.item_name, 90), "famille": l.item_group, "marque": l.brand,
+		"role": "modèle avec variantes" if l.has_variants else ("variante de " + l.variant_of if l.variant_of else "article simple"),
+		"libelle": "%s — %s" % (l.name, _abrege(l.item_name, 70))}, pertinence=True)
 
 
 def voir_article(article: str) -> dict:
@@ -66,20 +95,18 @@ def voir_article(article: str) -> dict:
 
 # ------------------------------------------------------------------ documents produit
 def lister_dossiers(recherche: str | None = None) -> dict:
-	filtres = None
-	if _court(recherche):
-		r = _comme(recherche)
-		filtres = [["Dossier Produit", "name", "like", r], ["Dossier Produit", "titre", "like", r],
-		           ["Dossier Produit", "article", "like", r]]
-	lignes = frappe.get_list("Dossier Produit", or_filters=filtres, fields=["name", "article", "titre", "etat_traitement", "modified"],
-	                         order_by="modified desc", limit_page_length=LIMITE_LISTE + 1)
-	return {
-		"dossiers": [{"dossier": l.name, "article": l.article, "produit": _court(l.titre, 90),
-		              "versions": frappe.db.count("Document Produit", {"dossier": l.name}),
-		              "traitement": l.etat_traitement or "aucun", "modifie_le": str(l.modified)[:10]}
-		             for l in lignes[:LIMITE_LISTE]],
-		"autres_resultats": len(lignes) > LIMITE_LISTE,
-	}
+	from aquaworld_ia.assistant import recherche as R
+
+	lignes = frappe.get_list("Dossier Produit", fields=["name", "article", "titre", "etat_traitement", "modified"],
+	                         order_by="modified desc", limit_page_length=LIMITE_RECHERCHE)
+	noms = _noms_d_articles(l.article for l in lignes)
+	for l in lignes:
+		l["nom_article"] = noms.get(l.article)
+	return R.reponse("dossiers", lignes, _court(recherche), ("name", "titre", "article", "nom_article"), LIMITE_LISTE, lambda l: {
+		"dossier": l.name, "article": l.article, "produit": _court(l.titre or l.nom_article, 90),
+		"versions": frappe.db.count("Document Produit", {"dossier": l.name}),
+		"traitement": l.etat_traitement or "aucun", "modifie_le": str(l.modified)[:10],
+		"libelle": "%s — %s" % (l.name, _abrege(l.titre or l.nom_article or l.article, 70))})
 
 
 def _points(contenu_json) -> list:
@@ -166,19 +193,28 @@ def voir_version(document: str) -> dict:
 
 # ------------------------------------------------------------------ studio emballage
 def lister_designs(recherche: str | None = None) -> dict:
-	filtres = None
-	if _court(recherche):
-		r = _comme(recherche)
-		filtres = [["Design Emballage", "name", "like", r], ["Design Emballage", "nom_produit", "like", r],
-		           ["Design Emballage", "article", "like", r]]
-	lignes = frappe.get_list("Design Emballage", or_filters=filtres,
-	                         fields=["name", "nom_produit", "article", "statut", "type_boite", "modified"],
-	                         order_by="modified desc", limit_page_length=LIMITE_LISTE + 1)
-	return {
-		"designs": [{"design": l.name, "nom": _court(l.nom_produit, 90), "article": l.article, "forme": l.type_boite,
-		             "statut": l.statut, "modifie_le": str(l.modified)[:10]} for l in lignes[:LIMITE_LISTE]],
-		"autres_resultats": len(lignes) > LIMITE_LISTE,
-	}
+	from aquaworld_ia.assistant import recherche as R
+
+	lignes = frappe.get_list("Design Emballage", fields=["name", "nom_produit", "article", "marque", "statut", "type_boite", "modified"],
+	                         order_by="modified desc", limit_page_length=LIMITE_RECHERCHE)
+	noms = _noms_d_articles(l.article for l in lignes)
+	for l in lignes:
+		l["nom_article"] = noms.get(l.article)
+
+	def montrer(l):
+		precision = " (%s)" % _abrege(l.nom_article, 44) if l.nom_article and sans_accent_min(l.nom_article) != sans_accent_min(l.nom_produit) else ""
+		return {"design": l.name, "nom": _court(l.nom_produit, 90), "article": l.article, "nom_de_l_article": _court(l.nom_article, 90) or None,
+		        "marque": l.marque, "forme": l.type_boite, "statut": l.statut, "modifie_le": str(l.modified)[:10],
+		        "libelle": "%s — %s%s" % (l.name, _abrege(l.nom_produit or l.article or "sans nom", 28), precision)}
+
+	return R.reponse("designs", lignes, _court(recherche), ("name", "nom_produit", "article", "nom_article", "marque", "type_boite"),
+	                 LIMITE_LISTE, montrer)
+
+
+def sans_accent_min(texte) -> str:
+	from aquaworld_ia.assistant.guide import sans_accent
+
+	return sans_accent(str(texte or "")).lower().strip()
 
 
 def voir_design(design: str) -> dict:
@@ -199,6 +235,10 @@ def voir_design(design: str) -> dict:
 		"statut": doc.statut, "forme": doc.type_boite,
 		"dimensions_mm": {"largeur_face_avant": flt(doc.longueur_mm), "hauteur": flt(doc.hauteur_mm),
 		                  "profondeur": flt(doc.profondeur_mm)},
+		"logo_principal": _fichier(url_logo(doc)) or "aucun",
+		# Ce que ce design a déjà mis en bibliothèque : un autre design peut le reprendre depuis sa Médiathèque.
+		"logos_de_ce_design_gardes_en_bibliotheque": frappe.get_list(
+			"Ressource Emballage", filters={"design_origine": doc.name, "categorie": "Logo"}, pluck="nom", limit_page_length=10) or "aucun",
 		"contenus_renseignes_tous_facultatifs": {
 			"logo": bool(url_logo(doc)), "photo_du_produit": bool(url_photo(doc)),
 			"langues": [l.langue for l in (doc.langues or [])],
@@ -252,8 +292,11 @@ def _faces_decrites(doc) -> list | None:
 	defauts = {"nom": (None, "automatique : la plus grande qui tient dans le cadre"), "accroche": (None, 11),
 	           "caracteristiques": (doc.get("police_caracteristiques") or None, flt(doc.get("taille_caracteristiques")) or 8.5),
 	           "avertissements": (None, 7), "contact": (None, 7), "texte_libre": (None, C.TAILLE_TEXTE_LIBRE)}
+	from aquaworld_ia.emballage.variantes import url_logo
+
 	return P.decrire(apercu["faces"], fonds=fonds, couleur_fond=doc.get("couleur_fond"), image_fond=bool(doc.get("image_fond")),
-	                 visuels_ia=visuels, nom_produit=doc.get("nom_produit") or doc.get("article"), textes=premiere, defauts=defauts)
+	                 visuels_ia=visuels, nom_produit=doc.get("nom_produit") or doc.get("article"), textes=premiere, defauts=defauts,
+	                 logo_principal=url_logo(doc))
 
 
 def voir_mise_en_page(design: str, face: str | None = None) -> dict:
@@ -319,6 +362,8 @@ REFERENCES = {
 	"pictogrammes": ("Aquaworld IA Pictogramme", ["name", "libelle", "categorie"], ["name", "libelle"]),
 	"en_tetes_des_pdf": ("Letter Head", ["name", "disabled", "is_default"], ["name"]),
 	"manuels_multilingues": ("Manuel Article", ["name", "article", "titre", "statut"], ["name", "article", "titre"]),
+	# Les logos, fonds et photos gardés pour resservir d'un design à l'autre (Médiathèque, « Bibliothèque »).
+	"bibliotheque_du_studio": ("Ressource Emballage", ["nom", "categorie", "marque", "design_origine"], ["nom", "categorie", "design_origine"]),
 }
 
 

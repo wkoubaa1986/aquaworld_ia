@@ -541,6 +541,16 @@ le plan et quel élément est sélectionné : « ce texte », « cette zone » d
 l’image de l’écran, ni les couleurs à l’intérieur d’une image (logo, photo, image de fond). Il explique ; il ne
 modifie pas la mise en page.
 
+**L’assistant retrouve ce dont on lui parle, et propose** (v0.60.3, retour du 30/11/2026 : à « le même logo que le
+design double », il avait répondu « je ne trouve pas de design nommé double, donnez-moi son numéro »). Un design,
+un dossier ou un article se cherche désormais par des mots, dans le désordre, sans accent : numéro, nom, référence
+et **nom de l’article** (« double » retrouve « Dual Stage Water Filter », rattaché à « Porte filtre, double bleu »),
+marque. Quand plusieurs lignes répondent, ou aucune exactement, il ne demande plus un numéro : il affiche sous sa
+réponse **les lignes trouvées dans la base, en boutons à cliquer** (six au plus) — le clic répond à la place de la
+frappe. Sans rien de proche, il montre les plus récents. Il connaît aussi le fichier du logo principal d’un design et
+celui de chaque face, sait si un logo est déjà gardé en bibliothèque, et explique comment le reprendre d’un design à
+l’autre (**Garder ce logo en bibliothèque**, puis **Médiathèque**, « Bibliothèque »).
+
 **Le coût de l’assistant s’ajoute à celui du document ouvert** (v0.60.2, demande du 30/11/2026 : « le coût de
 l’assistant s’ajoute au coût du design dans lequel il fonctionne »). Une question posée devant un design ouvert est
 comptée dans « Coût IA de ce design » (le total affiché en haut du studio suit, sans recharger) ; devant un dossier
@@ -557,7 +567,7 @@ L’assistant ne modifie jamais un texte, une mise en page ou une image à la pl
   dimensions manquantes…). Un « oui » écrit dans la discussion ne confirme rien, et une confirmation ne sert qu’une fois.
 - Il ne voit **que ce que l’employé a le droit de voir** : chaque lecture passe par les droits du compte connecté.
   Il faut pouvoir ouvrir l’outil pour lui parler.
-- **Coût borné** : un modèle économique imposé (jamais le modèle général), quatre appels au plus par question,
+- **Coût borné** : un modèle économique imposé (jamais le modèle général), cinq appels au plus par question,
   réponses courtes, limites par employé et budget mensuel propre. Mesuré le 29/11/2026 sur le dev : 0,0003 à
   0,0012 USD par question (un dixième de centime au plus), réponse en 2 à 5 secondes.
 - La clé OpenAI ne quitte pas le serveur ; le journal ne garde ni les questions ni les réponses, seulement les
@@ -572,6 +582,7 @@ l’assistant à jour » ci-dessous.
 
 - `assistant/api.py` : les quatre routes (état, question, confirmation, annulation).
 - `assistant/plan.py` : la mise en page d’un emballage décrite face par face, et les différences entre faces (pur).
+- `assistant/recherche.py` : retrouver un design, un dossier ou un article par des mots, et de quoi proposer (pur).
 - `assistant/moteur.py` : la conversation et ses bornes (pur, testé avec des réponses simulées).
 - `assistant/outils.py`, `lecture.py`, `actions.py` : les outils décrits au modèle, les lectures, les actions à confirmer.
 - `assistant/guide.py`, `notices/`, `couverture.py` : ce qu’il sait, et le registre qui l’oblige à suivre les écrans.

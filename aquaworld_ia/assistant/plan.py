@@ -98,7 +98,7 @@ PAR_DEFAUT = " (par défaut)"
 
 
 def element(zone: dict, face: dict, texte_par_defaut: str | None, nom_produit: str | None = None,
-            textes: dict | None = None, rang: int = 0, defauts: dict | None = None) -> dict:
+            textes: dict | None = None, rang: int = 0, defauts: dict | None = None, logo_principal: str | None = None) -> dict:
 	"""Un élément d'une face, en mots : ce qu'il est, où il est, et — pour un texte — comment il s'écrit.
 	`defauts` : {genre d'élément: (police, taille)} — ce qui s'applique quand rien n'est choisi sur l'élément."""
 	out = {"n": rang + 1, "element": zone.get("libelle") or zone.get("zone")}
@@ -106,6 +106,11 @@ def element(zone: dict, face: dict, texte_par_defaut: str | None, nom_produit: s
 		out["place"] = "posé automatiquement"
 	out["position_mm"] = "à %d mm du bord gauche et %d mm du haut de la face" % (round(zone["x"] - face["x"]), round(zone["y"] - face["y"]))
 	out["taille_mm"] = "%d × %d" % (round(zone["w"]), round(zone["h"]))
+	if zone.get("zone") == "logo":
+		propre = str(zone["logo"]).rsplit("/", 1)[-1] if zone.get("logo") else None
+		principal = str(logo_principal).rsplit("/", 1)[-1] if logo_principal else None
+		out["logo"] = ("%s (logo propre à cette face)" % propre) if propre and propre != principal else (
+			"%s (le logo principal du design)" % principal if principal else "aucun logo choisi")
 	if zone.get("zone") not in TEXTES:
 		return out
 	style = zone.get("style") if isinstance(zone.get("style"), dict) else {}
@@ -131,6 +136,8 @@ def element(zone: dict, face: dict, texte_par_defaut: str | None, nom_produit: s
 
 def _valeurs(e: dict) -> dict:
 	"""Les réglages d'un élément de texte que l'on compare d'une face à l'autre."""
+	if "logo" in e:
+		return {"logo": e["logo"].split(" (")[0]}
 	return {"couleur du texte": e.get("couleur_du_texte", "").split(",")[0], "cartouche": e.get("cartouche"),
 	        "police": e.get("police"), "taille (pt)": e.get("taille_pt")}
 
@@ -152,13 +159,13 @@ def differences(faces: list[dict]) -> list[dict]:
 		if f.get("copie_de"):
 			continue
 		for e in f["elements"]:
-			if "couleur_du_texte" in e:
+			if "couleur_du_texte" in e or "logo" in e:
 				par_element.setdefault(e["element"], {}).setdefault(f["face"], []).append(_valeurs(e))
 	out = []
 	for libelle, par_face in par_element.items():
 		if len(par_face) < 2:
 			continue
-		for reglage in ("couleur du texte", "cartouche", "police", "taille (pt)"):
+		for reglage in next(iter(par_face.values()))[0]:
 			vues = {face: " / ".join(dict.fromkeys(str(v[reglage]) for v in valeurs)) for face, valeurs in par_face.items()}
 			if len({" / ".join(dict.fromkeys(_comparable(v[reglage]) for v in valeurs)) for valeurs in par_face.values()}) > 1:
 				out.append({"element": libelle, "reglage": reglage, "par_face": vues})
@@ -166,6 +173,8 @@ def differences(faces: list[dict]) -> list[dict]:
 
 
 def _resume(e: dict) -> str:
+	if "logo" in e:
+		return "%s — %s" % (e["element"], e["logo"])
 	if "couleur_du_texte" not in e:
 		return e["element"]
 	morceaux = ["texte " + e["couleur_du_texte"].split(",")[0] + (" imposé" if "imposée" in e["couleur_du_texte"] else " par défaut")]
@@ -178,14 +187,14 @@ def _resume(e: dict) -> str:
 
 def decrire(faces_apercu: list[dict], *, fonds: dict | None = None, couleur_fond: str | None = None,
             image_fond: bool = False, visuels_ia: set | None = None, nom_produit: str | None = None,
-            textes: dict | None = None, defauts: dict | None = None) -> list[dict]:
+            textes: dict | None = None, defauts: dict | None = None, logo_principal: str | None = None) -> list[dict]:
 	"""Les faces imprimables, décrites. `fonds` : {code: réglage normalisé du fond de la face}. `visuels_ia` : les
 	codes des faces qui portent un visuel créé par l'IA."""
 	libelles = {f["code"]: f["libelle"] for f in faces_apercu}
 	out = []
 	for f in faces_apercu:
 		fond, defaut = fond_de_face((fonds or {}).get(f["code"]), couleur_fond, image_fond, f["code"] in (visuels_ia or ()))
-		elements = [element(z, f, defaut, nom_produit, textes, i, defauts) for i, z in enumerate(f.get("zones") or [])]
+		elements = [element(z, f, defaut, nom_produit, textes, i, defauts, logo_principal) for i, z in enumerate(f.get("zones") or [])]
 		face = {"face": f["libelle"], "code": f["code"], "taille_mm": "%d × %d" % (round(f["w"]), round(f["h"])),
 		        "fond": fond, "elements": elements}
 		if f.get("copie_de"):

@@ -181,7 +181,10 @@ def demander(espace, question, historique=None, ecran=None):
 		# Le journal garde le type de l'erreur ; ni la réponse du fournisseur ni la clé ne sont montrées.
 		frappe.log_error(title="Assistant : appel au modèle", message=frappe.get_traceback())
 		return {"reponse": INDISPONIBLE, "boutons": [], "proposition": None, "reessayer": True}
-	reponse = {"reponse": sortie["reponse"], "boutons": session.boutons, "proposition": session.proposition}
+	# Une référence floue (« le design double ») : les lignes trouvées dans la base sont montrées en boutons.
+	choix = outils.choix_a_montrer(session, sortie["reponse"])
+	reponse = {"reponse": outils.sans_la_liste(sortie["reponse"], choix), "boutons": session.boutons,
+	           "proposition": session.proposition, "choix": choix}
 	if ouvert:
 		# Le nouveau total, pour que la page l'affiche sans être rechargée.
 		reponse["cout"] = {"document": ouvert, "total": _cout_du_document(espace, ouvert)}

@@ -14,7 +14,8 @@ import time
 MAX_QUESTION = 1200
 MAX_HISTORIQUE = 8          # messages (questions et réponses) repris de la discussion
 MAX_MESSAGE = 1500
-MAX_TOURS = 4               # appels au modèle par question ; le dernier se fait sans outil
+MAX_TOURS = 5               # appels au modèle par question ; le dernier se fait sans outil (4 jusqu'au 30/11/2026 :
+                            # retrouver un design, le lire, lire son plan — il ne restait plus de quoi conclure)
 MAX_OUTILS_PAR_TOUR = 5
 MAX_REPONSE = 3000
 DUREE_MAX_S = 70

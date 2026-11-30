@@ -292,6 +292,14 @@ aquaworld_ia.AssistantOutil = class {
 		boutons.forEach(b => $('<button type="button"></button>').text(b.libelle).on("click", () => this.ouvrir(b)).appendTo($liens));
 	}
 
+	/** Les candidats trouvés dans la base (designs, dossiers, articles…) : un clic répond à la place de la frappe. */
+	choix(liste) {
+		if (!(liste || []).length) return;
+		const $choix = $('<div class="aqia-as-amorces aqia-as-choix"></div>').appendTo(this.$fil);
+		liste.forEach(texte => $('<button type="button"></button>').text(texte).on("click", () => this.envoyer(texte)).appendTo($choix));
+		this.$fil.scrollTop(this.$fil[0].scrollHeight);
+	}
+
 	/** Ouvre l'écran d'un bouton : la page d'abord (même document : simple changement d'étape), sinon la route. */
 	async ouvrir(b) {
 		try {
@@ -370,6 +378,7 @@ aquaworld_ia.AssistantOutil = class {
 		}
 		$attente.remove();
 		const $b = this.bulle("lui", r.reponse);
+		this.choix(r.choix);
 		this.boutons($b, r.boutons);
 		if (r.proposition) this.carte(r.proposition);
 		// Le coût de la question vient de s'ajouter à celui du document ouvert : la page met son total à jour.
