@@ -52,8 +52,10 @@ frappe.pages["studio-emballage"].on_page_load = function (wrapper) {
 			if (r.ouvrir?.cible !== "design" || r.ouvrir.nom !== s.nom) return false;
 			await s.recharger();
 			if (r.ouvrir.etape) s.etape = +r.ouvrir.etape;
+			// Une retouche garde l'employé sur le plan pour voir le résultat ; le PDF relancé est suivi comme d'habitude.
+			if (r.ouvrir.etape === "3") s.onglet = "plan";
 			s.rendre();
-			if (p.action === "composer_pdf") s.suivre();
+			if (p.action === "composer_pdf" || r.suivre) s.suivre();
 			if (p.action === "proposer_textes") s.dialogue_textes(true);
 			return true;
 		},

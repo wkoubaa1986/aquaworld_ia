@@ -104,7 +104,15 @@ def definitions(espace: str) -> list[dict]:
 		        "nom": {"type": ["string", "null"], "description": "Numéro du dossier (DPR-…) ou du design (EMB-…) concerné."},
 		        "article": {"type": ["string", "null"], "description": "Référence de l’article (création, ou article de la copie)."},
 		        "document": {"type": ["string", "null"], "description": "Version concernée (DOC-P-…) pour PDF, validation, traduction."},
-		        "langue": {"type": ["string", "null"], "description": "Code de la langue cible d’une traduction : en, ar, de…"}}),
+		        "langue": {"type": ["string", "null"], "description": "Code de la langue cible d’une traduction : en, ar, de…"},
+		        "faces": {"type": ["string", "null"],
+		                  "description": "Retouche d’un design : la ou les faces concernées (« Dessus », « Face avant et Face arrière »), ou « toutes »."},
+		        "fond": {"type": ["string", "null"], "enum": ["automatique", "image_de_fond", "blanc", None],
+		                 "description": "fond_des_faces : le réglage à poser. automatique = l’image de fond du design."},
+		        "element": {"type": ["string", "null"],
+		                    "description": "couleur_texte : nom du produit, accroche, caractéristiques, avertissements, contact ou texte libre."},
+		        "couleur": {"type": ["string", "null"], "description": "couleur_texte : la couleur voulue, en code #rrggbb."},
+		        "source": {"type": ["string", "null"], "description": "reprendre_logo : numéro (EMB-…) du design dont on reprend le logo."}}),
 	]
 	return communs + propres + agir
 
@@ -280,7 +288,9 @@ def executer(session: Session, nom: str, arguments) -> dict:
 			if session.proposition:
 				return {"erreur": "Une action est déjà préparée dans cette réponse : une seule à la fois."}
 			session.proposition = A.preparer(espace, a.get("action") or "", nom=a.get("nom"), article=a.get("article"),
-			                                 document=a.get("document"), langue=a.get("langue"))
+			                                 document=a.get("document"), langue=a.get("langue"), faces=a.get("faces"),
+			                                 fond=a.get("fond"), element=a.get("element"), couleur=a.get("couleur"),
+			                                 source=a.get("source"))
 			return {"ok": True, "carte_affichee": session.proposition["titre"],
 			        "a_dire": "L’action est prête : il reste à cliquer sur Confirmer dans la carte. Rien n’est encore fait."}
 	except (A.Refus, ValueError) as e:

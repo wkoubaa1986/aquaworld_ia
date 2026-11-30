@@ -37,6 +37,11 @@ ACTIONS = {
 	"dupliquer_design": {"espace": "studio_emballage", "payant": False},
 	"composer_pdf": {"espace": "studio_emballage", "payant": False},
 	"proposer_textes": {"espace": "studio_emballage", "payant": True},
+	# Retouches d'un design existant (30/11/2026) : l'assistant modifie le fond des faces, la couleur d'un texte ou
+	# un logo — par la fonction d'enregistrement de l'écran, et toujours après le clic sur « Confirmer ».
+	"fond_des_faces": {"espace": "studio_emballage", "payant": False, "retouche": True},
+	"couleur_texte": {"espace": "studio_emballage", "payant": False, "retouche": True},
+	"reprendre_logo": {"espace": "studio_emballage", "payant": False, "retouche": True},
 }
 
 
@@ -178,6 +183,8 @@ def _verifier(action: str, p: dict) -> dict:
 
 	if etat.bloque(etat.lire_etat(GENRE, doc.name)):
 		raise Refus("Un traitement est déjà en cours sur ce design : attendez qu’il se termine.")
+	if ACTIONS[action].get("retouche"):
+		return _verifier_retouche(action, doc, p, lignes)
 	if action == "composer_pdf":
 		manques = exports.verifier(doc)
 		if manques:
@@ -190,6 +197,218 @@ def _verifier(action: str, p: dict) -> dict:
 		           ["Effet", "Les textes proposés ne remplacent rien avant « Appliquer à l’impression »."]]
 		return {"titre": "Faire proposer les textes par l’IA", "lignes": lignes, "params": {"nom": doc.name}}
 	raise Refus("Action inconnue.")
+
+
+# ------------------------------------------------------------------ retouches d'un design
+def _objet(valeur) -> dict:
+	valeur = frappe.parse_json(valeur) if isinstance(valeur, str) and valeur else valeur
+	return valeur if isinstance(valeur, dict) else {}
+
+
+def _plan(doc) -> tuple[list, list]:
+	"""-> (les faces de l'aperçu du studio, les mêmes décrites en mots). Lève Refus sans dimensions."""
+	from aquaworld_ia.assistant import lecture as L
+	from aquaworld_ia.emballage import studio
+
+	apercu = studio.apercu_du_doc(doc)
+	decrites = L._faces_decrites(doc)
+	if not apercu or apercu.get("erreur") or not decrites:
+		raise Refus("Ce design n’a pas encore de plan : renseignez d’abord sa forme et ses dimensions (étape 1).")
+	return apercu["faces"], decrites
+
+
+def _copieuses(faces_apercu: list, code: str) -> list[str]:
+	return [f["libelle"] for f in faces_apercu if f.get("copie_de") == code]
+
+
+def _retouche_fond(doc, p: dict):
+	"""-> (réglages de fond à enregistrer, changements pour la carte, codes des faces, réglage)."""
+	from aquaworld_ia.assistant import retouches as R
+
+	_apercu, decrites = _plan(doc)
+	reglage = R._cle(p.get("fond") or "automatique").replace(" ", "_")
+	reglage = {"image": "image_de_fond", "fond": "image_de_fond", "auto": "automatique"}.get(reglage, reglage)
+	if reglage == "image_de_fond" and not doc.get("image_fond"):
+		raise R.Impossible("Ce design n’a pas d’image de fond : choisissez-en une à l’étape 3 (Image de fond).")
+	codes = p.get("codes")
+	cibles = [f for f in decrites if f["code"] in codes] if codes else R.faces_demandees(decrites, p.get("faces"))
+	fonds, changements = R.regler_fonds(_objet(doc.get("fonds_faces")), cibles, reglage)
+	return fonds, changements, [f["code"] for f in cibles], reglage
+
+
+def _retouche_couleur(doc, p: dict):
+	"""-> (mise en page à enregistrer, couleurs d'avant, face modifiée, face demandée, genre d'élément, faces de l'aperçu)."""
+	from aquaworld_ia.assistant import plan as P
+	from aquaworld_ia.assistant import retouches as R
+
+	apercu, decrites = _plan(doc)
+	if p.get("code"):
+		demandee = next((f for f in decrites if f["code"] == p["code"]), None)
+	else:
+		demandee = P.trouver_face(decrites, p.get("faces"))
+	if not demandee:
+		raise R.Impossible("Il faut la face concernée. Faces de ce design : %s." % ", ".join(f["face"] for f in decrites))
+	genre = p.get("genre") or R.genre_d_element(p.get("element"))
+	if not genre:
+		raise R.Impossible("Il faut l’élément à colorer : nom du produit, accroche, caractéristiques, avertissements, "
+		                   "contact ou texte libre.")
+	mep, avant, modifiee = R.colorer_texte(_objet(doc.get("mise_en_page")), apercu, demandee["code"], genre, p.get("couleur"))
+	return mep, avant, modifiee, demandee, genre, apercu
+
+
+def _retouche_logo(doc, p: dict):
+	"""-> {"principal": url} ou {"faces": [(face modifiée, url)], "mep": …}, la source, les faces de l'aperçu."""
+	from aquaworld_ia.assistant import retouches as R
+	from aquaworld_ia.emballage import studio
+	from aquaworld_ia.emballage.variantes import url_logo
+
+	if not p.get("source"):
+		raise R.Impossible("Il faut le design dont on reprend le logo (son numéro EMB-…).")
+	source = frappe.get_doc("Design Emballage", p["source"])
+	source.check_permission("read")
+	if source.name == doc.name:
+		raise R.Impossible("C’est le même design : choisissez le design dont on reprend le logo.")
+	apercu, decrites = _plan(doc)
+	apercu_source = (studio.apercu_du_doc(source) or {}).get("faces") or []
+	codes = p.get("codes")
+	if not codes and not p.get("faces"):
+		url = url_logo(source)
+		if not url:
+			raise R.Impossible("Le design %s n’a pas de logo principal." % source.name)
+		if (url_logo(doc) or "").rsplit("/", 1)[-1] == url.rsplit("/", 1)[-1]:
+			raise R.Impossible("Ce design a déjà le même logo principal que %s." % source.name)
+		return {"principal": url}, source, apercu
+	cibles = [f for f in decrites if f["code"] in codes] if codes else R.faces_demandees(decrites, p.get("faces"))
+	mep, poses = _objet(doc.get("mise_en_page")), []
+	for cible in cibles:
+		modifiee = R.face_a_modifier(apercu, cible["code"])
+		if any(m["code"] == modifiee["code"] for m, _u in poses):
+			continue      # « avant et arrière » quand l'arrière copie l'avant : une seule face à modifier
+		url = R.logo_de_la_face(apercu_source, modifiee["code"], url_logo(source))
+		if not url:
+			raise R.Impossible("Le design %s n’a pas de logo à reprendre pour la face « %s »." % (source.name, modifiee["libelle"]))
+		actuel = R.logo_de_la_face(apercu, modifiee["code"], url_logo(doc))
+		if actuel and actuel.rsplit("/", 1)[-1] == url.rsplit("/", 1)[-1]:
+			continue      # cette face montre déjà ce logo
+		mep, modifiee = R.poser_logo(mep, apercu, modifiee["code"], url)
+		poses.append((modifiee, url))
+	if not poses:
+		raise R.Impossible("C’est déjà le cas : ces faces montrent le même logo que %s." % source.name)
+	return {"faces": poses, "mep": mep, "codes": [f["code"] for f in cibles]}, source, apercu
+
+
+def _verifier_retouche(action: str, doc, p: dict, lignes: list) -> dict:
+	from aquaworld_ia.assistant import plan as P
+	from aquaworld_ia.assistant import retouches as R
+	from aquaworld_ia.emballage import exports
+	from aquaworld_ia.emballage.variantes import url_logo
+
+	fichier = lambda url: str(url).rsplit("/", 1)[-1]
+	try:
+		if action == "fond_des_faces":
+			_fonds, changements, codes, reglage = _retouche_fond(doc, p)
+			if not changements:
+				raise Refus("C’est déjà le cas : ces faces sont sur « %s »." % R.LIBELLES_FOND[R.FONDS[reglage]])
+			lignes += changements
+			lignes.append(["Ensuite", "Le PDF est recomposé (environ une minute) : le résultat se voit dans Aperçu imprimé."
+			               if not exports.verifier(doc) else "Le PDF ne peut pas encore être recomposé : il restera à le créer à l’étape 4."])
+			return {"titre": "Mettre le fond de %s sur « %s »" % (
+				"toutes les faces" if len(changements) > 1 and not p.get("faces") else
+				("%d faces" % len(changements) if len(changements) > 1 else "la face « %s »" % changements[0][0]),
+				R.LIBELLES_FOND[R.FONDS[reglage]]), "lignes": lignes, "params": {"nom": doc.name, "codes": codes, "fond": reglage}}
+		if action == "couleur_texte":
+			_mep, avant, modifiee, demandee, genre, apercu = _retouche_couleur(doc, p)
+			couleur = p["couleur"].lower()
+			libelle = next((z.get("libelle") for z in modifiee.get("zones") or [] if z.get("zone") == genre), genre)
+			if modifiee["code"] != demandee["code"]:
+				lignes.append(["À savoir", "« %s » copie « %s » : c’est « %s » qui est modifiée, les deux changent."
+				               % (demandee["face"], modifiee["libelle"], modifiee["libelle"])])
+			suivent = [n for n in _copieuses(apercu, modifiee["code"]) if n != demandee["face"]]
+			lignes += [["Face", modifiee["libelle"] + (" (et %s, qui la copie)" % ", ".join(suivent) if suivent else "")],
+			           ["Élément", libelle],
+			           ["Couleur du texte", "%s → %s" % (" / ".join(dict.fromkeys(P.couleur_lisible(a) or "par défaut" for a in avant)),
+			                                             P.couleur_lisible(couleur))]]
+			return {"titre": "Changer la couleur de « %s » sur la face « %s »" % (libelle, modifiee["libelle"]), "lignes": lignes,
+			        "params": {"nom": doc.name, "code": demandee["code"], "genre": genre, "couleur": couleur}}
+		if action == "reprendre_logo":
+			quoi, source, apercu = _retouche_logo(doc, p)
+			lignes.append(["Logo repris de", "%s — %s" % (source.name, _court(source.nom_produit, 60))])
+			if "principal" in quoi:
+				sans_logo_propre = [f["libelle"] for f in apercu if any(z.get("zone") == "logo" and not z.get("logo") for z in f.get("zones") or [])]
+				propres = [f["libelle"] for f in apercu if any(z.get("zone") == "logo" and z.get("logo") for z in f.get("zones") or [])]
+				lignes += [["Logo principal", "%s → %s" % (fichier(url_logo(doc)) if url_logo(doc) else "aucun", fichier(quoi["principal"]))],
+				           ["Faces qui changent", ", ".join(sans_logo_propre) or "aucune pour l’instant"]]
+				if propres:
+					lignes.append(["Faces qui gardent leur propre logo", ", ".join(propres)])
+				lignes.append(["L’ancien logo", "Il reste dans la Médiathèque du design."])
+				return {"titre": "Reprendre le logo principal de %s" % source.name, "lignes": lignes,
+				        "params": {"nom": doc.name, "source": source.name}}
+			for modifiee, url in quoi["faces"]:
+				suivent = _copieuses(apercu, modifiee["code"])
+				lignes.append([modifiee["libelle"] + (" (et %s, qui la copie)" % ", ".join(suivent) if suivent else ""),
+				               "%s → %s" % (fichier(R.logo_de_la_face(apercu, modifiee["code"], url_logo(doc)) or "aucun"), fichier(url))])
+			lignes.append(["L’ancien logo", "Il reste dans la Médiathèque du design."])
+			return {"titre": "Reprendre le logo de %s sur %s" % (source.name, ", ".join("« %s »" % m["libelle"] for m, _u in quoi["faces"])),
+			        "lignes": lignes, "params": {"nom": doc.name, "source": source.name, "codes": quoi["codes"]}}
+	except R.Impossible as e:
+		raise Refus(str(e))
+	raise Refus("Action inconnue.")
+
+
+def _executer_retouche(action: str, p: dict) -> dict:
+	"""Recalcule la retouche sur le design tel qu'il est AU MOMENT DU CLIC, puis enregistre par la fonction de l'écran."""
+	from aquaworld_ia.assistant import retouches as R
+	from aquaworld_ia.emballage import studio
+
+	doc = frappe.get_doc("Design Emballage", p["nom"])
+	doc.check_permission("write")
+	ici = {"cible": "design", "nom": doc.name, "etape": "3"}
+	try:
+		if action == "fond_des_faces":
+			fonds, changements, _codes, _reglage = _retouche_fond(doc, p)
+			if not changements:
+				return {"message": "Rien à changer : ces faces étaient déjà sur ce réglage.", "ouvrir": ici}
+			studio.enregistrer(doc.name, {"fonds_faces": fonds})
+			fait = "Le fond est changé sur %d face%s." % (len(changements), "s" if len(changements) > 1 else "")
+			try:
+				from aquaworld_ia.emballage import resolution
+
+				resolution.lancer_pdf(doc.name)
+			except frappe.ValidationError as e:
+				# Le fond est enregistré ; seul le PDF n'a pas pu partir (dimensions manquantes, traitement en cours…).
+				raison = frappe.utils.strip_html(str(e))[:200]
+				frappe.clear_messages()
+				return {"message": "%s Le PDF n’a pas pu être recomposé (%s) : créez-le à l’étape 4." % (fait, raison), "ouvrir": ici}
+			return {"message": "%s Le PDF se recompose : environ une minute, puis regardez Aperçu imprimé." % fait,
+			        "ouvrir": {"cible": "design", "nom": doc.name, "etape": "4"}, "suivre": True}
+		if action == "couleur_texte":
+			mep, _avant, modifiee, _demandee, _genre, _apercu = _retouche_couleur(doc, p)
+			studio.enregistrer(doc.name, {"mise_en_page": mep})
+			return {"message": "La couleur est changée sur la face « %s ». Elle se voit dans Édition ; actualisez le PDF à "
+			                   "l’étape 4 pour l’imprimer." % modifiee["libelle"], "ouvrir": ici}
+		if action == "reprendre_logo":
+			quoi, source, _apercu = _retouche_logo(doc, p)
+			copies = {}
+
+			def copie(url):      # un même logo repris sur plusieurs faces n'est copié qu'une fois
+				if url not in copies:
+					copies[url] = studio._copier_fichier(url, "%s-logo-de-%s" % (doc.name, source.name), "Design Emballage", doc.name)
+				return copies[url]
+
+			if "principal" in quoi:
+				studio.enregistrer(doc.name, {"logo": copie(quoi["principal"])})
+				return {"message": "Le logo principal est remplacé par celui de %s. L’ancien reste dans la Médiathèque." % source.name,
+				        "ouvrir": {"cible": "design", "nom": doc.name, "etape": "2"}}
+			mep = _objet(doc.get("mise_en_page"))
+			apercu, _decrites = _plan(doc)
+			for modifiee, url in quoi["faces"]:
+				mep, _face = R.poser_logo(mep, apercu, modifiee["code"], copie(url))
+			studio.enregistrer(doc.name, {"mise_en_page": mep})
+			return {"message": "Le logo de %s est posé sur %s. Il se voit dans Édition ; actualisez le PDF à l’étape 4 pour "
+			                   "l’imprimer." % (source.name, ", ".join("« %s »" % m["libelle"] for m, _u in quoi["faces"])), "ouvrir": ici}
+	except R.Impossible as e:
+		frappe.throw(_(str(e)))
+	frappe.throw(_("Action inconnue."))
 
 
 def _cle(jeton: str) -> str:
@@ -257,6 +476,8 @@ def _executer(action: str, p: dict) -> dict:
 		resolution.lancer_pdf(p["nom"])
 		return {"message": "La composition du PDF est lancée : environ une minute. Il apparaîtra à l’étape 4.",
 		        "ouvrir": {"cible": "design", "nom": p["nom"], "etape": "4"}}
+	if ACTIONS[action].get("retouche"):
+		return _executer_retouche(action, p)
 	if action == "proposer_textes":
 		from aquaworld_ia.emballage import textes
 

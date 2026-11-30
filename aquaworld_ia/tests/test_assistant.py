@@ -285,7 +285,7 @@ class TestActions(unittest.TestCase):
 		"""Une action ajoutée au catalogue sans branche d'exécution se verrait ici."""
 		for action in A.ACTIONS:
 			with self.subTest(action=action):
-				self.assertTrue("lancer" in A.ACTIONS[action] or action in (
+				self.assertTrue("lancer" in A.ACTIONS[action] or A.ACTIONS[action].get("retouche") or action in (
 					"creer_dossier", "creer_design", "dupliquer_design", "composer_pdf", "proposer_textes"))
 
 
@@ -611,3 +611,133 @@ class TestRetrouver(unittest.TestCase):
 		self.assertEqual(outils.sans_la_liste("Lequel ?", []), "Lequel ?")
 		# Une réponse faite seulement de la liste reste entière : mieux vaut un doublon qu'une bulle vide.
 		self.assertEqual(outils.sans_la_liste("- EMB-2026-0009 — x", choix), "- EMB-2026-0009 — x")
+
+
+class TestRetouches(unittest.TestCase):
+	"""30/11/2026 — « est-ce que l'assistant peut exécuter une procédure pour moi ? … vas-y » : le fond des faces,
+	la couleur d'un texte, le logo d'un autre design. Ce qui s'écrit est ce que l'écran aurait écrit."""
+
+	def setUp(self):
+		from aquaworld_ia.assistant import retouches as R
+
+		self.R = R
+		logo = {"zone": "logo", "libelle": "Logo", "x": 190, "y": 160, "w": 240, "h": 90}
+		nom = lambda couleur: {"zone": "nom", "libelle": "Nom du produit", "x": 205, "y": 260, "w": 224, "h": 30,
+		                       "style": {"texte": couleur}, "typo": {"police": "Poppins"}, "apercu_texte": "<b>x</b>"}
+		self.apercu = [
+			{"code": "avant", "libelle": "Face avant", "copie_de": None, "zones": [dict(logo), nom("#245c89"), {"zone": "photo", "auto": 1, "x": 0, "y": 0, "w": 9, "h": 9}]},
+			{"code": "dessus", "libelle": "Dessus", "copie_de": None, "zones": [dict(logo, logo="/private/files/simple.svg", centre_visuel={"x": 1}), nom("#113c5f")]},
+			{"code": "arriere", "libelle": "Face arrière", "copie_de": "avant", "zones": [dict(logo), nom("#245c89")]},
+			{"code": "dessous", "libelle": "Dessous", "copie_de": None, "zones": []},
+		]
+		self.decrites = [{"face": f["libelle"], "code": f["code"]} for f in self.apercu]
+
+	def test_faces_demandees(self):
+		codes = lambda demande: [f["code"] for f in self.R.faces_demandees(self.decrites, demande)]
+		tout = ["avant", "dessus", "arriere", "dessous"]
+		for demande in (None, "", "toutes", "Toutes les faces", "partout"):
+			self.assertEqual(codes(demande), tout, demande)
+		self.assertEqual(codes("Dessus"), ["dessus"])
+		self.assertEqual(codes("face arrière et face avant"), ["avant", "arriere"])      # dans l'ordre du plan
+		self.assertEqual(codes("dessus, dessous"), ["dessus", "dessous"])
+		with self.assertRaises(self.R.Impossible) as refus:       # une face inconnue arrête tout
+			codes("dessus et couvercle")
+		self.assertIn("Face avant, Dessus", str(refus.exception))
+
+	def test_fond_comme_les_boutons_de_l_ecran(self):
+		actuels = {"avant": {"mode": "blanc"}, "dessus": {"mode": "blanc", "couleur": "#1e5a8a"}, "arriere": {"mode": "couleur", "couleur": "#dceff8"}}
+		fonds, changements = self.R.regler_fonds(actuels, self.decrites, "automatique")
+		self.assertEqual(fonds, {})                                   # « Automatique » retire le réglage de la face
+		self.assertEqual(changements, [["Face avant", "Blanc → Automatique"], ["Dessus", "Blanc → Automatique"],
+		                               ["Face arrière", "Couleur → Automatique"]])   # le dessous y était déjà
+		self.assertEqual(actuels["avant"], {"mode": "blanc"})         # l'original n'est pas touché
+		fonds, changements = self.R.regler_fonds(actuels, self.decrites[1:2], "image_de_fond")
+		self.assertEqual(fonds["dessus"], {"mode": "fond", "couleur": "#1e5a8a"})   # la couleur d'avant est gardée
+		self.assertEqual(fonds["avant"], {"mode": "blanc"})           # les autres faces ne bougent pas
+		self.assertEqual(self.R.regler_fonds(actuels, self.decrites[:1], "blanc")[1], [])   # déjà le cas
+		self.assertEqual(self.R.regler_fonds(None, self.decrites[:1], "blanc")[0], {"avant": {"mode": "blanc"}})
+		with self.assertRaises(self.R.Impossible):
+			self.R.regler_fonds(actuels, self.decrites, "rose")
+
+	def test_couleur_d_un_texte(self):
+		mep = {"dessus": [{"zone": "logo", "x": 1, "y": 1, "w": 5, "h": 5}, {"zone": "nom", "x": 1, "y": 9, "w": 5, "h": 2, "style": {"texte": "#113c5f", "rayon": 2}}]}
+		apres, avant, face = self.R.colorer_texte(mep, self.apercu, "dessus", "nom", "#245C89")
+		self.assertEqual((avant, face["code"]), (["#113c5f"], "dessus"))
+		self.assertEqual(apres["dessus"][1]["style"], {"texte": "#245c89", "rayon": 2})   # le reste du style est gardé
+		self.assertEqual(mep["dessus"][1]["style"]["texte"], "#113c5f")                    # l'original n'est pas touché
+		# Face copiée : c'est sa source qui est modifiée. Face encore automatique : elle devient « placée à la main »,
+		# sans la photo automatique ni ce qui ne sert qu'à l'affichage.
+		apres, avant, face = self.R.colorer_texte({}, self.apercu, "arriere", "nom", "#000000")
+		self.assertEqual(face["code"], "avant")
+		self.assertEqual([z["zone"] for z in apres["avant"]], ["logo", "nom"])
+		self.assertNotIn("apercu_texte", apres["avant"][1])
+		self.assertNotIn("libelle", apres["avant"][0])
+		self.assertEqual(apres["avant"][1]["typo"], {"police": "Poppins"})
+		for code, genre, couleur, attendu in (("dessus", "nom", "#113c5f", "déjà de cette couleur"), ("dessous", "nom", "#000000", "ne porte pas"),
+		                                      ("dessus", "nom", "bleu", "par son code"), ("dessus", "logo", "#000000", "Je sais changer"),
+		                                      ("toit", "nom", "#000000", "n’existe pas")):
+			with self.assertRaises(self.R.Impossible, msg=(code, genre, couleur)) as refus:
+				self.R.colorer_texte(mep if code == "dessus" else {}, self.apercu, code, genre, couleur)
+			self.assertIn(attendu, str(refus.exception))
+		for demande, genre in (("Nom du produit", "nom"), ("le nom", "nom"), ("Caractéristiques", "caracteristiques"),
+		                       ("texte libre", "texte_libre"), ("accroche", "accroche"), ("logo", None), ("", None)):
+			self.assertEqual(self.R.genre_d_element(demande), genre, demande)
+
+	def test_logo_d_une_face(self):
+		# Le logo qu'une face MONTRE : le sien s'il en a un, sinon le logo principal.
+		self.assertEqual(self.R.logo_de_la_face(self.apercu, "dessus", "/files/principal.png"), "/private/files/simple.svg")
+		self.assertEqual(self.R.logo_de_la_face(self.apercu, "avant", "/files/principal.png"), "/files/principal.png")
+		self.assertEqual(self.R.logo_de_la_face(self.apercu, "dessous", "/files/principal.png"), "/files/principal.png")
+		self.assertEqual(self.R.logo_de_la_face(self.apercu, None, "/files/principal.png"), "/files/principal.png")
+		apres, face = self.R.poser_logo({}, self.apercu, "arriere", "/private/files/dual.svg")
+		self.assertEqual((face["code"], apres["avant"][0]["logo"]), ("avant", "/private/files/dual.svg"))
+		apres, face = self.R.poser_logo({}, self.apercu, "dessus", "/private/files/dual.svg")
+		self.assertNotIn("centre_visuel", apres["dessus"][0])       # le recadrage de l'ancien logo est abandonné
+		with self.assertRaises(self.R.Impossible) as refus:
+			self.R.poser_logo({}, self.apercu, "dessous", "/private/files/dual.svg")
+		self.assertIn("pas de zone Logo", str(refus.exception))
+
+	def test_les_retouches_passent_par_l_enregistrement_de_l_ecran_et_le_pdf_suit(self):
+		doc = MagicMock(); doc.name = "EMB-1"
+		doc.get.side_effect = lambda champ: {"fonds_faces": '{"avant": {"mode": "blanc"}, "dessus": {"mode": "blanc"}}', "image_fond": "/f.png",
+		                                     "mise_en_page": '{"dessus": [{"zone": "nom", "x": 1, "y": 1, "w": 5, "h": 2, "style": {"texte": "#113c5f"}}]}'}.get(champ)
+		studio, resolution = MagicMock(), MagicMock()
+		import aquaworld_ia.emballage as em
+
+		communs = (patch.object(frappe, "get_doc", return_value=doc), patch.object(A, "_plan", return_value=(self.apercu, self.decrites)),
+		           patch.dict("sys.modules", {"aquaworld_ia.emballage.studio": studio, "aquaworld_ia.emballage.resolution": resolution}),
+		           patch.object(em, "studio", studio, create=True), patch.object(em, "resolution", resolution, create=True),
+		           patch.object(frappe, "parse_json", side_effect=json.loads))
+		for p in communs:
+			p.start(); self.addCleanup(p.stop)
+		r = A._executer("fond_des_faces", {"nom": "EMB-1", "codes": ["avant", "dessus", "arriere", "dessous"], "fond": "automatique"})
+		studio.enregistrer.assert_called_once_with("EMB-1", {"fonds_faces": {}})
+		resolution.lancer_pdf.assert_called_once_with("EMB-1")
+		self.assertEqual((r["suivre"], r["ouvrir"]["etape"]), (True, "4"))
+		self.assertIn("2 faces", r["message"])
+		doc.check_permission.assert_called_with("write")
+		# Le PDF ne peut pas partir : le fond reste enregistré, et l'employé le sait.
+		studio.reset_mock(); resolution.lancer_pdf.side_effect = frappe.ValidationError("La hauteur manque.")
+		with patch.object(frappe, "clear_messages"):
+			r = A._executer("fond_des_faces", {"nom": "EMB-1", "codes": ["dessus"], "fond": "image_de_fond"})
+		studio.enregistrer.assert_called_once()
+		self.assertIn("La hauteur manque.", r["message"])
+		self.assertNotIn("suivre", r)
+		studio.reset_mock()
+		A._executer("couleur_texte", {"nom": "EMB-1", "code": "dessus", "genre": "nom", "couleur": "#245c89"})
+		self.assertEqual(studio.enregistrer.call_args.args[1]["mise_en_page"]["dessus"][0]["style"], {"texte": "#245c89"})
+
+	def test_une_retouche_impossible_est_un_refus_explique(self):
+		doc = MagicMock(); doc.name = "EMB-1"; doc.nom_produit = "Triple"
+		doc.get.side_effect = lambda champ: {"fonds_faces": None, "mise_en_page": None, "image_fond": None}.get(champ)
+		with patch.object(A, "_plan", return_value=(self.apercu, self.decrites)), \
+		     patch.dict("sys.modules", {"aquaworld_ia.emballage.exports": MagicMock(), "aquaworld_ia.emballage.variantes": MagicMock()}):
+			for action, p, attendu in (("fond_des_faces", {"faces": "toutes", "fond": "automatique"}, "déjà le cas"),
+			                           ("fond_des_faces", {"faces": "dessus", "fond": "image_de_fond"}, "pas d’image de fond"),
+			                           ("fond_des_faces", {"faces": "couvercle"}, "ne reconnais pas la face"),
+			                           ("couleur_texte", {"faces": "dessus", "element": "logo", "couleur": "#000000"}, "Il faut l’élément"),
+			                           ("couleur_texte", {"element": "nom", "couleur": "#000000"}, "Il faut la face"),
+			                           ("reprendre_logo", {}, "Il faut le design")):
+				with self.assertRaises(A.Refus, msg=(action, p)) as refus:
+					A._verifier_retouche(action, doc, p, [])
+				self.assertIn(attendu, str(refus.exception))

@@ -517,7 +517,8 @@ téléphone). Il pose sa question en français, ou choisit une des questions pro
   gratuit, **Confirmer** / **Annuler**). Documents produit : créer le dossier d’un article, rédiger la fiche, le
   manuel ou les deux, générer le PDF d’une version, la valider, la traduire, créer ou actualiser les fiches par
   variante. Studio emballage : créer un design pour un article, dupliquer un design, composer le PDF imprimeur, faire
-  proposer les textes par l’IA.
+  proposer les textes par l’IA, et trois retouches du design ouvert (fond des faces, couleur d’un texte, logo repris
+  d’un autre design).
 
 La discussion est gardée tant que l’onglet du navigateur reste ouvert ; **Nouvelle discussion** l’efface.
 
@@ -551,6 +552,28 @@ frappe. Sans rien de proche, il montre les plus récents. Il connaît aussi le f
 celui de chaque face, sait si un logo est déjà gardé en bibliothèque, et explique comment le reprendre d’un design à
 l’autre (**Garder ce logo en bibliothèque**, puis **Médiathèque**, « Bibliothèque »).
 
+**L’assistant exécute des retouches sur un emballage** (v0.61.0, demande du 30/11/2026 : « est-ce que l’assistant
+peut exécuter une procédure pour moi des fois ? … vas-y »). Ce jour-là il avait buté trois fois sur un geste qu’il
+savait expliquer sans pouvoir le faire. Dans le Studio emballage, il prépare désormais trois retouches du design
+ouvert, que l’employé **confirme d’un clic** comme les autres actions :
+
+- **Le fond des faces** : mettre une face, plusieurs ou toutes sur « Automatique » (l’image de fond du design),
+  « Image de fond » ou « Blanc » — puis **le PDF est recomposé tout seul**, pour voir le résultat dans Aperçu imprimé.
+  « Remets l’image de fond sur toutes les faces » suffit.
+- **La couleur d’un texte** d’une face (nom du produit, accroche, caractéristiques, avertissements, contact, texte
+  libre) : « mets le nom du dessus de la même couleur que la face avant ».
+- **Le logo d’un autre design** : sur les faces citées, le logo que l’autre design montre sur ces mêmes faces ; sans
+  face citée, le logo principal. « Sur la face avant, le même logo que le design double. »
+
+La carte dit ce qui change **face par face, avec la valeur d’avant** (« Dessus : Blanc → Automatique », « bleu très
+foncé #113c5f → bleu foncé #245c89 »). Une face copiée renvoie à sa face d’origine pour la couleur et le logo (les
+deux changent), jamais pour le fond. Si rien ne change, l’assistant le dit au lieu de préparer une carte. L’ancien
+logo reste dans la Médiathèque. Tout le reste — déplacer un élément, changer une police, un texte, une image — reste
+expliqué, pas exécuté.
+
+Comme pour les autres actions, le modèle n’écrit rien : au clic, le serveur recalcule la retouche sur le design tel
+qu’il est à cet instant et l’enregistre par la fonction d’enregistrement de l’écran, avec les droits de l’employé.
+
 **L’assistant explique le fond d’un emballage** (v0.60.4, retour du 30/11/2026 : à « pourquoi dans Édition je ne
 vois pas l’image de fond ? », il avait d’abord répondu sur la couleur d’un texte, sujet de la question d’avant, puis
 vaguement). Il reçoit maintenant, avec le bilan du design, le fond face par face : le réglage **Fond de cette face**
@@ -569,7 +592,7 @@ comptée dans « Coût IA de ce design » (le total affiché en haut du studio s
 produit, dans « Total du dossier », avec une ligne « Questions à l’assistant » par jour dans le coût par génération.
 Sans document ouvert (liste), la question reste dans la seule dépense générale de l’assistant. Dans tous les cas
 elle compte dans le budget mensuel de l’assistant et dans le journal sous « Assistant — … ».
-L’assistant ne modifie jamais un texte, une mise en page ou une image à la place de l’employé : il dit où cliquer.
+Hors ces actions et retouches, l’assistant ne modifie rien à la place de l’employé : il dit où cliquer.
 
 **Ce qui protège** :
 
@@ -595,6 +618,7 @@ l’assistant à jour » ci-dessous.
 - `assistant/api.py` : les quatre routes (état, question, confirmation, annulation).
 - `assistant/plan.py` : la mise en page d’un emballage décrite face par face, et les différences entre faces (pur).
 - `assistant/recherche.py` : retrouver un design, un dossier ou un article par des mots, et de quoi proposer (pur).
+- `assistant/retouches.py` : ce qu’une retouche écrit et ce qu’elle change, face par face (pur).
 - `assistant/moteur.py` : la conversation et ses bornes (pur, testé avec des réponses simulées).
 - `assistant/outils.py`, `lecture.py`, `actions.py` : les outils décrits au modèle, les lectures, les actions à confirmer.
 - `assistant/guide.py`, `notices/`, `couverture.py` : ce qu’il sait, et le registre qui l’oblige à suivre les écrans.
