@@ -551,6 +551,15 @@ frappe. Sans rien de proche, il montre les plus récents. Il connaît aussi le f
 celui de chaque face, sait si un logo est déjà gardé en bibliothèque, et explique comment le reprendre d’un design à
 l’autre (**Garder ce logo en bibliothèque**, puis **Médiathèque**, « Bibliothèque »).
 
+**L’assistant explique le fond d’un emballage** (v0.60.4, retour du 30/11/2026 : à « pourquoi dans Édition je ne
+vois pas l’image de fond ? », il avait d’abord répondu sur la couleur d’un texte, sujet de la question d’avant, puis
+vaguement). Il reçoit maintenant, avec le bilan du design, le fond face par face : le réglage **Fond de cette face**
+de chaque face (« Automatique », « Image de fond », « Couleur », « Blanc »), les faces où l’image de fond du design
+est réellement imprimée, et pourquoi pas ailleurs. Il sait que ce réglage passe devant l’image de fond du design,
+qu’il se fait face par face même sur une face copiée (une copie reprend les éléments, pas le fond), et que **la vue
+Édition ne dessine pas l’image de fond du design** : elle se voit dans **Aperçu imprimé**, PDF créé ou actualisé.
+Il répond à la dernière phrase de l’employé, sans revenir à sa propre question précédente.
+
 **Le coût de l’assistant s’ajoute à celui du document ouvert** (v0.60.2, demande du 30/11/2026 : « le coût de
 l’assistant s’ajoute au coût du design dans lequel il fonctionne »). Une question posée devant un design ouvert est
 comptée dans « Coût IA de ce design » (le total affiché en haut du studio suit, sans recharger) ; devant un dossier

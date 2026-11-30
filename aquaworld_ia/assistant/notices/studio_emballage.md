@@ -23,6 +23,8 @@ Gestes courants dans Édition
 - Des certifications différentes sur une zone : **Choisir les pictogrammes de cette zone**. Couleur d’un pictogramme : **Couleur & SVG**.
 - Couleur, police ou taille d’un texte : cliquer la face, puis le texte ; à droite, **Texte et apparence** : **Police**, **Taille (pt)**, **Couleur** (cocher « imposer », sinon elle suit le fond : sombre sur clair, blanc sur foncé), **Cartouche**, puis **Appliquer**.
 - Une face copiée (arrière identique, côtés identiques) suit sa face d’origine : c’est celle-là qu’on règle. Les autres faces se règlent une par une.
+- Fond : le design a une image ou une couleur de fond (étape 3), et chaque face a son réglage **Fond de cette face** (cliquer la face) : « Automatique » (l’image de fond du design), « Image de fond », « Couleur », « Blanc » (rien d’imprimé). Ce réglage passe devant l’image de fond du design, et se fait face par face, même sur une face copiée. ÉCRAN ACTUEL (`fond`) dit sur quelles faces l’image est imprimée et pourquoi pas ailleurs : sers-t’en.
+- La vue **Édition** ne dessine pas l’image de fond du design : elle se voit dans **Aperçu imprimé**, après avoir créé ou actualisé le PDF (étape 4).
 - Une zone vide affiche « À renseigner » : ce repère ne s’imprime jamais.
 - Une face « identique » qui a déjà sa propre mise en page n’est pas recopiée : le studio le signale sous les cases.
 - Les saisies s’enregistrent seules.

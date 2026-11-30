@@ -421,10 +421,30 @@ class TestPlan(unittest.TestCase):
 		                 ("#ffffff (blanc), par défaut selon le fond de la face", "celle du design (par défaut)", "11 (par défaut)"))
 		# Sur une image, la couleur par défaut dépend de l'image : l'assistant ne l'invente pas.
 		cote = P.trouver_face(faces, "Côté droit")
-		self.assertEqual(cote["fond"], "l’image de fond du design")
+		self.assertEqual(cote["fond"], "Automatique : l’image de fond du design")
 		self.assertIn("dépend de l’image de fond", cote["elements"][0]["couleur_du_texte"])
 		self.assertEqual(cote["elements"][0]["taille_pt"], "12 (par défaut)")
 		self.assertEqual(cote["elements"][0]["texte"], "3 étages · 10 pouces")
+
+	def test_le_bilan_du_fond_dit_ou_l_image_est_imprimee_et_pourquoi_pas_ailleurs(self):
+		"""30/11/2026 — « pourquoi dans Édition je ne vois pas l'image de fond ? … elle n'est pas appliquée » : les
+		six faces étaient réglées sur « Blanc », et la vue Édition ne dessine de toute façon pas le fond du design."""
+		P, faces = self.faces()     # avant : Blanc ; dessus : Couleur ; arrière (copie) et côté droit : Automatique
+		bilan = P.bilan_fond(faces, image_fond=True, continu=True)
+		self.assertEqual(bilan["reglage_fond_de_chaque_face"],
+		                 {"Face avant": "Blanc", "Dessus": "Couleur #0b1f3a", "Face arrière": "Automatique", "Côté droit": "Automatique"})
+		self.assertEqual(bilan["image_de_fond_imprimee_sur"], ["Face arrière", "Côté droit"])
+		self.assertIn("Face avant = Blanc", bilan["pourquoi_pas_ailleurs"])
+		self.assertIn("« Automatique » ou « Image de fond »", bilan["pourquoi_pas_ailleurs"])
+		self.assertIn("ne dessine PAS", bilan["dans_la_vue_edition"])
+		# Une face copiée garde son propre fond : l'arrière imprime l'image alors que l'avant est blanc.
+		self.assertIn("son fond, lui, se règle sur elle-même", P.trouver_face(faces, "arriere")["mise_en_page"])
+		# Toutes les faces sur Blanc : le cas de la capture.
+		blanches = P.decrire([{"code": c, "libelle": c, "x": 0, "y": 0, "w": 10, "h": 10, "zones": []} for c in ("avant", "dessus")],
+		                     fonds={"avant": {"mode": "blanc"}, "dessus": {"mode": "blanc"}}, image_fond=True)
+		self.assertEqual(P.bilan_fond(blanches, True)["image_de_fond_imprimee_sur"], "aucune face")
+		# Sans image de fond : rien à expliquer.
+		self.assertEqual(set(P.bilan_fond(faces, image_fond=False)), {"image_de_fond_du_design", "fond_continu_sur_toutes_les_faces", "reglage_fond_de_chaque_face"})
 
 	def test_une_valeur_par_defaut_identique_n_est_pas_une_difference(self):
 		from aquaworld_ia.assistant import plan as P

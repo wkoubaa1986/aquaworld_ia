@@ -51,7 +51,9 @@ class TestNotices(unittest.TestCase):
 				self.assertIn(G.ESPACES[espace]["outil"], notice)
 				self.assertNotIn("{outil}", notice)
 				# Elle part à chaque question : au-delà, chaque question coûte plus et le petit modèle s'y perd.
-				self.assertLess(len(notice), 9000, "notice trop longue : déplacer le détail dans le README")
+				# 9 000 jusqu'au 30/11/2026 ; relevé une fois, pour les règles du fond et de la recherche que le modèle
+				# ne retrouvait pas seul. Ne pas relever de nouveau : retirer un détail à chaque ajout.
+				self.assertLess(len(notice), 10000, "notice trop longue : déplacer le détail dans le README")
 
 	def test_les_boutons_cites_existent_dans_l_ecran(self):
 		communs = {"Confirmer", "Annuler", "Enregistrer"}

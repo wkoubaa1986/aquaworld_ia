@@ -255,6 +255,7 @@ def voir_design(design: str) -> dict:
 			"zones_placees_a_la_main": bool(doc.mise_en_page),
 			"variantes_ia": {"pretes": sum(1 for v in variantes if v.statut == "Prête"), "total": len(variantes)},
 		},
+		"fond": _bilan_fond(doc),
 		"ce_qui_bloque_le_pdf": exports.verifier(doc) or "rien",
 		"pdf_imprimeur": {"absent": "à créer", "a_jour": "à jour", "a_regenerer": "à régénérer (le design a changé)"}[etats["pdf"]],
 		"simulation_3d_a_jour": etats["simulation_a_jour"],
@@ -297,6 +298,15 @@ def _faces_decrites(doc) -> list | None:
 	return P.decrire(apercu["faces"], fonds=fonds, couleur_fond=doc.get("couleur_fond"), image_fond=bool(doc.get("image_fond")),
 	                 visuels_ia=visuels, nom_produit=doc.get("nom_produit") or doc.get("article"), textes=premiere, defauts=defauts,
 	                 logo_principal=url_logo(doc))
+
+
+def _bilan_fond(doc) -> dict | str:
+	from aquaworld_ia.assistant import plan as P
+
+	faces = _faces_decrites(doc)
+	if faces is None:
+		return "pas encore de plan : les dimensions manquent"
+	return P.bilan_fond(faces, bool(doc.get("image_fond")), bool(cint(doc.get("fond_continu"))) and bool(doc.get("image_fond")))
 
 
 def voir_mise_en_page(design: str, face: str | None = None) -> dict:

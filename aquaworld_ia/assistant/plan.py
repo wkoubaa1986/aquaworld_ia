@@ -56,24 +56,52 @@ def texte_sur(fond_hex: str) -> str:
 	return SOMBRE if _luminance(fond_hex) > 0.5 else BLANC
 
 
+#: Les réglages de « Fond de cette face », tels que le studio les nomme sur ses boutons.
+REGLAGES_FOND = {None: "Automatique", "fond": "Image de fond", "couleur": "Couleur", "blanc": "Blanc", "image": "Image propre à la face"}
+
+
 def fond_de_face(reglage: dict | None, couleur_fond: str | None, image_fond: bool, visuel_ia: bool) -> tuple[str, str | None]:
 	"""-> (le fond de la face en mots, la couleur de texte par défaut ou None si elle dépend d'une image).
-	`reglage` : le fond choisi pour CETTE face, déjà normalisé par la composition ; None = règle du design."""
+	`reglage` : le fond choisi pour CETTE face, déjà normalisé par la composition ; None = règle du design.
+	Chaque phrase commence par le réglage tel qu'il se lit dans « Fond de cette face »."""
 	if reglage:
 		if reglage["mode"] == "blanc":
-			return "blanc (choisi pour cette face)", texte_sur(BLANC)
+			return "Blanc : rien n’est imprimé en fond, l’image de fond du design n’y figure pas", texte_sur(BLANC)
 		if reglage["mode"] == "couleur":
-			return "couleur %s (choisie pour cette face)" % couleur_lisible(reglage["couleur"]), texte_sur(reglage["couleur"])
+			return "Couleur %s : l’image de fond du design n’y figure pas" % couleur_lisible(reglage["couleur"]), texte_sur(reglage["couleur"])
 		if reglage["mode"] == "image":
-			return "une image propre à cette face", None
-		return "l’image de fond du design (choisie pour cette face)", None
+			return "Image propre à la face (elle remplace l’image de fond du design)", None
+		return ("Image de fond : l’image de fond du design" if image_fond
+		        else "Image de fond, mais le design n’a pas d’image de fond"), None
 	if visuel_ia:
-		return "le visuel créé par l’IA", None
+		return "Automatique : le visuel créé par l’IA", None
 	if image_fond:
-		return "l’image de fond du design", None
+		return "Automatique : l’image de fond du design", None
 	if couleur_fond and _HEX.match(couleur_fond):
-		return "la couleur de fond du design %s" % couleur_lisible(couleur_fond), texte_sur(couleur_fond)
-	return "le fond par défaut (gris clair)", SOMBRE
+		return "Automatique : la couleur de fond du design %s" % couleur_lisible(couleur_fond), texte_sur(couleur_fond)
+	return "Automatique : le fond par défaut (gris clair)", SOMBRE
+
+
+def bilan_fond(faces: list[dict], image_fond: bool, continu: bool = False) -> dict:
+	"""Où l'image de fond du design est imprimée, et pourquoi elle ne l'est pas ailleurs (30/11/2026 : « pourquoi
+	dans Édition je ne vois pas l'image de fond ? … elle n'est pas appliquée » — les six faces étaient sur « Blanc »)."""
+	montrent = [f["face"] for f in faces if "l’image de fond du design" in f["fond"] and "n’y figure pas" not in f["fond"]
+	            and "remplace" not in f["fond"]]
+	autres = {f["face"]: f["fond"].split(" :")[0].split(" (")[0] for f in faces if f["face"] not in montrent}
+	out = {"image_de_fond_du_design": "présente" if image_fond else "aucune",
+	       "fond_continu_sur_toutes_les_faces": bool(continu),
+	       "reglage_fond_de_chaque_face": {f["face"]: f["fond"].split(" :")[0].split(" (")[0] for f in faces}}
+	if not image_fond:
+		return out
+	out["image_de_fond_imprimee_sur"] = montrent or "aucune face"
+	if autres:
+		out["pourquoi_pas_ailleurs"] = ("Ces faces ont leur propre réglage dans « Fond de cette face », qui passe devant l’image de fond "
+		                                "du design : %s. Pour y remettre l’image : cliquer la face, puis « Automatique » ou « Image de "
+		                                "fond ». Le fond se règle face par face, même sur une face copiée."
+		                                % ", ".join("%s = %s" % kv for kv in autres.items()))
+	out["dans_la_vue_edition"] = ("La vue Édition ne dessine PAS l’image de fond du design (seule une image propre à une face y "
+	                              "apparaît) : elle se voit dans Aperçu imprimé, une fois le PDF créé ou actualisé à l’étape 4.")
+	return out
 
 
 def _extrait(texte, taille: int = 70) -> str | None:
@@ -199,7 +227,8 @@ def decrire(faces_apercu: list[dict], *, fonds: dict | None = None, couleur_fond
 		        "fond": fond, "elements": elements}
 		if f.get("copie_de"):
 			face["copie_de"] = libelles.get(f["copie_de"], f["copie_de"])
-			face["mise_en_page"] = "copie de « %s » : elle la suit, on la règle en modifiant « %s »" % (face["copie_de"], face["copie_de"])
+			face["mise_en_page"] = ("copie de « %s » : ses éléments la suivent, on les règle en modifiant « %s » ; son fond, lui, "
+			                        "se règle sur elle-même" % (face["copie_de"], face["copie_de"]))
 		elif f.get("personnalisee"):
 			face["mise_en_page"] = "placée à la main"
 		else:
