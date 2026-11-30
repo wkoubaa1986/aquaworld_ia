@@ -437,6 +437,9 @@ class TestPlan(unittest.TestCase):
 		self.assertIn("Face avant = Blanc", bilan["pourquoi_pas_ailleurs"])
 		self.assertIn("« Automatique » ou « Image de fond »", bilan["pourquoi_pas_ailleurs"])
 		self.assertIn("ne dessine PAS", bilan["dans_la_vue_edition"])
+		self.assertIn("DERNIER PDF", bilan["dans_la_vue_edition"])
+		# « C'est déjà le cas » : la colonne de gauche parle de la couleur du design, pas des faces.
+		self.assertIn("Ne suppose pas un défaut d’enregistrement", bilan["si_la_personne_dit_que_c_est_deja_regle"])
 		# Une face copiée garde son propre fond : l'arrière imprime l'image alors que l'avant est blanc.
 		self.assertIn("son fond, lui, se règle sur elle-même", P.trouver_face(faces, "arriere")["mise_en_page"])
 		# Toutes les faces sur Blanc : le cas de la capture.
@@ -445,6 +448,9 @@ class TestPlan(unittest.TestCase):
 		self.assertEqual(P.bilan_fond(blanches, True)["image_de_fond_imprimee_sur"], "aucune face")
 		# Sans image de fond : rien à expliquer.
 		self.assertEqual(set(P.bilan_fond(faces, image_fond=False)), {"image_de_fond_du_design", "fond_continu_sur_toutes_les_faces", "reglage_fond_de_chaque_face"})
+		# L'image est imprimée partout : rien à contredire.
+		partout = P.decrire([{"code": "avant", "libelle": "Face avant", "x": 0, "y": 0, "w": 10, "h": 10, "zones": []}], image_fond=True)
+		self.assertNotIn("si_la_personne_dit_que_c_est_deja_regle", P.bilan_fond(partout, True))
 
 	def test_une_valeur_par_defaut_identique_n_est_pas_une_difference(self):
 		from aquaworld_ia.assistant import plan as P

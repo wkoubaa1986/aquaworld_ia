@@ -558,7 +558,10 @@ de chaque face (« Automatique », « Image de fond », « Couleur », « Blanc 
 est réellement imprimée, et pourquoi pas ailleurs. Il sait que ce réglage passe devant l’image de fond du design,
 qu’il se fait face par face même sur une face copiée (une copie reprend les éléments, pas le fond), et que **la vue
 Édition ne dessine pas l’image de fond du design** : elle se voit dans **Aperçu imprimé**, PDF créé ou actualisé.
-Il répond à la dernière phrase de l’employé, sans revenir à sa propre question précédente.
+Il répond à la dernière phrase de l’employé, sans revenir à sa propre question précédente. Quand l’employé répond
+« c’est déjà le cas » (v0.60.5), il ne suppose plus un défaut d’enregistrement : il dit ce qui est enregistré, que le
+« fond automatique » de la colonne de gauche parle de la couleur du design et non des faces, et que **Aperçu imprimé**
+montre le dernier PDF créé, à actualiser.
 
 **Le coût de l’assistant s’ajoute à celui du document ouvert** (v0.60.2, demande du 30/11/2026 : « le coût de
 l’assistant s’ajoute au coût du design dans lequel il fonctionne »). Une question posée devant un design ouvert est

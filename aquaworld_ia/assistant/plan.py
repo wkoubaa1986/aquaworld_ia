@@ -99,8 +99,15 @@ def bilan_fond(faces: list[dict], image_fond: bool, continu: bool = False) -> di
 		                                "du design : %s. Pour y remettre l’image : cliquer la face, puis « Automatique » ou « Image de "
 		                                "fond ». Le fond se règle face par face, même sur une face copiée."
 		                                % ", ".join("%s = %s" % kv for kv in autres.items()))
+		# 30/11/2026 : « c'est déjà le cas mais ça ne s'affiche pas » — la colonne de gauche disait « fond automatique »
+		# (la couleur du design) alors que chaque face était sur « Blanc » ; l'assistant a supposé un défaut d'enregistrement.
+		out["si_la_personne_dit_que_c_est_deja_regle"] = (
+			"Ces réglages sont ceux enregistrés. « Sans couleur choisie : fond automatique », dans la colonne de gauche, "
+			"parle de la couleur de fond du design, pas des faces : le réglage d’une face se lit en cliquant la face, dans "
+			"le volet « Fond de cette face » (fermé par défaut) du panneau de droite. Ne suppose pas un défaut d’enregistrement.")
 	out["dans_la_vue_edition"] = ("La vue Édition ne dessine PAS l’image de fond du design (seule une image propre à une face y "
-	                              "apparaît) : elle se voit dans Aperçu imprimé, une fois le PDF créé ou actualisé à l’étape 4.")
+	                              "apparaît) et colore toutes les faces en bleu clair, quel que soit leur fond : elle se voit "
+	                              "dans Aperçu imprimé, qui montre le DERNIER PDF créé — à actualiser à l’étape 4 après tout changement.")
 	return out
 
 
