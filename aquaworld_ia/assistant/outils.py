@@ -34,6 +34,49 @@ def _outil(nom: str, description: str, proprietes: dict) -> dict:
 		               "properties": proprietes}}}
 
 
+#: Les paramètres de `preparer_action`, propres à chaque outil : le modèle ne voit que ceux qui le concernent.
+PARAMETRES_D_ACTION = {
+	"documents_produit": {
+		"nom": {"type": ["string", "null"], "description": "Numéro du dossier concerné (DPR-…)."},
+		"article": {"type": ["string", "null"], "description": "creer_dossier : référence de l’article."},
+		"document": {"type": ["string", "null"],
+		             "description": "Version concernée (DOC-P-…) : PDF, validation, traduction, reecrire_rubrique, repondre_point."},
+		"langue": {"type": ["string", "null"], "description": "traduire : code de la langue cible (en, ar, de…)."},
+		"variantes": {"type": ["string", "null"],
+		              "description": "fiches_variantes : « essai » (2 ou 3 variantes bien différentes, choisies par le serveur), "
+		                             "« toutes » (celles à créer ou à actualiser), ou les références des variantes voulues, "
+		                             "séparées par des virgules."},
+		"rubrique": {"type": ["string", "null"],
+		             "description": "reecrire_rubrique : le titre de la rubrique, ou « présentation », ou « gamme »."},
+		"point": {"type": ["string", "null"],
+		          "description": "repondre_point : le point à vérifier, par son numéro dans la liste (1, 2…) ou son texte."},
+		"texte": {"type": ["string", "null"],
+		          "description": "Les mots de la personne, sans rien ajouter. rediger_* : une consigne de rédaction à ajouter "
+		                         "(facultatif). reecrire_rubrique : ce que l’IA doit changer. repondre_point : l’information qui "
+		                         "répond au point."},
+	},
+	"studio_emballage": {
+		"nom": {"type": ["string", "null"], "description": "Numéro du design concerné (EMB-…)."},
+		"article": {"type": ["string", "null"], "description": "Référence de l’article (création, ou article de la copie)."},
+		"faces": {"type": ["string", "null"],
+		          "description": "Retouche d’un design : la ou les faces concernées (« Dessus », « Face avant et Face arrière »), ou « toutes »."},
+		"fond": {"type": ["string", "null"], "enum": ["automatique", "image_de_fond", "blanc", None],
+		         "description": "fond_des_faces : le réglage à poser. automatique = l’image de fond du design."},
+		"element": {"type": ["string", "null"],
+		            "description": "couleur_texte : nom du produit, accroche, caractéristiques, avertissements, contact ou texte libre."},
+		"couleur": {"type": ["string", "null"],
+		            "description": "couleur_texte : la couleur voulue, en code #rrggbb. ajouter_a_la_palette : un ou plusieurs codes."},
+		"source": {"type": ["string", "null"], "description": "reprendre_logo : numéro (EMB-…) du design dont on reprend le logo."},
+		"taille_minimale": {"type": ["number", "null"],
+		                    "description": "taille_des_caracteristiques : taille (pt) en dessous de laquelle aucune ligne ne doit "
+		                                   "rester, si la personne en donne une ; sinon null (calculée)."},
+	},
+}
+
+#: Ce que la personne dicte peut dépasser la longueur d'un nom ou d'une référence.
+LONGUEUR_ARGUMENT = {"texte": 900, "variantes": 900, "point": 400}
+
+
 def definitions(espace: str) -> list[dict]:
 	"""Les outils proposés au modèle pour un espace, au format de l'API (mode strict). PUR."""
 	communs = [
@@ -59,7 +102,8 @@ def definitions(espace: str) -> list[dict]:
 			       {"recherche": _TEXTE_OU_RIEN}),
 			_outil("voir_dossier",
 			       "Bilan d’un dossier produit : préparation, traitement en cours, dernières versions (avec leurs "
-			       "points à vérifier), fiches par variante, coût.",
+			       "points à vérifier), fiches par variante (la liste des variantes et l’état de chaque fiche), coût, et "
+			       "`parcours_conseille` : la méthode en étapes et l’étape à faire maintenant.",
 			       {"dossier": {"type": "string", "description": "Numéro du dossier, DPR-…"}}),
 			_outil("voir_version", "Détail d’une version : titre, rubriques, points à vérifier, statut, PDF.",
 			       {"document": {"type": "string", "description": "Numéro de la version, DOC-P-…"}}),
@@ -105,23 +149,7 @@ def definitions(espace: str) -> list[dict]:
 		_outil("preparer_action",
 		       "Prépare UNE action que l’employé devra confirmer par un clic. Rien n’est exécuté par cet appel. "
 		       "Paramètres inutiles pour l’action : null.",
-		       {"action": {"type": "string", "enum": A.actions_de(espace)},
-		        "nom": {"type": ["string", "null"], "description": "Numéro du dossier (DPR-…) ou du design (EMB-…) concerné."},
-		        "article": {"type": ["string", "null"], "description": "Référence de l’article (création, ou article de la copie)."},
-		        "document": {"type": ["string", "null"], "description": "Version concernée (DOC-P-…) pour PDF, validation, traduction."},
-		        "langue": {"type": ["string", "null"], "description": "Code de la langue cible d’une traduction : en, ar, de…"},
-		        "faces": {"type": ["string", "null"],
-		                  "description": "Retouche d’un design : la ou les faces concernées (« Dessus », « Face avant et Face arrière »), ou « toutes »."},
-		        "fond": {"type": ["string", "null"], "enum": ["automatique", "image_de_fond", "blanc", None],
-		                 "description": "fond_des_faces : le réglage à poser. automatique = l’image de fond du design."},
-		        "element": {"type": ["string", "null"],
-		                    "description": "couleur_texte : nom du produit, accroche, caractéristiques, avertissements, contact ou texte libre."},
-		        "couleur": {"type": ["string", "null"],
-		                    "description": "couleur_texte : la couleur voulue, en code #rrggbb. ajouter_a_la_palette : un ou plusieurs codes."},
-		        "source": {"type": ["string", "null"], "description": "reprendre_logo : numéro (EMB-…) du design dont on reprend le logo."},
-		        "taille_minimale": {"type": ["number", "null"],
-		                            "description": "taille_des_caracteristiques : taille (pt) en dessous de laquelle aucune ligne ne doit "
-		                                           "rester, si la personne en donne une ; sinon null (calculée)."}}),
+		       dict({"action": {"type": "string", "enum": A.actions_de(espace)}}, **PARAMETRES_D_ACTION[espace])),
 	]
 	return communs + propres + agir
 
@@ -151,14 +179,14 @@ def _arguments(brut) -> dict:
 		return {}
 	if not isinstance(valeurs, dict):
 		return {}
-	def propre(v):
+	def propre(k, v):
 		if isinstance(v, str):
-			return v.strip()[:200]
+			return v.strip()[:LONGUEUR_ARGUMENT.get(k, 200)]
 		if isinstance(v, list):       # les libellés de `proposer_choix` : des textes courts, rien d'autre
 			return [x.strip()[:200] for x in v[:12] if isinstance(x, str)]
 		return v
 
-	return {k: propre(v) for k, v in valeurs.items() if isinstance(v, (str, int, float, bool, list)) or v is None}
+	return {k: propre(k, v) for k, v in valeurs.items() if isinstance(v, (str, int, float, bool, list)) or v is None}
 
 
 def bouton(espace: str, cible: str, nom: str | None, etape: str | None, existe=lambda genre, nom: True) -> dict:
@@ -298,10 +326,10 @@ def executer(session: Session, nom: str, arguments) -> dict:
 		if nom == "preparer_action":
 			if session.proposition:
 				return {"erreur": "Une action est déjà préparée dans cette réponse : une seule à la fois."}
-			session.proposition = A.preparer(espace, a.get("action") or "", nom=a.get("nom"), article=a.get("article"),
-			                                 document=a.get("document"), langue=a.get("langue"), faces=a.get("faces"),
-			                                 fond=a.get("fond"), element=a.get("element"), couleur=a.get("couleur"),
-			                                 source=a.get("source"), taille_minimale=a.get("taille_minimale"))
+			# `affiche` : la version que la page montre (dite par le navigateur). Elle ne sert qu'à refuser une action
+			# « sur la fiche » quand cette fiche n'est pas à l'écran ; les droits sont relus sur le document lui-même.
+			session.proposition = A.preparer(espace, a.get("action") or "", affiche=session.ecran.get("document"),
+			                                 **{k: a.get(k) for k in PARAMETRES_D_ACTION[espace]})
 			return {"ok": True, "carte_affichee": session.proposition["titre"],
 			        "a_dire": "L’action est prête : il reste à cliquer sur Confirmer dans la carte. Rien n’est encore fait."}
 	except (A.Refus, ValueError) as e:

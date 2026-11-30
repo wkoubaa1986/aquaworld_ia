@@ -13,7 +13,7 @@ Niveaux :
 
 #: La version de l'app (public/version.txt) pour laquelle les notices ont été relues. À chaque changement de version :
 #: relire les notices, les corriger si un écran a changé, puis reporter la nouvelle version ici.
-NOTICES_RELUES_POUR = "0.63.0"
+NOTICES_RELUES_POUR = "0.64.0"
 
 NIVEAUX = ("action", "lue", "expliquee", "interne")
 
@@ -56,8 +56,8 @@ FONCTIONS = {
 		"service.plan_depuis_version": "interne",
 		"service.lire_document": "lue",
 		"service.corriger": "expliquee",
-		"service.reecrire_partie": "expliquee",
-		"service.traiter_point": "expliquee",
+		"service.reecrire_partie": "action",
+		"service.traiter_point": "action",
 		"service.completer_caracteristiques": "expliquee",
 		"service.organiser_caracteristiques": "expliquee",
 		"service.illustrer_rubrique": "expliquee",

@@ -33,6 +33,12 @@ ACTIONS = {
 	"valider_version": {"espace": "documents_produit", "payant": False, "lancer": "valider"},
 	"traduire": {"espace": "documents_produit", "payant": True, "lancer": "traduire"},
 	"fiches_variantes": {"espace": "documents_produit", "payant": True, "lancer": "variantes"},
+	# Méthode des fiches à variantes (30/11/2026) : lire les photos, valider les fiches prêtes ; et deux gestes de
+	# relecture qui appellent l'IA au clic puis POSENT le résultat dans la fiche ouverte, sans l'enregistrer.
+	"lire_photos": {"espace": "documents_produit", "payant": True, "lancer": "photos"},
+	"valider_fiches_variantes": {"espace": "documents_produit", "payant": False, "lancer": "valider_variantes"},
+	"reecrire_rubrique": {"espace": "documents_produit", "payant": True, "sur_la_fiche": True},
+	"repondre_point": {"espace": "documents_produit", "payant": True, "sur_la_fiche": True},
 	"creer_design": {"espace": "studio_emballage", "payant": False},
 	"dupliquer_design": {"espace": "studio_emballage", "payant": False},
 	"composer_pdf": {"espace": "studio_emballage", "payant": False},
@@ -57,6 +63,10 @@ def actions_de(espace: str) -> list[str]:
 
 def _court(valeur, taille=140) -> str:
 	return " ".join(str(valeur or "").split())[:taille]
+
+
+#: Ce que la personne dicte (une consigne, une information, une liste de variantes) peut être plus long qu'un nom.
+LONGUEURS = {"texte": 900, "point": 400, "variantes": 900, "rubrique": 200}
 
 
 # ------------------------------------------------------------------ préparation (aucune écriture)
@@ -116,21 +126,12 @@ def _verifier(action: str, p: dict) -> dict:
 		params = {"nom": d.name}
 		if action in ("rediger_fiche", "rediger_manuel", "rediger_les_deux"):
 			_plafond_libre()
-			quoi = {"rediger_fiche": "la fiche technique", "rediger_manuel": "le manuel d’utilisation",
-			        "rediger_les_deux": "la fiche technique et le manuel"}[action]
-			lignes += [["Variantes couvertes", str(len(d.variantes or []))], ["Documents sources", str(len(d.sources or []))],
-			           ["Durée", "Une à quelques minutes, en tâche de fond."]]
-			return {"titre": "Rédiger %s par l’IA" % quoi, "lignes": lignes, "params": params}
-		if action == "fiches_variantes":
-			from aquaworld_ia.documents_produit import variantes as V
-
+			return _carte_redaction(action, d, p, lignes, params)
+		if action in ("fiches_variantes", "lire_photos", "valider_fiches_variantes"):
+			return _carte_variantes(action, d, p, lignes, params)
+		if ACTIONS[action].get("sur_la_fiche"):
 			_plafond_libre()
-			if not d.variantes:
-				raise Refus("Cochez d’abord les variantes couvertes par le dossier (étape Préparer).")
-			if not V.mere_courante(d.name):
-				raise Refus("Créez d’abord la fiche technique du produit : les fiches par variante la reprennent.")
-			lignes += [["Variantes", str(len(d.variantes))], ["Durée", "Plusieurs minutes, en tâche de fond."]]
-			return {"titre": "Créer ou actualiser les fiches par variante", "lignes": lignes, "params": params}
+			return _carte_sur_la_fiche(action, d, p, lignes, params)
 		v = _version(d, p.get("document"))
 		lignes.append(["Version", "%s — %s, version %s (%s)" % (v.name, v.type_document, v.numero, v.libelle_langue or v.langue)])
 		params["document"] = v.name
@@ -199,6 +200,227 @@ def _verifier(action: str, p: dict) -> dict:
 		           ["Effet", "Les textes proposés ne remplacent rien avant « Appliquer à l’impression »."]]
 		return {"titre": "Faire proposer les textes par l’IA", "lignes": lignes, "params": {"nom": doc.name}}
 	raise Refus("Action inconnue.")
+
+
+# ------------------------------------------------------------------ documents produit : rédaction, variantes, relecture
+def _carte_redaction(action: str, d, p: dict, lignes: list, params: dict) -> dict:
+	"""La carte d'une rédaction dit sur quoi l'IA va s'appuyer, et ce qui manque : c'est le moment de le voir, pas
+	après avoir payé une fiche pleine de « points à vérifier »."""
+	from aquaworld_ia.assistant import lecture as L
+	from aquaworld_ia.assistant import methode as M
+
+	e = L.etat_pour_la_methode(d)
+	quoi = {"rediger_fiche": "la fiche technique", "rediger_manuel": "le manuel d’utilisation",
+	        "rediger_les_deux": "la fiche technique et le manuel"}[action]
+	consigne = _court(p.get("texte"), LONGUEURS["texte"])
+	manques = [m for m in M.manques_de_preparation(dict(e, consignes=e["consignes"] or bool(consigne)))]
+	lignes += [["Variantes couvertes", str(e["variantes"]) if e["variantes"] else "aucune (l’article du dossier seul)"],
+	           ["Documents sources", str(e["sources"]) if e["sources"] else "aucun"],
+	           ["Consignes du dossier", "« %s%s »" % (_court(d.consignes, 160), "…" if len(_court(d.consignes, 400)) > 160 else "")
+	            if e["consignes"] else "aucune"]]
+	if consigne:
+		lignes.append(["Consigne ajoutée", "« %s » — elle est écrite dans les consignes du dossier, et servira aussi aux "
+		               "rédactions suivantes." % consigne])
+		params["consigne"] = consigne
+	lignes.append(["Dossier prêt ?", "Oui." if not manques else "Pas tout à fait : " + " ; ".join(manques) + "."])
+	fiche = e["fiche"]
+	if fiche and action != "rediger_manuel":
+		lignes.append(["Fiche actuelle", "version %s (%s) : elle est conservée, une nouvelle version est rédigée.%s" % (
+			fiche["version"], fiche["statut"],
+			" Les fiches par variante déjà faites passeront « à actualiser »." if any(l.get("fiche") for l in e["lignes"]) else "")])
+	lignes.append(["Durée", "Une à quelques minutes, en tâche de fond."])
+	return {"titre": "Rédiger %s par l’IA" % quoi, "lignes": lignes, "params": params}
+
+
+def _cout_moyen_par_fiche() -> float:
+	"""Ce qu'a coûté en moyenne un appel de fiche de variante (journal des 90 derniers jours), ou 0 si trop peu."""
+	n, moyenne = frappe.db.sql("""select count(*), coalesce(avg(cout_estime), 0) from `tabJournal IA`
+	                              where action_produit = 'variantes' and appel = 'chat' and cout_estime > 0
+	                                and horodatage > date_sub(now(), interval 90 day)""")[0]
+	return flt(moyenne) if n >= 3 else 0.0
+
+
+def _carte_variantes(action: str, d, p: dict, lignes: list, params: dict) -> dict:
+	from aquaworld_ia.assistant import lecture as L
+	from aquaworld_ia.assistant import methode as M
+
+	if not d.variantes:
+		raise Refus("Cochez d’abord les variantes couvertes par le dossier (étape Préparer).")
+	e = L.etat_pour_la_methode(d)
+	suivi, photos, fiche = e["lignes"], e["photos"], e["fiche"]
+	non_lues = max(0, (photos.get("total") or 0) - (photos.get("lues") or 0))
+	if action == "lire_photos":
+		_plafond_libre()
+		if not photos.get("total"):
+			raise Refus("Les variantes de ce dossier n’ont aucune photo à lire.")
+		if not non_lues:
+			raise Refus("Les %d photos des variantes sont déjà lues. Pour relire ce que l’IA y a vu : étape Relire et "
+			            "produire, bouton « Photos lues »." % photos["total"])
+		lignes += [["Photos à lire", "%d sur %d (un appel IA par photo ; une photo partagée n’est lue qu’une fois)" % (non_lues, photos["total"])],
+		           ["Ensuite", "Relisez ce que l’IA a vu (bouton « Photos lues ») et corrigez une observation fausse avant de créer les fiches."]]
+		return {"titre": "Faire lire par l’IA les photos des variantes", "lignes": lignes, "params": params}
+	if not fiche:
+		raise Refus("Créez d’abord la fiche technique du produit : les fiches par variante la reprennent.")
+	if action == "valider_fiches_variantes":
+		b = M.bilan_des_fiches(suivi)
+		pretes = [l for l in suivi if l.get("fiche") and not M.hors_de_la_fiche(l) and not l["fiche"]["a_actualiser"]
+		          and l["fiche"]["statut"] != "Validé" and not l["fiche"]["points"]]
+		if not pretes:
+			raise Refus("Aucune fiche prête à valider : une fiche se valide quand elle est à jour et sans point à vérifier."
+			            + (" La fiche du produit n’est pas validée : validez-la d’abord." if fiche["statut"] != "Validé" else
+			               " %d ont encore des points à vérifier : ouvrez-les une à une." % b["avec_points"] if b["avec_points"] else ""))
+		lignes += [["Fiches validées", "%d : %s" % (len(pretes), _liste(pretes))],
+		           ["Effet", "Chaque fiche est figée ; son PDF définitif est joint à l’article de sa variante."]]
+		if b["avec_points"] or b["a_produire"]:
+			lignes.append(["Restent", " ; ".join(x for x in (
+				"%d avec des points à vérifier" % b["avec_points"] if b["avec_points"] else "",
+				"%d à créer ou à actualiser" % b["a_produire"] if b["a_produire"] else "") if x)])
+		params["articles"] = [l["article"] for l in pretes]
+		return {"titre": "Valider les %d fiches de variante prêtes" % len(pretes) if len(pretes) > 1 else "Valider la fiche de variante prête",
+		        "lignes": lignes, "params": params}
+
+	# fiches_variantes : un essai, toutes celles à faire, ou des variantes nommées
+	_plafond_libre()
+	try:
+		cibles, genre = M.variantes_demandees(suivi, p.get("variantes"))
+	except M.Introuvable as err:
+		raise Refus(str(err))
+	hors = [l for l in cibles if M.hors_de_la_fiche(l)]
+	if hors:
+		raise Refus("%s n’était pas cochée quand la fiche du produit a été rédigée : elle n’y figure pas. Rédigez de nouveau la "
+		            "fiche du produit d’abord." % hors[0]["article"])
+	if not cibles:
+		raise Refus("Toutes les fiches par variante sont à jour. Pour faire réécrire celle d’une variante, nommez-la.")
+	validee = fiche["statut"] == "Validé"
+	if not validee and len(cibles) > M.ESSAI:
+		# Le garde-fou de la méthode : pas toute une gamme sur une fiche du produit encore en brouillon.
+		raise Refus(
+			"La fiche du produit (%s, version %s) n’est pas encore validée%s. Chaque fiche de variante la recopie : ce qui y est "
+			"faux serait recopié dans %d fiches, et aucune ne pourrait être validée. Deux façons d’avancer : lever ses points "
+			"puis la valider ; ou faire d’abord un essai sur %d variantes (variantes « essai »). L’écran garde le bouton "
+			"« Créer / actualiser les fiches » pour qui veut tout lancer quand même."
+			% (fiche["document"], fiche["version"],
+			   " : il lui reste %d point%s à vérifier" % (fiche["points"], "s" if fiche["points"] > 1 else "") if fiche["points"] else "",
+			   len(cibles), min(M.ESSAI, len(cibles))))
+	a_jour = [l for l in cibles if l.get("fiche") and not l["fiche"]["a_actualiser"]]
+	lignes.append(["Variantes", "%d : %s" % (len(cibles), _liste(cibles))])
+	appels = "%d (un par variante)" % len(cibles)
+	moyenne = _cout_moyen_par_fiche()
+	if moyenne:
+		appels += ", soit environ %.2f USD d’après les dernières fiches faites" % (moyenne * len(cibles))
+	if non_lues:
+		appels += " ; les photos pas encore lues le sont d’abord (un appel par photo, une seule fois)"
+	lignes.append(["Appels à l’IA", appels])
+	if not validee:
+		lignes.append(["À savoir", "La fiche du produit n’est pas encore validée : ces fiches garderont un point bloquant "
+		               "jusqu’à sa validation."])
+	if a_jour:
+		lignes.append(["Attention", "%d de ces fiches %s à jour : l’IA réécrira leurs spécificités, et vos corrections de ces "
+		               "spécificités seront remplacées." % (len(a_jour), "sont" if len(a_jour) > 1 else "est")])
+		params["forcer"] = 1
+	if genre == "essai":
+		reste = len(M.a_produire(suivi)) - len(cibles)
+		lignes.append(["Ensuite", "Relisez ces fiches. Ce qui vaut pour toute la gamme se corrige dans la fiche du produit ; ce "
+		               "qui est propre à une variante, dans sa fiche. Puis lancez les %d autres." % reste if reste > 0 else
+		               "Relisez ces fiches, puis validez celles qui sont prêtes."])
+	elif genre == "toutes" and len(cibles) > M.ESSAI and not any(l.get("fiche") for l in suivi):
+		lignes.append(["Conseil", "Aucune fiche de variante n’existe encore. Un essai sur %d variantes bien différentes montre si "
+		               "l’IA a compris ce que change chaque option, avant de payer les %d appels : annulez et demandez "
+		               "« un essai » si vous préférez." % (M.ESSAI, len(cibles))])
+	lignes.append(["Durée", "Plusieurs minutes, en tâche de fond." if len(cibles) > M.ESSAI else "Une à quelques minutes, en tâche de fond."])
+	params["articles"] = [l["article"] for l in cibles]
+	return {"titre": {"essai": "Essayer les fiches par variante sur %d variantes" % len(cibles),
+	                  "toutes": "Créer ou actualiser les %d fiches par variante à faire" % len(cibles)}.get(
+		genre, "Créer ou actualiser %s" % ("la fiche de %s" % cibles[0]["article"] if len(cibles) == 1 else "%d fiches par variante" % len(cibles))),
+		"lignes": lignes, "params": params}
+
+
+def _liste(suivi: list, combien: int = 5) -> str:
+	from aquaworld_ia.assistant import methode as M
+
+	return " ; ".join(M.libelle_variante(l) for l in suivi[:combien]) + ((" ; … et %d autre%s" % (len(suivi) - combien, "s" if len(suivi) - combien > 1 else "") if len(suivi) > combien else ""))
+
+
+def _derniere_de_sa_lignee(v):
+	"""La version la plus récente de la même lignée (même type, même langue, même variante) : celle que l'écran
+	affiche après un enregistrement, puisque chaque correction enregistrée crée une nouvelle version."""
+	from aquaworld_ia.documents_produit import contexte as C
+
+	filtres = {"dossier": v.dossier, "type_document": v.type_document, "langue": v.langue,
+	           "variante": v.variante if v.variante else ["is", "not set"]}
+	return frappe.get_all(C.DOCUMENT, filters=filtres, order_by="numero desc, creation desc", limit=1, pluck="name")[0]
+
+
+def _partie_a_traiter(action: str, v, p: dict) -> dict:
+	"""Ce que l'action vise dans la version `v` : -> {cible, titre} (réécriture) ou {point} (point à vérifier)."""
+	from aquaworld_ia.assistant import methode as M
+
+	contenu = json.loads(v.contenu_json or "{}")
+	try:
+		if action == "reecrire_rubrique":
+			cible, titre = M.trouver_rubrique(contenu, p.get("rubrique"))
+			return {"cible": cible, "titre": titre}
+		return {"point": M.trouver_point([x for x in contenu.get("points_a_verifier") or [] if x], p.get("point"))}
+	except M.Introuvable as err:
+		raise Refus(str(err))
+
+
+def _carte_sur_la_fiche(action: str, d, p: dict, lignes: list, params: dict) -> dict:
+	"""Réécrire une rubrique, répondre à un point à vérifier : l'IA écrit au clic, le résultat se pose dans la fiche
+	OUVERTE À L'ÉCRAN, surligné, et rien n'est enregistré avant « Enregistrer » — exactement comme les boutons
+	« Réécrire avec l'IA » et « Traiter avec l'IA » de l'écran."""
+	v = _version(d, p.get("document") or p.get("affiche"))
+	if v.langue != "fr":
+		raise Refus("Cela se fait sur la version française ; la traduction se refait ensuite à partir d’elle.")
+	if v.name != _derniere_de_sa_lignee(v):
+		raise Refus("%s n’est plus la dernière version : ouvrez la dernière (%s) et redemandez." % (v.name, _derniere_de_sa_lignee(v)))
+	if p.get("affiche") != v.name:
+		raise Refus("Ouvrez d’abord la version %s à l’écran (étape Relire et produire) : le texte de l’IA s’y affichera pour que "
+		            "vous le relisiez avant d’enregistrer." % v.name)
+	texte = _court(p.get("texte"), LONGUEURS["texte"])
+	partie = _partie_a_traiter(action, v, p)
+	lignes.append(["Version", "%s — %s, version %s%s" % (v.name, v.type_document, v.numero, " (variante %s)" % v.variante if v.variante else "")])
+	params["document"] = v.name
+	ensuite = ["Ensuite", "Le résultat s’affiche dans la fiche, surligné en vert. Rien n’est enregistré : relisez, puis cliquez Enregistrer."]
+	if action == "reecrire_rubrique":
+		if not texte and partie["cible"]["type"] != "gamme":
+			raise Refus("Il faut dire ce que l’IA doit changer dans cette partie (plus court, plus détaillé, un autre angle…).")
+		lignes += [["Partie réécrite", partie["titre"]], ["Ce que l’IA doit changer", "« %s »" % texte if texte else "rédiger ou améliorer l’introduction de la gamme"],
+		           ["Règle", "L’instruction change la forme ou l’angle ; elle ne crée pas de fait : ce qui manque reste « à vérifier »."], ensuite]
+		params.update(rubrique=partie["titre"], texte=texte)
+		return {"titre": "Faire réécrire « %s » par l’IA" % _court(partie["titre"], 70), "lignes": lignes, "params": params}
+	if not texte:
+		raise Refus("Il faut l’information qui répond à ce point, telle que la personne la donne : l’IA la met en forme et la "
+		            "place, elle n’invente rien.")
+	lignes += [["Point à vérifier", _court(partie["point"], 260)], ["Votre information", "« %s »" % texte],
+	           ["Où l’écrire", "L’IA choisit l’endroit (rubrique, présentation ou tableau des caractéristiques)."], ensuite]
+	params.update(point=partie["point"][:1000], texte=texte)
+	return {"titre": "Répondre à ce point à vérifier avec l’IA", "lignes": lignes, "params": params}
+
+
+def _executer_sur_la_fiche(action: str, p: dict) -> dict:
+	"""L'appel à l'IA, par la fonction du bouton de l'écran. Rien n'est enregistré : la page pose le résultat dans
+	la fiche ouverte (`appliquer`), l'employé relit et enregistre."""
+	from aquaworld_ia.documents_produit import service
+
+	v = service.document(p["document"], "write")
+	# La page enregistre ce qui a changé avant le clic : une correction enregistrée crée une nouvelle version, c'est
+	# elle qui est maintenant à l'écran.
+	v = service.document(_derniere_de_sa_lignee(v), "write")
+	ici = {"cible": "dossier", "nom": p["nom"], "etape": "relire"}
+	if action == "reecrire_rubrique":
+		partie = _partie_a_traiter(action, v, {"rubrique": p["rubrique"]})
+		r = service.reecrire_partie(p["nom"], v.name, partie["cible"], p.get("texte") or "")
+		return {"message": "« %s » est réécrit dans la fiche, surligné en vert. Relisez, puis cliquez Enregistrer : rien n’est "
+		                   "encore enregistré." % partie["titre"],
+		        "appliquer": {"genre": "reecrire", "document": v.name, "cible": partie["cible"], "titre": partie["titre"], "resultat": r},
+		        "ouvrir": ici}
+	partie = _partie_a_traiter(action, v, {"point": p["point"]})
+	r = service.traiter_point(p["nom"], v.name, partie["point"], p["texte"])
+	return {"message": "%s Les parties modifiées sont surlignées en vert dans la fiche. Relisez, puis cliquez Enregistrer : "
+	                   "rien n’est encore enregistré." % (_court(r.get("action"), 240) or "Le point est traité."),
+	        "appliquer": {"genre": "point", "document": v.name, "contenu": r["contenu"], "changements": r.get("changements") or []},
+	        "ouvrir": ici}
 
 
 # ------------------------------------------------------------------ retouches d'un design
@@ -508,7 +730,8 @@ def preparer(espace: str, action: str, **p) -> dict:
 	"""-> la carte à afficher {jeton, titre, lignes, cout, bouton}. Lève Refus si l'action n'est pas possible."""
 	if action not in ACTIONS or ACTIONS[action]["espace"] != espace:
 		raise Refus("Cette action n’existe pas dans cet outil.")
-	p = {k: (v if isinstance(v, (int, float)) and not isinstance(v, bool) else _court(v)) for k, v in p.items() if v not in (None, "")}
+	p = {k: (v if isinstance(v, (int, float)) and not isinstance(v, bool) else _court(v, LONGUEURS.get(k, 140)))
+	     for k, v in p.items() if v not in (None, "")}
 	try:
 		carte = _verifier(action, p)
 	except frappe.DoesNotExistError:
@@ -537,14 +760,27 @@ def _executer(action: str, p: dict) -> dict:
 		nom = service.creer(p["article"])["name"]
 		return {"message": "Le dossier %s est créé. Commencez par l’étape Préparer." % nom,
 		        "ouvrir": {"cible": "dossier", "nom": nom, "etape": "preparer"}}
+	if ACTIONS[action].get("sur_la_fiche"):
+		return _executer_sur_la_fiche(action, p)
 	if "lancer" in ACTIONS[action]:
 		from aquaworld_ia.documents_produit import service
 
+		if p.get("consigne"):
+			# La consigne dictée à l'assistant rejoint celles du dossier, par l'enregistrement de l'écran : c'est là que
+			# la rédaction les lit, et l'employé les y retrouve.
+			actuelles = (service.dossier(p["nom"], "write").consignes or "").strip()
+			if p["consigne"] not in actuelles:
+				service.enregistrer(p["nom"], {"consignes": (actuelles + "\n" + p["consigne"]).strip()})
+		lot = {"articles": p["articles"], "forcer": p.get("forcer") or 0} if p.get("articles") else {}
 		service.lancer(p["nom"], ACTIONS[action]["lancer"], document_name=p.get("document"), langue=p.get("langue"),
-		               libelle=p.get("libelle"))
-		return {"message": "C’est lancé. La progression s’affiche dans le dossier ; le résultat arrive à l’étape "
-		                   "Relire et produire.",
-		        "ouvrir": {"cible": "dossier", "nom": p["nom"], "etape": "relire"}}
+		               libelle=p.get("libelle"), **lot)
+		message = {
+			"fiches_variantes": "C’est lancé pour %d variante%s. Quand c’est fini : ouvrez chaque fiche (bouton Ouvrir de sa "
+			                    "ligne) et relisez-la." % (len(p.get("articles") or []), "s" if len(p.get("articles") or []) > 1 else ""),
+			"lire_photos": "La lecture des photos est lancée. Ensuite, ouvrez « Photos lues » et corrigez ce que l’IA a mal vu.",
+			"valider_fiches_variantes": "La validation est lancée : le PDF de chaque fiche sera joint à l’article de sa variante.",
+		}.get(action, "C’est lancé. La progression s’affiche dans le dossier ; le résultat arrive à l’étape Relire et produire.")
+		return {"message": message, "ouvrir": {"cible": "dossier", "nom": p["nom"], "etape": "relire"}}
 	if action == "creer_design":
 		from aquaworld_ia.emballage import studio
 

@@ -31,6 +31,9 @@ frappe.pages['documents-produit'].on_page_load = function(wrapper) {
     avant_action: async () => {const dp=wrapper.dp;if(dp.name&&dp.data&&dp.root.find('.dp-bar').length&&dp.unsaved())await dp.enregistrerTout();},
     apres_action: async r => {
       const dp=wrapper.dp;
+      // Réécrire une rubrique, répondre à un point (30/11/2026) : le texte de l'IA se pose dans la fiche ouverte,
+      // surligné, sans être enregistré — comme « Réécrire avec l'IA » et « Traiter avec l'IA ». Ne pas recharger.
+      if(r.appliquer)return dp.appliquerAssistant(r.appliquer);
       if(r.ouvrir?.cible!=='dossier'||r.ouvrir.nom!==dp.name)return false;
       try{sessionStorage.setItem('dp-step:'+dp.name,r.ouvrir.etape||'relire');}catch{/* l'étape par défaut s'ouvrira */}
       await dp.ouvrir();return true;
@@ -1108,6 +1111,38 @@ class DocumentsProduit {
         }catch(e){d.get_primary_btn().prop('disabled',false);d.fields_dict.etat.$wrapper.html(`<div class="dp-warning">${dpEsc(e?.message||'Le tableau n’a pas pu être complété. Réessayez.')}</div>`);}
       }});
     d.show();
+  }
+  async appliquerAssistant(a) {
+    // Le résultat d'une action de l'assistant « sur la fiche » : même geste que les boutons de l'écran, le contenu
+    // est repris dans l'éditeur, les parties modifiées surlignées, « Modifications non enregistrées » s'affiche.
+    const z=()=>this.root.find('.dp-editor');
+    try{
+      // Rien n'est à perdre ici : la page a tout enregistré avant le clic sur Confirmer.
+      if(!z().length){try{sessionStorage.setItem('dp-step:'+this.name,'relire');}catch{/* étape par défaut */}await this.ouvrir();}
+      if(this.current?.doc?.name!==a.document)await this.loadDocument(a.document);
+    }catch{/* le message ci-dessous dira quoi faire */}
+    if(this.current?.doc?.name!==a.document||!z().length){
+      // La fiche n'est plus à l'écran (autre onglet, autre étape) : le texte payé n'est pas perdu, il est montré.
+      frappe.msgprint({title:'Résultat de l’assistant',indicator:'orange',message:`<p>La version ${dpEsc(a.document)} n’est plus affichée : le résultat n’a pas pu y être posé.</p>${a.genre==='reecrire'?`<p class="dp-muted">Texte proposé pour « ${dpEsc(a.titre||'')} » — à copier dans la rubrique :</p><pre style="white-space:pre-wrap">${dpEsc(a.resultat?.texte||'')}</pre>`:'<p class="dp-muted">Rouvrez cette version à l’étape Relire et produire, puis redemandez à l’assistant.</p>'}`});
+      return true;
+    }
+    let cibles=[];
+    if(a.genre==='reecrire'){
+      const c=this.captureDocument(),r=a.resultat||{},cible=a.cible||{};
+      if(cible.type==='gamme')c.gamme=r.texte;
+      else if(cible.type==='resume')c.resume=r.texte;
+      else{const s=c.sections[cible.index];if(!s)return true;s.texte=r.texte;if(r.titre)s.titre=r.titre;if(r.source)s.source=r.source;}
+      if(r.points_a_verifier?.length)c.points_a_verifier=[...c.points_a_verifier,...r.points_a_verifier];
+      this.current.contenu=c;this.renderDocument();
+      cibles=[cible.type==='gamme'?z().find('.dp-gamme'):cible.type==='resume'?z().find('.dp-summary'):z().find('.dp-section').eq(cible.index)];
+    }else{
+      this.current.contenu=a.contenu;this.renderDocument();
+      cibles=(a.changements||[]).map(m=>m.type==='resume'?z().find('.dp-summary'):m.type==='gamme'?z().find('.dp-gamme'):m.type==='section'?z().find('.dp-section').eq(m.index):z().find('.dp-caracs tbody tr').eq(m.index));
+    }
+    this.dirty=true;this.updateBar();
+    cibles.forEach(q=>q.addClass('dp-modifie'));cibles[0]?.[0]?.scrollIntoView({behavior:'smooth',block:'center'});
+    frappe.show_alert({message:'L’assistant a modifié la fiche à l’écran : relisez les parties en vert, puis Enregistrer.',indicator:'green'},9);
+    return true;
   }
   reecrireAvecIA(cible) {
     // Une partie (résumé ou rubrique) réécrite par l'IA selon une instruction ; l'écran reprend le texte, rien

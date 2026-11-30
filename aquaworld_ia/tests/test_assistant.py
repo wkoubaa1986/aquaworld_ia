@@ -285,7 +285,8 @@ class TestActions(unittest.TestCase):
 		"""Une action ajoutée au catalogue sans branche d'exécution se verrait ici."""
 		for action in A.ACTIONS:
 			with self.subTest(action=action):
-				self.assertTrue("lancer" in A.ACTIONS[action] or A.ACTIONS[action].get("retouche") or action in (
+				self.assertTrue("lancer" in A.ACTIONS[action] or A.ACTIONS[action].get("retouche")
+				                or A.ACTIONS[action].get("sur_la_fiche") or action in (
 					"creer_dossier", "creer_design", "dupliquer_design", "composer_pdf", "proposer_textes"))
 
 

@@ -640,6 +640,13 @@ Sans document ouvert (liste), la question reste dans la seule dépense général
 elle compte dans le budget mensuel de l’assistant et dans le journal sous « Assistant — … ».
 Hors ces actions et retouches, l’assistant ne modifie rien à la place de l’employé : il dit où cliquer.
 
+**L’assistant guide la fabrication des fiches techniques** (v0.64.0, demande du 30/11/2026) : dans Documents produit
+IA, il suit une méthode en sept étapes pour les produits à variantes, sait à quelle étape en est le dossier ouvert, et
+prépare l’action de cette étape — voir « La méthode : une fiche technique à variantes, étape par étape », dans la
+section Documents produit IA. Nouvelles actions : lire les photos des variantes, essai sur deux ou trois variantes,
+valider les fiches prêtes, réécrire une rubrique, répondre à un point à vérifier ; une consigne peut être dictée au
+lancement d’une rédaction.
+
 **Ce qui protège** :
 
 - L’assistant n’a **aucun moyen d’écrire**. Ses outils lisent, affichent un bouton ou préparent une action. Une
@@ -665,6 +672,7 @@ l’assistant à jour » ci-dessous.
 - `assistant/plan.py` : la mise en page d’un emballage décrite face par face, et les différences entre faces (pur).
 - `assistant/recherche.py` : retrouver un design, un dossier ou un article par des mots, et de quoi proposer (pur).
 - `assistant/retouches.py` : ce qu’une retouche écrit et ce qu’elle change, face par face (pur).
+- `assistant/methode.py` : la méthode des fiches techniques, l’étape où en est un dossier, l’essai de variantes (pur).
 - `assistant/textes_emballage.py` : les textes imprimés lus, et la taille des caractéristiques mesurée comme le PDF.
 - `assistant/moteur.py` : la conversation et ses bornes (pur, testé avec des réponses simulées).
 - `assistant/outils.py`, `lecture.py`, `actions.py` : les outils décrits au modèle, les lectures, les actions à confirmer.
@@ -724,6 +732,58 @@ Depuis une fiche Article, ouvrir **Aquaworld IA → Documents produit IA**, ou l
 Un dossier appartient à l'article parent et définit les variantes couvertes, les sources
 (PDF ou photos de pages) et les illustrations. Les manuels existants et les pièces jointes
 aux articles peuvent être réutilisés. Une page de PDF peut devenir une illustration.
+
+### La méthode : une fiche technique à variantes, étape par étape (30/11/2026, v0.64.0)
+
+Demandes du 30/11/2026 : « est-ce qu’il y a moyen de mieux contrôler la génération des fiches techniques à partir de
+l’assistant ? » et « une méthodologie pour guider les employés à mieux faire des fiches techniques, principalement
+lorsqu’il y a des variantes ». L’écran laisse tout faire dans n’importe quel ordre. L’ordre qui évite de refaire le
+travail — et de payer deux fois l’IA — est toujours le même :
+
+1. **Préparer le dossier.** Cocher les variantes couvertes, ajouter le document du fabricant en source, et écrire
+   dans les consignes ce qui est commun à toute la gamme et ce que change chaque option (« la bouteille et la résine
+   sont les mêmes ; la tête change le mode de régénération ; le kit bypass est un accessoire »). Sans source, l’IA
+   part des seules données de l’article : tout ce qui manque revient en « points à vérifier ».
+2. **Rédiger d’abord la fiche du produit.** Une fiche de variante est la fiche du produit adaptée à une
+   configuration : elle ne peut pas être meilleure qu’elle.
+3. **Lever les points à vérifier, puis valider la fiche du produit.** Tant qu’elle n’est pas validée, chaque fiche de
+   variante porte un point bloquant et aucune ne peut être validée ; ce qui y est faux est recopié partout.
+4. **Faire lire les photos des variantes**, puis relire ce que l’IA y a vu (**Photos lues — observations…**) et
+   corriger une observation fausse : une erreur de lecture se retrouverait dans la fiche de la variante.
+5. **Essayer sur deux ou trois variantes bien différentes** avant toute la gamme. Un appel IA par variante : une
+   consigne mal comprise se voit sur trois fiches, pas sur quarante-cinq.
+6. **Relire l’essai, corriger au bon endroit, puis créer les autres fiches.** Ce qui vaut pour toute la gamme se
+   corrige dans la fiche du produit (toutes les fiches de variante suivent, sans nouvel appel à l’IA) ; ce qui est
+   propre à une variante se corrige dans sa fiche (« Propre à cette variante »).
+7. **Valider les fiches prêtes** : le PDF de chacune est joint à l’article de sa variante.
+
+Pour un produit sans variante, le parcours s’arrête après la validation : PDF, puis traduction si besoin.
+
+**L’assistant suit cette méthode pour le dossier ouvert.** À chaque question, le serveur calcule où en est le dossier
+(`assistant/methode.py`) : les étapes faites, celle « à faire maintenant », ce qu’il faut y faire. À « guide-moi »,
+« par où commencer ? », « et maintenant ? », l’assistant donne cette étape — une seule — dit pourquoi, et prépare
+son action. Il reconnaît aussi une variante cochée après la rédaction (« hors de la fiche du produit » : il faut
+rédiger de nouveau) et un traitement en cours (attendre). Il conseille ; l’employé peut toujours passer outre depuis
+l’écran.
+
+**Ce que l’assistant peut lancer** (toujours après **Confirmer**) :
+
+- **Rédiger** la fiche, le manuel ou les deux, avec une **consigne dictée** (« insiste sur l’entretien ») : elle est
+  ajoutée aux consignes du dossier, où on la retrouve. La carte dit sur quoi l’IA va s’appuyer — variantes, sources,
+  consignes — et répond à « **Dossier prêt ?** » en listant ce qui manque, avant de payer la rédaction.
+- **Faire lire les photos** des variantes pas encore lues.
+- **Créer les fiches par variante** sur un **essai** (deux ou trois variantes aux options les plus différentes,
+  choisies par le serveur), sur **toutes** celles à créer ou à actualiser, ou sur des variantes **nommées**. La carte
+  donne le nombre d’appels à l’IA (et leur coût estimé d’après les dernières fiches faites, quand il y en a) et
+  prévient si une fiche à jour va être réécrite (les corrections de ses spécificités seraient remplacées).
+  **Garde-fou** : tant que la fiche du produit n’est pas validée, l’assistant refuse de lancer plus de trois variantes
+  et dit quoi faire avant ; l’essai reste possible. Fiche validée mais aucun essai fait : la carte conseille l’essai.
+- **Valider les fiches prêtes** (à jour, sans point à vérifier).
+- **Réécrire une rubrique** (ou la présentation, ou l’introduction de la gamme) selon une instruction, et **répondre
+  à un point à vérifier** avec l’information que donne l’employé. Ce sont les boutons « Réécrire avec l’IA » et
+  « Traiter avec l’IA » de l’écran : l’IA écrit au clic, **le résultat se pose dans la fiche ouverte, surligné en
+  vert, et rien n’est enregistré** tant que l’employé n’a pas relu et cliqué **Enregistrer**. Seulement sur la version
+  française affichée à l’écran. L’assistant ne complète jamais lui-même l’information d’un point : il la demande.
 
 ### Disposition de la page d’un dossier (06/11/2026)
 

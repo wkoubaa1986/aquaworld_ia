@@ -13,6 +13,8 @@ import re
 import frappe
 from frappe.utils import cint, flt, strip_html
 
+from aquaworld_ia.assistant import methode as M
+
 LIMITE_LISTE = 12
 #: Lignes relues pour une recherche mot par mot (designs et dossiers se comptent en dizaines, pas en milliers).
 LIMITE_RECHERCHE = 400
@@ -117,6 +119,49 @@ def _points(contenu_json) -> list:
 		return []
 
 
+#: Au-delà, la liste des variantes n'est plus recopiée au modèle (un dossier de 45 variantes tient ; 80 non).
+MAX_VARIANTES_LISTEES = 48
+
+
+def _etat_fiche(ligne: dict) -> str:
+	"""L'état d'une fiche de variante, dans les mots de la colonne « État » de l'écran."""
+	fiche = ligne.get("fiche")
+	if M.hors_de_la_fiche(ligne):
+		return "hors de la fiche du produit"
+	if not fiche:
+		return "à créer"
+	if fiche["a_actualiser"]:
+		return "à actualiser"
+	if fiche["statut"] == "Validé":
+		return "validée"
+	return "%d point%s à vérifier" % (fiche["points"], "s" if fiche["points"] > 1 else "") if fiche["points"] else "prête à valider"
+
+
+def etat_pour_la_methode(d) -> dict:
+	"""L'état d'un dossier tel que `methode.parcours` l'attend, relu dans la base : préparation, fiche du produit
+	(la dernière fiche technique française, hors variantes), fiches par variante, photos lues."""
+	from aquaworld_ia.documents_produit import contexte as C
+
+	e = {"variantes": len(d.variantes or []), "gamme_possible": bool(frappe.db.get_value("Item", d.article, "has_variants")),
+	     "sources": len(d.sources or []), "consignes": bool((d.consignes or "").strip()),
+	     "en_cours": d.etat_traitement in ("En attente", "En cours"), "fiche": None, "lignes": [], "photos": {}}
+	try:
+		from aquaworld_ia.documents_produit import variantes as V
+
+		mere = V.mere_courante(d.name)
+		if mere:
+			contenu, pdf = frappe.db.get_value(C.DOCUMENT, mere.name, ["contenu_json", "pdf"])
+			e["fiche"] = {"document": mere.name, "version": mere.numero, "statut": mere.statut,
+			              "points": len(_points(contenu)), "pdf": bool(pdf)}
+		if d.variantes:
+			suivi = V.etat(d)
+			e["lignes"], e["photos"] = suivi["lignes"], suivi["photos"]
+	except Exception:
+		# Le suivi des fiches par variante est un complément : son échec ne cache pas le reste du bilan.
+		frappe.clear_messages()
+	return e
+
+
 def voir_dossier(dossier: str) -> dict:
 	"""Le bilan d'un dossier : ce qui est préparé, les dernières versions, les fiches par variante, le coût."""
 	from aquaworld_ia.documents_produit import contexte as C
@@ -153,22 +198,23 @@ def voir_dossier(dossier: str) -> dict:
 		"cout_ia_du_dossier_usd": round(flt(frappe.db.sql(
 			"select coalesce(sum(cout_estime), 0) from `tabJournal IA` where dossier_produit = %s", d.name)[0][0]), 2),
 	}
-	if not bilan["dernieres_versions"]:
-		bilan["conseil"] = "Aucune version : préparer le dossier (étape 1), puis rédiger (étape 3)."
-	try:
-		from aquaworld_ia.documents_produit import variantes as V
-
-		lignes = V.etat(d)["lignes"]
-		fiches = [l["fiche"] for l in lignes if l["fiche"]]
-		if lignes:
-			bilan["fiches_par_variante"] = {
-				"variantes": len(lignes), "sans_fiche": len(lignes) - len(fiches),
-				"a_actualiser": sum(1 for f in fiches if f["a_actualiser"]),
-				"validees": sum(1 for f in fiches if f["statut"] == "Validé"),
-				"avec_points_a_verifier": sum(1 for f in fiches if f["points"]),
-			}
-	except Exception:
-		pass  # le suivi des fiches par variante est un complément : son échec ne cache pas le reste du bilan
+	# Demande du 30/11/2026 : la méthode, et l'étape où en est CE dossier, calculée ici — jamais devinée par le modèle.
+	e = etat_pour_la_methode(d)
+	bilan["parcours_conseille"] = M.parcours(e)
+	lignes = e["lignes"]
+	if lignes:
+		b = M.bilan_des_fiches(lignes)
+		bilan["fiches_par_variante"] = {
+			"variantes": b["variantes"], "sans_fiche": b["sans_fiche"], "a_actualiser": b["a_actualiser"],
+			"pretes_a_valider": b["pretes"], "validees": b["validees"], "avec_points_a_verifier": b["avec_points"],
+			"hors_de_la_fiche_du_produit": b["hors"],
+			"photos_des_variantes": "%d lues sur %d" % (e["photos"].get("lues", 0), e["photos"].get("total", 0)),
+			# Pour désigner une variante dans `preparer_action` : sa référence, avant le tiret.
+			"liste": [M.libelle_variante(l) + " : " + _etat_fiche(l) for l in lignes[:MAX_VARIANTES_LISTEES]],
+		}
+		if len(lignes) > MAX_VARIANTES_LISTEES:
+			bilan["fiches_par_variante"]["liste"].append("… et %d autres (visibles à l’écran, étape Relire et produire)"
+			                                             % (len(lignes) - MAX_VARIANTES_LISTEES))
 	return bilan
 
 
@@ -187,7 +233,8 @@ def voir_version(document: str) -> dict:
 		"titre": _court(contenu.get("titre"), 160), "presentation": _court(contenu.get("resume"), 300),
 		"rubriques": [_court(s.get("titre"), 80) for s in (contenu.get("sections") or []) if isinstance(s, dict)][:25],
 		"lignes_de_caracteristiques": len(contenu.get("caracteristiques") or []),
-		"points_a_verifier": [_court(p, 220) for p in points[:10]],
+		# Numérotés : `preparer_action` (repondre_point) accepte le numéro.
+		"points_a_verifier": ["%d. %s" % (i + 1, _court(p, 220)) for i, p in enumerate(points[:12])],
 		"nombre_de_points_a_verifier": len(points),
 	}
 

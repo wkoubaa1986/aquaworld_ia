@@ -29,7 +29,7 @@ ESPACES = {
 		"sections": ("Documents produit IA", "Réglages et coûts"),
 		"sources": ("aquaworld_ia/page/documents_produit", "public/js/documents_produit_photos.js",
 		            "public/js/documents_produit_entete.js"),
-		"amorces": ("Je débute : par où commencer ?", "Où en est ce dossier ?",
+		"amorces": ("Guide-moi : quelle est la prochaine étape ?", "Où en est ce dossier ?",
 		            "Comment traiter les points à vérifier ?", "Comment traduire une fiche ?"),
 	},
 	"studio_emballage": {
