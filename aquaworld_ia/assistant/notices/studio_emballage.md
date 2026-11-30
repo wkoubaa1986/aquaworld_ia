@@ -4,6 +4,8 @@ NOTICE — STUDIO EMBALLAGE
 
 Un design = un emballage, en général pour un article. En haut : le sélecteur des designs récents, **Nouveau design**, et ⧉ pour dupliquer le design ouvert (sans le PDF).
 
+Si l’ouverture échoue, **Réessayer** recharge le design sans sauvegarde ni appel IA ; revenir sur sa page reprend aussi le chargement. Vérifier la connexion ou se reconnecter selon le message.
+
 Les quatre étapes (colonne de gauche) :
 1. Produit et format — l’article, la forme et les dimensions en millimètres (largeur de la face avant, hauteur, profondeur), fond perdu, zone de sécurité. Sans dimensions, rien ne peut être composé.
 2. Contenus — logo, photo du produit, nom, caractéristiques (une par ligne), avertissements, contact, langues, pictogrammes et certifications, code-barres EAN-13 ou QR. L’IA peut proposer les textes dans les langues cochées : ils ne remplacent les textes imprimés qu’après **Appliquer à l’impression**.

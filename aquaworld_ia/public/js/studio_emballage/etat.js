@@ -4,7 +4,7 @@ class StudioEtat {
 		const route = frappe.get_route();
 		const nom = (route[1] && decodeURIComponent(route[1])) || (frappe.route_options && frappe.route_options.design);
 		frappe.route_options = null;
-		if (nom && nom !== this.nom) this.charger(nom);
+		if (nom && (nom !== this.nom || this._chargement_echoue === nom)) return this.charger(nom);
 		else if (!nom && !this.nom) this.choisir_recent();
 	}
 
@@ -18,15 +18,29 @@ class StudioEtat {
 	async charger(nom) {
 		this._glissement_zone?.annuler(false);
 		this.nom = nom;
+		this._chargement_echoue = null;
 		const requete = this._chargement = (this._chargement || 0) + 1;
 		this.arreter_suivi();
+		// Un autre design ne doit pas garder les commandes ou les données du précédent.
+		this.data = null; this.d = null; this.mep = {};
+		this.epinglee = null; this.zone_sel = null;
+		this.$barre.empty();
+		this.$corps.html(`<div class="se-vide" role="status">${__("Chargement du design…")}</div>`);
 		try {
-			const r = await frappe.call({ method: "aquaworld_ia.emballage.studio.charger", args: { design: nom } });
+			const r = await frappe.call({ method: "aquaworld_ia.emballage.studio.charger", args: { design: nom },
+				silent: true, error: () => {} });
 			if (requete !== this._chargement) return;
-			this.data = Object.assign({}, this.data, r.message);
+			if (r.exc || r.message?.doc?.name !== nom) throw new Error("Invalid studio response");
+			this.data = r.message;
 		} catch (e) {
 			if (requete !== this._chargement) return;
-			this.$corps.html(`<div class="se-vide">${this._esc(this._msg(e))}</div>`);
+			this._chargement_echoue = nom;
+			this.$corps.html(`<div class="se-vide" role="alert"><p>${this._esc(this._erreur_chargement(e))}</p>
+				<button type="button" class="btn btn-default btn-sm" data-role="reessayer-chargement">${__("Réessayer")}</button></div>`);
+			this.$corps.find('[data-role="reessayer-chargement"]').on("click", () => {
+				// Seulement la lecture : ne pas rejouer de sauvegarde, génération ou action IA.
+				if (requete === this._chargement && nom === this.nom) this.charger(nom);
+			});
 			return;
 		}
 		this.d = this.data.doc;
@@ -35,6 +49,16 @@ class StudioEtat {
 		this.onglet = this._onglet_par_defaut();
 		this.rendre();
 		if (this.data.etat && (this.data.etat.bloque || this.d.statut === "Variantes en cours")) this.suivre();
+	}
+
+	_erreur_chargement(e) {
+		if (e?.status === 0 || e?.statusText === "timeout")
+			return __("Impossible de joindre le serveur. Vérifiez votre connexion, puis réessayez.");
+		if (e?.status === 401 || e?.responseJSON?.exc_type === "AuthenticationError")
+			return __("Votre session a expiré. Reconnectez-vous, puis réessayez.");
+		if (e?.status === 403) return __("Votre compte n’a pas accès à ce design.");
+		if (e?.status === 404) return __("Ce design est introuvable ou n’est plus disponible.");
+		return __("Le design n’a pas pu être chargé. Réessayez dans quelques instants.");
 	}
 
 	async recharger() {

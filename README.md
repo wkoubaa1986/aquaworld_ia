@@ -87,6 +87,12 @@ Noto. Relecture humaine recommandée pour les avertissements de sécurité et le
 
 ## 2. Design d'emballage (`Design Emballage`)
 
+**Chargement interrompu du Studio** : si le serveur ne répond pas, un message lisible et le
+bouton **Réessayer** remplacent l’erreur technique. Réessayer recharge uniquement le design,
+sans relancer de sauvegarde ni d’action IA. Quitter puis rouvrir le même design permet aussi
+de reprendre un chargement échoué. Les commandes du design précédent sont masquées pendant
+le chargement du suivant. Si la session a expiré, se reconnecter avant de réessayer.
+
 Pour un Article, avec les dimensions de la boîte (largeur de face avant, hauteur, profondeur),
 le logo de marque et la photo produit :
 
