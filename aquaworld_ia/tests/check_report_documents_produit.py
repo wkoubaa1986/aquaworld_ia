@@ -1,4 +1,4 @@
-"""Recette n° 66 sur le DEV et une copie de travail isolée, sans commit ni service externe.
+"""Recette des reports n° 66 à 68 sur le DEV et une copie de travail isolée, sans commit ni service externe.
 
 Depuis frappe-bench/sites, sans -O, avec la copie migrée et sans utilisateur ni tâche de fond sur la copie
 ../env/bin/python ../apps/aquaworld_ia/aquaworld_ia/tests/check_report_documents_produit.py
@@ -66,6 +66,7 @@ def _instantane():
 		"series": frappe.db.sql("select name, `current` from `tabSeries` order by name"),
 		"fichiers": frappe.db.sql("select name, modified, file_url, attached_to_name, is_private from `tabFile` order by name"),
 		"articles": frappe.db.sql("select name, modified from `tabItem` order by name"),
+		"marques": frappe.db.sql("select name, modified, image from `tabBrand` order by name"),
 		"comptes": [frappe.db.count(dt) for dt in ("Comment", "Version", "Error Log")],
 		"disque": {p: (p.stat().st_size, p.stat().st_mtime_ns) for sous in ("private", "public")
 			for p in (SITES / COPIE / sous / "files").iterdir()},
@@ -92,6 +93,13 @@ def _verifier_pieces(chemin, noms):
 		assert parent.article == d["champs"]["article"]
 		assert (parent.variante_modele or None) == noms.get(d["champs"]["variante_modele"])
 		assert [r.image for r in parent.images] == [adresses[r["image"]] for r in d["champs"]["images"]]
+		if parent.article == "AP-P":
+			assert d["marque_effective"] == "ecoPurium"
+			logo = adresses[d["logo_marque"]]
+			assert frappe.db.get_value("Brand", "ecoPurium", "image") == logo
+			assert logo in [r.image for r in parent.images]
+			assert frappe.db.count("File", {"file_url": logo, "attached_to_doctype": "Brand",
+				"attached_to_name": "ecoPurium", "attached_to_field": "image"}) == 1
 		for v in d["versions"]:
 			doc = frappe.get_doc(DOCUMENT, noms[v["name"]])
 			assert doc.dossier == parent.name and doc.numero == v["numero"] and doc.statut == v["statut"]
@@ -113,11 +121,13 @@ def _recette(chemin, attendus):
 	assert frappe.db.get_value(DOSSIER, COMMUN, "article") == "AP-M"
 	assert frappe.db.get_value(DOSSIER, COLLISION, "article") == "S-S25"
 	assert not frappe.db.exists(DOSSIER, {"article": "AP-P"})
+	assert not frappe.get_doc("Brand", "ecoPurium").image
 	avant = _instantane()
 	try:
 		ecritures = frappe.db.transaction_writes
 		apercu = R.importer(chemin)
 		assert not apercu["applique"] and not apercu["deja_applique"]
+		assert apercu["logos"] == {"AquaJad": "logo identique", "ecoPurium": "logo à poser"}
 		assert frappe.db.transaction_writes == ecritures and avant == _instantane(), "L’aperçu a écrit."
 		noms = apercu["correspondance"]
 		assert noms[COMMUN] == COMMUN and noms[COLLISION] != COLLISION
@@ -138,10 +148,12 @@ def _recette(chemin, attendus):
 		ecritures = frappe.db.transaction_writes
 		relance = R.importer(chemin, appliquer=1)
 		assert relance["deja_applique"] and not relance["applique"] and relance["correspondance"] == noms
+		assert relance["logos"] == dict.fromkeys(apercu["logos"], "logo identique")
 		assert frappe.db.transaction_writes == ecritures and apres == _instantane(), "Écriture à la relance."
 		print(bilan["copies"], "fichiers copiés,", bilan["rattachements"], "File ajoutés. Relance sans écriture.")
 	finally:
 		frappe.db.rollback()
+		assert not frappe.get_doc("Brand", "ecoPurium").image, "Logo ecoPurium encore présent après annulation."
 		assert avant == _instantane(), "État initial non retrouvé après annulation."
 
 
@@ -160,7 +172,7 @@ def main():
 			if not base_dev or not frappe.conf.db_name or base_dev == frappe.conf.db_name:
 				raise RuntimeError("Il faut deux bases distinctes.")
 			_recette(chemin, attendus)
-	print("OK · versions, diagnostics, pièces, collision et relance. Annulation vérifiée, paquet supprimé.")
+	print("OK · versions, diagnostics, pièces, logos, collision et relance. Annulation vérifiée, paquet supprimé.")
 
 
 if __name__ == "__main__":

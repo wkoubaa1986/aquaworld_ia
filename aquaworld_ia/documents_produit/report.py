@@ -13,7 +13,7 @@ from unittest.mock import patch
 import frappe
 from frappe.model.naming import parse_naming_series
 
-from aquaworld_ia.documents_produit import mise_en_page, plan, service
+from aquaworld_ia.documents_produit import marques, mise_en_page, plan, service
 from aquaworld_ia.documents_produit import report_fichiers as F
 from aquaworld_ia.documents_produit import structure as S
 from aquaworld_ia.documents_produit import variantes as V
@@ -88,8 +88,14 @@ def _exporter_dossier(article):
 	etats = _etat(lecture)
 	if etats.keys() != {v["name"] for v in versions}:
 		raise ValueError("Lecture incomplète des versions par le studio.")
+	marque = marques.effective(d)
+	logo = (frappe.db.get_value("Brand", marque, "image") or "") if marque else ""
+	if logo and not logo.startswith(("/files/", "/private/files/")):
+		raise ValueError(f"Le logo de la marque {marque} doit être un fichier local.")
+	# Le logo courant entre dans l’inventaire par son propre champ, même sans image de galerie.
+	ressources = F.urls({k: v for k, v in lecture["contexte"].items() if k != "logo"})
 	return {"name": nom, "champs": _champs(d), "versions": versions, "etats": etats, "bases": _bases(d, versions),
-		"ressources": sorted(F.urls(lecture["contexte"]))}
+		"marque_effective": marque, "logo_marque": logo, "ressources": sorted(ressources)}
 
 
 def exporter(chemin, articles):
@@ -305,6 +311,37 @@ def _preparer(paquet, noms, urls, existants, recus):
 	return dossiers, versions
 
 
+def _logos(chemin, paquet, liens, verrou):
+	"""Contrôler toutes les marques avant la première écriture. Une marque peut servir à plusieurs dossiers."""
+	sources = {}
+	for d in paquet["dossiers"]:
+		url = d.get("logo_marque")
+		if not url:
+			continue
+		marque = d.get("marque_effective")
+		if not marque or marque != marques.effective(frappe._dict(d["champs"])):
+			raise ValueError(f"Marque effective différente pour {d['champs']['article']} ({marque}).")
+		if url not in paquet["fichiers"] or sources.setdefault(marque, url) != url:
+			raise ValueError(f"Logo absent du paquet ou incohérent pour la marque {marque}.")
+
+	bilan, a_poser, conserves = {}, {}, {}
+	for marque, url in sorted(sources.items()):
+		cible = frappe.db.get_value("Brand", marque, ["name", "image"], as_dict=True, for_update=verrou)
+		if not cible or cible.name != marque:
+			raise ValueError(f"Marque absente sur le site cible ({marque}).")
+		fichier = paquet["fichiers"][url]
+		if not cible.image:
+			bilan[marque] = "logo à poser"
+			a_poser[marque] = url
+			liens[url].append(("Brand", marque, "image", fichier["nom"]))
+		elif F.logo_identique(chemin, fichier["sha256"], cible.image):
+			bilan[marque] = "logo identique"
+			conserves[url] = cible.image
+		else:
+			raise ValueError(f"La marque {marque} a déjà un autre logo ou son fichier est invérifiable.")
+	return bilan, a_poser, conserves
+
+
 def _creer(doc, prevu):
 	doc.insert()
 	if doc.name != prevu:
@@ -363,8 +400,13 @@ def _reporter(chemin, appliquer):
 		raise ValueError("Le site de destination doit être différent de l’origine.")
 	noms, existants, recus = _correspondance(paquet, appliquer)
 	fichiers = paquet["fichiers"]
-	urls = F.adresses(chemin, fichiers, noms)
 	liens = F.rattachements(paquet["dossiers"], fichiers, noms)
+	logos, a_poser, conserves = _logos(chemin, paquet, liens, appliquer)
+	# Un logo identique peut déjà exister sous un autre nom. Ne le recopier que si le dossier en a aussi besoin.
+	if conserves:
+		utilises = F.urls([{k: v for k, v in d.items() if k != "logo_marque"} for d in paquet["dossiers"]])
+		fichiers = {url: f for url, f in fichiers.items() if url not in conserves or liens[url] or url in utilises}
+	urls = F.adresses(chemin, fichiers, noms, conserves)
 	dossiers, versions = _preparer(paquet, noms, urls, existants, recus)
 	if appliquer:
 		for nom, (champs, _) in dossiers.items():
@@ -377,6 +419,15 @@ def _reporter(chemin, appliquer):
 		_enregistrer_versions(versions, existants)
 	pieces = F.installer(chemin, fichiers, noms, urls, liens, appliquer)
 	if appliquer:
+		# Le File Brand/image est déjà en place, le hook Attach Image de Frappe le réutilise.
+		for marque, url in a_poser.items():
+			b = frappe.get_doc("Brand", marque, for_update=True)
+			if b.image:
+				raise ValueError(f"Le logo de la marque {marque} vient de changer.")
+			b.image = urls[url]
+			b.save()
+			if frappe.db.get_value("Brand", marque, "image") != urls[url]:
+				raise ValueError(f"Logo différent après enregistrement de la marque {marque}.")
 		for nom, (champs, modifies) in dossiers.items():
 			if modifies:
 				doc = service.dossier(nom, "write", True)
@@ -388,9 +439,9 @@ def _reporter(chemin, appliquer):
 			frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": dt,
 				"reference_name": cible, "subject": signature, "content": f"Report de {source}."}).insert(set_name=cle)
 		_verifier(paquet["dossiers"], noms, dossiers, versions)
-	modification = bool(versions or recus or pieces["copies"] or pieces["rattachements"]
+	modification = bool(versions or recus or a_poser or pieces["copies"] or pieces["rattachements"]
 		or any(modifies for _, modifies in dossiers.values()))
-	return {"applique": appliquer and modification, "deja_applique": not modification, "correspondance": noms,
+	return {"applique": appliquer and modification, "deja_applique": not modification, "correspondance": noms, "logos": logos,
 		"dossiers": {champs["article"]: {"nom": n, "creation": n not in existants, "champs": cles}
 			for n, (champs, cles) in dossiers.items()},
 		"versions_a_creer": [n for n in versions if n not in existants],

@@ -476,6 +476,8 @@ Elle se lance seule dans une console locale. L’exemple ci-dessous utilise deux
 2. Sur le site cible, utiliser uniquement le paquet de confiance issu de cet export. L’aperçu vérifie les
    empreintes SHA-256 et affiche les créations, les champs à remplacer et les correspondances prévues sans
    consommer de numéro. Contrôler en particulier l’article de chaque dossier et les versions déjà présentes.
+   Pour chaque marque utilisée dont la source fournit un logo, l’aperçu indique « logo à poser » si le champ
+   est vide ou « logo identique » et refuse tout le lot si la marque manque ou porte un autre logo.
 
    ```sh
    bench --site prodcopie.localhost execute aquaworld_ia.documents_produit.report.importer --kwargs "{'chemin':'/tmp/report-produit'}"

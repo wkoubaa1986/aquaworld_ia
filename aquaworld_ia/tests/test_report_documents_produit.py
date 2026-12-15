@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import frappe
 
+from aquaworld_ia.documents_produit import marques
 from aquaworld_ia.documents_produit import report as R
 from aquaworld_ia.documents_produit import report_fichiers as F
 from aquaworld_ia.documents_produit import structure as S
@@ -19,6 +20,7 @@ from aquaworld_ia.documents_produit.contexte import DOSSIER, DOCUMENT
 D, P, AUTRE = "DPR-2026-00002", "DPR-2026-00007", "DPR-2026-00008"
 V20, MERE, FILLE, SUIVANTE = ("DOC-P-2026-%05d" % n for n in (1, 17, 22, 24))
 PDF, IMAGE = f"/private/files/{MERE}-fr.pdf", "/files/logo été.png"
+LOGO = "/private/files/Marque seule.png"
 
 
 def _version(nom=MERE, parent=P, article="AP-P", numero=5, **kw):
@@ -130,7 +132,9 @@ class TestReport(unittest.TestCase):
 		self.addCleanup(tmp.cleanup)
 		self.racine = Path(tmp.name)
 		self.paquet = self.racine / "lot"
-		self.site = Mock(request=None, session=frappe._dict(user="Administrator"), local=frappe._dict(site="dev"))
+		self.site = Mock(request=None, session=frappe._dict(user="Administrator"), local=frappe._dict(site="dev"),
+			_dict=frappe._dict)
+		self.articles = {"AP-M": frappe._dict(brand=""), "AP-P": frappe._dict(brand="")}
 		self.site.get_site_path.side_effect = lambda *p: str(self.racine.joinpath(self.site.local.site, *p))
 		for site in ("dev", "copie"):
 			for rep in ("private", "public"):
@@ -145,6 +149,7 @@ class TestReport(unittest.TestCase):
 		self.site.db.after_rollback.add.side_effect = self.callbacks.append
 		self.site.db.rollback.side_effect = self._annuler
 		for p in (patch.object(R, "frappe", self.site), patch.object(F, "frappe", self.site),
+				patch.object(marques.C, "article_lisible", side_effect=self.articles.__getitem__),
 				patch.object(R.service, "dossier", side_effect=lambda n, *a: self._doc(self.tables[DOSSIER][n])),
 				patch.object(R.service, "charger", side_effect=self._charger),
 				patch("frappe.model.naming.has_custom_parser", return_value=None),
@@ -166,15 +171,18 @@ class TestReport(unittest.TestCase):
 		F._chemin(PDF).write_bytes(b"PDF")
 		F._chemin(IMAGE).write_bytes(b"photo")
 		self.export = R.exporter(self.paquet, ["AP-P", "AP-M"])
+		self.source = self.tables
 		self.site.local.site = "copie"
 		self.tables = {DOSSIER: {D: _dossier(D, "AP-M"), P: _dossier(P, "S-S25")},
-			DOCUMENT: {V20: self.commun}, "Comment": {}, "File": {}}
+			DOCUMENT: {V20: self.commun}, "Comment": {}, "File": {}, "Brand": {}}
 		self.avant = copy.deepcopy(self.tables)
 		F._chemin(IMAGE).write_bytes(b"autre")
 
 	def _lire(self, dt, cible, champ="name", **opts):
 		if dt == "Series":
 			return self.series[cible]
+		if dt == "Brand" and isinstance(champ, str):
+			return self.tables[dt].get(cible, {}).get(champ)
 		if isinstance(cible, dict):
 			return next((r.get(champ) for r in self._liste(dt, cible)), None)
 		return self.tables[dt].get(cible)
@@ -225,6 +233,150 @@ class TestReport(unittest.TestCase):
 			f()
 		self.callbacks.clear()
 
+	def _logos(self, eco=IMAGE, aqua=LOGO, marque_article="AquaJad"):
+		"""Marque du dossier AP-P prioritaire, marque de l’article pour AP-M."""
+		self.articles["AP-P"].brand = "Autre"
+		self.articles["AP-M"].brand = marque_article
+		self.source[DOSSIER][P].marque_document = "ecoPurium"
+		self.source["Brand"] = {nom: frappe._dict(doctype="Brand", name=nom, image=image)
+			for nom, image in (("ecoPurium", eco), ("AquaJad", aqua))}
+		self.tables["Brand"] = {n: frappe._dict(b, image="") for n, b in self.source["Brand"].items()}
+		self.avant = copy.deepcopy(self.tables)
+		self.site.local.site = "dev"
+		self.tables, cible = self.source, self.tables
+		F._chemin(LOGO).write_bytes(b"logo")
+		self.paquet = self.racine / "lot-marques"
+		R.exporter(self.paquet, ["AP-P", "AP-M"])
+		self.site.local.site = "copie"
+		self.tables = cible
+
+	def test_logo_partage_renomme_et_logo_hors_galerie_avant_diagnostic_puis_relance(self):
+		self._logos()
+		paquet = F.lire(self.paquet)
+		self.assertEqual(set(paquet["fichiers"]), {PDF, IMAGE, LOGO})
+		self.assertEqual((self.paquet / paquet["fichiers"][LOGO]["sha256"]).read_bytes(), b"logo")
+		F._chemin(LOGO).write_bytes(b"logo")
+		self.tables["Brand"]["AquaJad"].image = LOGO
+		apercu = R.importer(self.paquet)
+		self.assertEqual(apercu["logos"], {"ecoPurium": "logo à poser", "AquaJad": "logo identique"})
+		self.assertEqual(self.ecritures, 0)
+		self.assertFalse(self.tables["Brand"]["ecoPurium"].image)
+		self.assertEqual(apercu["copies"], 2)
+		verifier = R._verifier
+
+		def diagnostic(*args):
+			image = self.tables[DOSSIER][AUTRE].images[0]["image"]
+			self.assertNotEqual(image, IMAGE)
+			self.assertEqual(self.tables["Brand"]["ecoPurium"].image, image)
+			self.assertEqual(F._chemin(image).read_bytes(), b"photo")
+			pieces = self._liste("File", {"attached_to_doctype": "Brand"})
+			self.assertEqual([(r.attached_to_name, r.attached_to_field, r.file_url) for r in pieces],
+				[("ecoPurium", "image", image)])
+			verifier(*args)
+
+		with patch.object(R, "_verifier", side_effect=diagnostic) as controle:
+			self.assertEqual(R.importer(self.paquet, 1), dict(apercu, applique=True))
+			controle.assert_called_once()
+		avant = self.ecritures
+		relance = R.importer(self.paquet, 1)
+		self.assertTrue(relance["deja_applique"])
+		self.assertEqual(relance["logos"], dict.fromkeys(apercu["logos"], "logo identique"))
+		self.assertEqual(self.ecritures, avant)
+
+	def test_une_marque_deux_dossiers_un_seul_logo_prive_et_annulation(self):
+		self._logos(eco=LOGO, marque_article="ecoPurium")
+		bilan = R.importer(self.paquet, 1)
+		self.assertEqual(bilan["logos"], {"ecoPurium": "logo à poser"})
+		self.assertEqual(self.tables["Brand"]["ecoPurium"].image, LOGO)
+		pieces = self._liste("File", {"file_url": LOGO})
+		self.assertEqual([(r.attached_to_doctype, r.attached_to_field, r.is_private) for r in pieces],
+			[("Brand", "image", 1)])
+		self.site.db.rollback()
+		self.assertEqual(self.tables, self.avant)
+		self.assertFalse(F._chemin(LOGO).exists())
+
+	def test_logo_identique_sous_un_autre_nom_sans_recopie(self):
+		self._logos(eco=None)
+		ancienne = "/private/files/existant.png"
+		F._chemin(ancienne).write_bytes(b"logo")
+		self.tables["Brand"]["AquaJad"].image = ancienne
+		self.assertEqual(R.importer(self.paquet, 1)["logos"], {"AquaJad": "logo identique"})
+		self.assertEqual(self.tables["Brand"]["AquaJad"].image, ancienne)
+		self.assertFalse(F._chemin(LOGO).exists())
+		self.assertFalse(self._liste("File", {"attached_to_doctype": "Brand"}))
+
+	def test_logo_identique_sous_un_autre_nom_dans_le_contexte_de_version(self):
+		mere = self.source[DOCUMENT][MERE]
+		ctx = json.loads(mere.contexte_json)
+		ctx["logo"] = LOGO
+		mere.update(contexte_json=json.dumps(ctx), empreinte_context=R._empreinte(ctx))
+		self._logos(eco=LOGO, aqua=None)
+		ancienne = "/private/files/existant.png"
+		F._chemin(ancienne).write_bytes(b"logo")
+		self.tables["Brand"]["ecoPurium"].image = ancienne
+		self.tables["File"]["logo"] = frappe._dict(file_url=ancienne, is_private=1, file_name="existant.png",
+			attached_to_doctype="Brand", attached_to_name="ecoPurium", attached_to_field="image")
+		bilan = R.importer(self.paquet, 1)
+		v = self.tables[DOCUMENT][bilan["correspondance"][MERE]]
+		self.assertEqual(json.loads(v.contexte_json)["logo"], ancienne)
+		self.assertFalse(F._chemin(LOGO).exists())
+		self.assertTrue(R.importer(self.paquet, 1)["deja_applique"])
+
+	def test_rattachement_de_marque_preexistant_avec_autre_nom_de_fichier(self):
+		self._logos(eco=LOGO, aqua=None)
+		F._chemin(LOGO).write_bytes(b"logo")
+		self.tables["File"]["ancien"] = frappe._dict(file_url=LOGO, is_private=1, file_name="ancien.png",
+			attached_to_doctype="Brand", attached_to_name="ecoPurium", attached_to_field="image")
+		R.importer(self.paquet, 1)
+		self.assertEqual(self.tables["Brand"]["ecoPurium"].image, LOGO)
+		self.assertEqual(len(self._liste("File", {"file_url": LOGO})), 1)
+
+	def test_logo_absent_du_disque_md5_requis_et_disque_prioritaire(self):
+		self._logos(eco=None)
+		self.tables["Brand"]["AquaJad"].image = LOGO
+		with self.assertRaisesRegex(ValueError, "AquaJad"):
+			R.importer(self.paquet)
+		self.tables["File"]["ancien"] = frappe._dict(file_url=LOGO, is_private=1, content_hash=F.get_content_hash(b"x"))
+		with self.assertRaisesRegex(ValueError, "AquaJad"):
+			R.importer(self.paquet)
+		self.tables["File"]["bon"] = frappe._dict(file_url=LOGO, is_private=1, content_hash=F.get_content_hash(b"logo"))
+		self.assertEqual(R.importer(self.paquet)["logos"], {"AquaJad": "logo identique"})
+		F._chemin(LOGO).write_bytes(b"different")
+		with self.assertRaisesRegex(ValueError, "AquaJad"):
+			R.importer(self.paquet)
+		self.assertEqual(self.ecritures, 0)
+
+	def test_marque_absente_ou_autre_logo_refuse_tout_le_lot_avant_ecriture(self):
+		self._logos()
+		for absent in (False, True):
+			with self.subTest(absent=absent):
+				if absent:
+					del self.tables["Brand"]["ecoPurium"]
+				else:
+					self.tables["Brand"]["ecoPurium"].image = IMAGE
+				self.avant = copy.deepcopy(self.tables)
+				for action in (0, 1):
+					with self.assertRaisesRegex(ValueError, "ecoPurium"):
+						R.importer(self.paquet, action)
+				self.assertEqual(self.ecritures, 0)
+				self.assertEqual(self.tables, self.avant)
+				self.assertFalse(F._chemin(LOGO).exists())
+
+	def test_sans_marque_ou_sans_logo_aucune_action(self):
+		self._logos(eco="", marque_article="")
+		self.tables["Brand"]["ecoPurium"].image = IMAGE
+		self.assertEqual(R.importer(self.paquet, 1)["logos"], {})
+		self.assertEqual(self.tables["Brand"]["ecoPurium"].image, IMAGE)
+		self.assertFalse(self._liste("File", {"attached_to_doctype": "Brand"}))
+
+	def test_marque_de_l_article_modifiee_depuis_apercu(self):
+		self._logos()
+		self.assertEqual(R.importer(self.paquet)["logos"]["AquaJad"], "logo à poser")
+		self.articles["AP-M"].brand = "Autre"
+		with self.assertRaisesRegex(ValueError, "AquaJad"):
+			R.importer(self.paquet, 1)
+		self.assertEqual(self.ecritures, 0)
+
 	def test_export_prive_et_apercu_sans_ecriture(self):
 		self.assertEqual(self.export["versions"], {"AP-M": 1, "AP-P": 1})
 		self.assertEqual(self.paquet.stat().st_mode & 0o077, 0)
@@ -264,6 +416,7 @@ class TestReport(unittest.TestCase):
 		self.assertEqual(self.tables[DOCUMENT][suite["correspondance"][SUIVANTE]].source_fr, nom)
 
 	def test_echec_final_annule_les_deux_dossiers_et_les_fichiers(self):
+		self._logos()
 		self.diagnostic_incorrect = True
 		with self.assertRaisesRegex(ValueError, "Diagnostic"):
 			R.importer(self.paquet, 1)

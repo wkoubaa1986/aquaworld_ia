@@ -132,21 +132,32 @@ def lire(chemin):
 	return paquet
 
 
-def _disponible(url, sha, md5, reserves):
+def _contenu_compatible(url, sha, md5, *, accepter_libre):
 	"""Une retouche en place peut laisser d’anciens MD5 sur les fiches File d’une même photo."""
-	if url in reserves:
-		return False
 	p = _chemin(url)
 	lignes = frappe.get_all("File", filters={"file_url": url}, fields=["file_url", "content_hash", "is_private"])
 	if any(r.file_url != url or bool(r.is_private) != url.startswith("/private/") for r in lignes):
 		return False
 	if p.exists():
-		return _sha(p) == sha
+		return p.is_file() and _sha(p) == sha
 	# Une copie de base peut contenir les fiches sans le fichier correspondant.
-	return not lignes or any(r.content_hash == md5 for r in lignes)
+	return (accepter_libre and not lignes) or any(r.content_hash == md5 for r in lignes)
 
 
-def adresses(chemin, fichiers, noms):
+def _disponible(url, sha, md5, reserves):
+	return url not in reserves and _contenu_compatible(url, sha, md5, accepter_libre=True)
+
+
+def logo_identique(chemin, sha, url):
+	"""Une adresse libre ne prouve pas l’identité du logo déjà renseigné sur la marque."""
+	md5 = get_content_hash((Path(chemin) / sha).read_bytes())
+	try:
+		return _contenu_compatible(url, sha, md5, accepter_libre=False)
+	except (OSError, ValueError):
+		return False
+
+
+def adresses(chemin, fichiers, noms, logos_conserves=None):
 	"""Conserver le chemin si possible. En cas de collision, suffixer sans changer l’espace privé ou public."""
 	resultat = {}
 	for url, f in fichiers.items():
@@ -155,6 +166,12 @@ def adresses(chemin, fichiers, noms):
 		prefixe, nom = url.rsplit("/", 1)
 		nom = re.sub(r"^(?:DOC-P|DPR)-\d{4}-\d+(?=-)", lambda m: noms.get(m[0], m[0]), nom)
 		cible = prefixe + "/" + nom
+		# Le studio compare aussi l’URL du logo dans les versions. Garder celle de la marque si elle est
+		# dans le même espace et ne prend pas l’adresse d’une autre pièce du paquet.
+		logo = (logos_conserves or {}).get(url)
+		if (logo and logo.startswith(prefixe + "/") and (logo == url or logo not in fichiers)
+				and logo not in resultat.values()):
+			cible = logo
 		if not _disponible(cible, sha, md5, resultat.values()):
 			cible = f"{prefixe}/report-{sha[:24]}-{hashlib.sha256(url.encode()).hexdigest()[:12]}{Path(nom).suffix}"
 			if not _disponible(cible, sha, md5, resultat.values()):
@@ -218,6 +235,9 @@ def installer(chemin, fichiers, noms, destinations, liens, appliquer):
 		if not attendus and not existants:
 			attendus = [(DOSSIER, noms[f["dossier"]], "", f["nom"])]
 		for dt, parent, champ, nom in (Counter(attendus) - existants).elements():
+			# Comme le hook Attach Image, reconnaître le lien de la marque même si son libellé a changé.
+			if dt == "Brand" and any(lien[:3] == (dt, parent, champ) for lien in existants):
+				continue
 			bilan["rattachements"] += 1
 			if appliquer:
 				piece = frappe.get_doc({"doctype": "File", "file_name": nom, "file_url": cible,
