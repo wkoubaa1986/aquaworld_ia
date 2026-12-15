@@ -66,7 +66,9 @@ def bilan_des_fiches(lignes: list[dict]) -> dict:
 	b = {"variantes": len(lignes), "hors": 0, "sans_fiche": 0, "a_actualiser": 0, "pretes": 0, "validees": 0, "avec_points": 0}
 	for l in lignes:
 		f = l.get("fiche")
-		if hors_de_la_fiche(l):
+		if l.get("protegee"):
+			b["validees"] += 1
+		elif hors_de_la_fiche(l):
 			b["hors"] += 1
 		elif not f:
 			b["sans_fiche"] += 1
@@ -84,7 +86,8 @@ def bilan_des_fiches(lignes: list[dict]) -> dict:
 
 def a_produire(lignes: list[dict]) -> list[dict]:
 	"""Les variantes dont la fiche est à créer ou à actualiser, dans l'ordre du dossier."""
-	return [l for l in lignes if not hors_de_la_fiche(l) and (not l.get("fiche") or l["fiche"].get("a_actualiser"))]
+	return [l for l in lignes if not l.get("protegee") and not hors_de_la_fiche(l)
+		and (not l.get("fiche") or l["fiche"].get("a_actualiser"))]
 
 
 def _configuration(ligne: dict) -> set:
@@ -259,6 +262,8 @@ def variantes_demandees(lignes: list[dict], demande) -> tuple[list[dict], str]:
 			raise Introuvable(("Je ne reconnais pas la variante « %s »." % morceau.strip()) if not exactes else
 			                  ("« %s » désigne %d variantes : précisez par la référence (%s…)."
 			                   % (morceau.strip(), len(exactes), ", ".join(l["article"] for l in exactes[:4]))))
+		if exactes[0].get("protegee"):
+			raise Introuvable("Cette variante est protégée comme modèle. Choisissez une autre variante.")
 		if exactes[0] not in choisies:
 			choisies.append(exactes[0])
 	if not choisies:

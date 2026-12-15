@@ -312,6 +312,8 @@ def normaliser(data, contexte):
 			raise ValueError("Liste documentaire invalide : " + cle)
 	for s in data.get("sections", []):
 		out["sections"].append(rubrique(s, portee))
+		if contexte.get("variante") and s.get("origine"):
+			out["sections"][-1]["origine"] = texte(s["origine"], 200)
 	for c in data.get("caracteristiques", []):
 		out["caracteristiques"].append(
 			{

@@ -126,6 +126,8 @@ MAX_VARIANTES_LISTEES = 48
 def _etat_fiche(ligne: dict) -> str:
 	"""L'état d'une fiche de variante, dans les mots de la colonne « État » de l'écran."""
 	fiche = ligne.get("fiche")
+	if ligne.get("protegee"):
+		return "variante modèle protégée"
 	if M.hors_de_la_fiche(ligne):
 		return "hors de la fiche du produit"
 	if not fiche:
@@ -182,6 +184,8 @@ def voir_dossier(dossier: str) -> dict:
 		"preparation": {
 			"variantes_cochees": len(d.variantes or []), "documents_sources": len(d.sources or []),
 			"photos": len(d.images or []), "consignes_de_redaction": bool((d.consignes or "").strip()),
+			"variante_modele": d.get("variante_modele") or None,
+			"consignes_variantes": bool((d.get("consignes_variantes") or "").strip()),
 			"en_tete_des_pdf": d.entete or None,
 			"connaissances_generales_autorisees": bool(cint(d.connaissances_generales)),
 		},

@@ -599,6 +599,7 @@ class DocumentsProduit {
     this.layouts=typeof this.data.dossier.mises_en_page==='string'?JSON.parse(this.data.dossier.mises_en_page||'{}'):(this.data.dossier.mises_en_page||{});
     this.plans=typeof this.data.dossier.plans==='string'?JSON.parse(this.data.dossier.plans||'{}'):(this.data.dossier.plans||{});
     const d=this.data.dossier, selected=new Set(d.variantes.map(v=>v.article)),versions=this.documentsActifs(),manuel=this.activeTab==='manuel';
+    const modeles=this.data.documents.filter(v=>v.variante&&v.langue==='fr'&&v.type_document===DP_TYPES.fiche&&v.statut==='Validé');
     const c=this.data.couts_ia,total=c?dpMoney(c.total):'';
     this.root.html(`<div class="dp-top"><div><a href="/app/documents-produit" class="dp-muted">← Tous les dossiers</a><h2>${dpEsc(d.titre)}</h2><div class="dp-sub"><a href="/app/item/${encodeURIComponent(d.article)}">${dpEsc(d.article)}</a> · ${dpEsc(this.data.contexte.marque_document||this.data.contexte.article.brand)} · français de référence${c?` · coût IA du dossier : ${total}`:''}</div></div>
       <div class="dp-actions"><button class="btn btn-default btn-sm dp-guide">Guide</button></div></div>
@@ -618,6 +619,18 @@ class DocumentsProduit {
       <div class="dp-card dp-plan-card"></div>
       <div class="dp-card"><div class="dp-actions dp-card-head"><h3>Variantes couvertes <span class="dp-muted dp-variant-count"></span></h3><input class="form-control input-sm dp-search" placeholder="Filtrer…" style="max-width:220px"><button class="btn btn-xs btn-default" data-select-all="1">Toutes</button><button class="btn btn-xs btn-default" data-select-all="0">Aucune</button></div>
       <div class="dp-variants">${this.variantTable(selected)}</div></div>
+      ${!manuel&&this.data.variantes.length&&Object.hasOwn(d,'variante_modele')?`
+      <div class="dp-card"><h3>Rédaction des fiches de variantes</h3>
+        <label class="dp-label" for="dp-modele">Variante modèle</label>
+        <select id="dp-modele" class="form-control dp-modele">
+          <option value="">Sans modèle</option>
+          ${modeles.map(v=>`<option value="${dpEsc(v.name)}" ${v.name===d.variante_modele?'selected':''}>${dpEsc(v.variante)} · v${v.numero} · ${dpEsc(v.name)}</option>`).join('')}
+        </select>
+        <p class="dp-muted">Validez une fiche de variante pour la choisir ici. Sa version reste protégée. Seule sa forme guide les autres fiches, titre et légendes compris. Chaque variante garde ses propres données.</p>
+        <label class="dp-label" for="dp-consignes-variantes">Consignes des variantes</label>
+        <textarea id="dp-consignes-variantes" class="form-control dp-consignes-variantes" rows="3" placeholder="Par exemple, rédiger les spécificités en un paragraphe.">${dpEsc(d.consignes_variantes||'')}</textarea>
+        <p class="dp-muted">Modifier ces réglages entraîne une nouvelle rédaction IA des autres variantes lors de leur actualisation. La fiche du produit reste intacte.</p>
+      </div>`:''}
       <div class="dp-card"><div class="dp-actions dp-card-head"><h3>Sources <span class="dp-muted">manuels PDF, photos de pages</span></h3><button class="btn btn-default btn-sm dp-upload-source">Ajouter un document</button><button class="btn btn-default btn-sm dp-existing">Documents déjà liés aux articles</button></div>
       <div class="dp-sources">${d.sources.map((s,i)=>`<div class="dp-sources-row" data-index="${i}"><div>S${i+1} · <a href="${dpUrl(s.fichier)}" target="_blank" rel="noopener">${dpEsc(s.fichier.split('/').pop())}</a>${/\.pdf$/i.test(s.fichier)?` <button class="btn btn-xs btn-default dp-page" data-index="${i}">Illustrer avec une page</button>`:''}</div><input class="form-control input-sm dp-pages" value="${dpEsc(s.pages)}" placeholder="Pages (ex. 1-4,7)" title="Pages utiles, 40 au maximum par PDF"><select class="form-control input-sm dp-source-scope" title="Variante concernée">${this.scopeOptions(s.article)}</select><button class="btn btn-xs btn-default dp-remove-source" data-index="${i}" title="Retirer">×</button></div>`).join('')||'<p class="dp-muted">Aucune source. Sans PDF de référence, l’IA part des données de l’article.</p>'}</div></div>
       <div class="dp-card dp-photo-section"><div class="dp-actions dp-card-head"><h3>Photos du produit et des variantes <span class="dp-photo-count dp-muted" role="status"></span></h3><button class="btn btn-primary btn-sm dp-choose-images">Choisir les photos des articles</button><button class="btn btn-default btn-sm dp-upload-image">Importer des photos</button></div>
@@ -704,6 +717,7 @@ class DocumentsProduit {
   configValues() {
     const d=this.data.dossier;
     return {mises_en_page:this.layouts||{},plans:this.plansPropres(),marque_document:this.root.find('.dp-brand').val()||'',logo_marque_avec_entete:this.root.find('.dp-brand-with-header').prop('checked')?1:0,entete:this.root.find('.dp-letterhead').val()||'',consignes:this.root.find('.dp-consignes').val()||'',connaissances_generales:this.root.find('.dp-connaissances').prop('checked')?1:0,...(this.root.find('.dp-categories').length?{categories_caracteristiques:dpLireCategories(this.root.find('.dp-categories').val()).join('\n')}:{}),variantes:this.root.find('.dp-variants .dp-variant input:checked').map((_,el)=>({article:el.value})).get(),
+      ...(this.root.find('.dp-modele').length?{variante_modele:this.root.find('.dp-modele').val()||'',consignes_variantes:this.root.find('.dp-consignes-variantes').val()||''}:{}),
       sources:this.root.find('.dp-sources-row').map((_,el)=>{const z=$(el),s=d.sources[+z.attr('data-index')];return {fichier:s.fichier,pages:z.find('.dp-pages').val(),article:z.find('.dp-source-scope').val()};}).get(),
       images:this.root.find('.dp-image').map((_,el)=>{const z=$(el),im=d.images[+z.attr('data-index')];return {image:im.image,legende:z.find('.dp-caption').val(),article:z.find('.dp-image-scope').val()};}).get()};
   }
@@ -867,7 +881,7 @@ class DocumentsProduit {
     const choixCategories=[...new Set([...categories,...c.caracteristiques.map(s=>s.categorie||'').filter(Boolean)])];
     const info=this.data.documents.find(v=>v.name===doc.name),scope=(value)=>doc.variante?`<option value="">Repris de la fiche du produit</option><option value="${dpEsc(doc.variante)}" ${value===doc.variante?'selected':''}>Propre à cette variante</option>`:`<option value="">Toute la gamme</option>${ctx.variantes.map(v=>`<option value="${dpEsc(v.name)}" ${value===v.name?'selected':''}>${dpEsc(v.name)}</option>`).join('')}`;
     z.html(`<div class="dp-actions"><span class="dp-badge">${dpEsc(doc.libelle_langue)} · version ${doc.numero} · ${dpEsc(doc.statut)}</span>${doc.langue==='fr'?'<button class="btn btn-default btn-sm dp-translate">Traduire</button>':''}<button class="btn btn-default btn-sm dp-apercu" title="Compose le document avec vos modifications en cours, sans rien enregistrer ni appel IA">Aperçu</button><button class="btn btn-default btn-sm dp-pdf">Générer le PDF</button><button class="btn btn-primary btn-sm dp-validate">Valider et générer le PDF</button>${[['pdf','Télécharger le PDF'],['source_latex','Source LaTeX'],['archive_latex','LaTeX et images (ZIP)']].filter(([k])=>doc[k]).map(([k,label])=>`<a class="btn btn-default btn-sm" href="${dpUrl(doc[k])}" target="_blank" rel="noopener">${label}</a>`).join('')}</div>
-      ${info?.a_actualiser?`<div class="dp-warning" style="margin:12px 0">${doc.variante?'À actualiser : la fiche du produit, la variante, ses photos, leurs observations ou la version française ont changé depuis cette version. Utilisez « Créer / actualiser les fiches » dans « Fiches par variante ».':'À actualiser : la marque, la présentation, les articles, les sources ou la version française ont changé depuis cette version.'}</div>`:''}
+      ${info?.a_actualiser?`<div class="dp-warning" style="margin:12px 0">À actualiser · ${dpEsc(info.raison_actualisation)}. ${dpEsc(info.actualisation)}.</div>`:''}
       ${doc.variante?'<div class="dp-sub" style="margin-top:8px">Fiche d’une variante : ce qui est « Repris de la fiche du produit » est remplacé à chaque actualisation — corrigez-le dans la fiche du produit. Ce qui est « Propre à cette variante » est conservé tant que la variante, ses photos et leurs observations ne changent pas.</div>':''}
       <div class="dp-sub" style="margin-top:8px">${doc.source_fr?`Traduction de la version française <a href="#" class="dp-source-fr">${dpEsc(doc.source_fr)}</a> · `:''}En-tête : ${dpEsc(ctx.entete?.nom||'Logo de la marque')} · Marque : ${dpEsc(ctx.marque_document||ctx.article.brand||'Non renseignée')}</div>
       ${(ctx.marque_document||ctx.article.brand||'')!==(this.data.contexte.marque_document||this.data.contexte.article.brand||'')?'<div class="dp-warning" style="margin-top:10px">Pour utiliser la marque sélectionnée, rédigez une nouvelle version (étape Rédiger).</div>':''}
@@ -1184,7 +1198,8 @@ class DocumentsProduit {
     const c=JSON.parse(JSON.stringify(this.current.contenu)),z=this.root.find('.dp-editor');
     c.titre=z.find('.dp-title').val();c.resume=z.find('.dp-summary').val();
     const g=z.find('.dp-gamme');if(g.length){const texteGamme=g.val().trim();if(texteGamme)c.gamme=texteGamme;else delete c.gamme;}
-    c.sections=z.find('.dp-section').map((_,el)=>{const q=$(el),s={titre:q.find('.dp-section-name').val(),texte:q.find('.dp-section-text').val(),article:q.find('.dp-section-scope').val(),source:q.find('.dp-section-source').val()};if(q.find('.dp-section-break').hasClass('active'))s.saut_page=1;
+    c.sections=z.find('.dp-section').map((i,el)=>{const q=$(el),s={titre:q.find('.dp-section-name').val(),texte:q.find('.dp-section-text').val(),article:q.find('.dp-section-scope').val(),source:q.find('.dp-section-source').val()};if(q.find('.dp-section-break').hasClass('active'))s.saut_page=1;
+      if(c.sections[i]?.origine)s.origine=c.sections[i].origine;
       const im=q.find('.dp-section-image');if(im.length){const g=im.attr('data-graphe');if(g)s.graphe=JSON.parse(g);else s.image=im.attr('data-image');const pos=im.find('.dp-si-position').val()||'droite';s.image_position=pos;s.image_largeur=Math.max(20,Math.min(['droite','gauche'].includes(pos)?60:100,Math.round(Number(im.find('.dp-si-largeur').val())||40)));s.image_legende=im.find('.dp-si-legende').val();}
       const rows=q.find('.dp-st tr');if(rows.length){s.tableau=rows.map((_,tr)=>[$(tr).find('input').map((_,inp)=>inp.value).get()]).get();const pos=q.find('.dp-st-position').val()||'dessous';if(pos!=='dessous')s.tableau_position=pos;const tl=q.find('.dp-st-largeur');if(tl.length&&['droite','gauche'].includes(pos))s.tableau_largeur=Math.max(30,Math.min(70,Math.round(Number(tl.val())||50)));}
       return s;}).get();
@@ -1232,11 +1247,12 @@ class DocumentsProduit {
   // ---------------------------------------------------------------- fiches par variante (12/11/2026)
   async ouvrirVariante(article) {
     // La fiche d'une variante s'ouvre dans l'éditeur de l'étape Relire, à la place de celle du produit (null : retour).
-    if(this.dirty)await this.saveDocument();
+    if(this.dirty)await this.saveDocument();await this.saveConfig();
     this.varianteActive=article||null;this.current=null;this.fvOuvert=true;this.rendre();
     if(article)this.root.find('.dp-versions-card')[0]?.scrollIntoView({behavior:'smooth',block:'start'});
   }
   etatFiche(l) {
+    if(l.protegee)return {cle:'validee',txt:'Variante modèle protégée'};
     if(!l.couverte)return {cle:'hors',txt:'Hors de la fiche du produit',aide:'Cette variante n’était pas cochée quand la fiche du produit a été rédigée : créez une nouvelle fiche du produit.'};
     if(!l.fiche)return {cle:'creer',txt:'À créer'};
     if(l.fiche.a_actualiser)return {cle:'actualiser',txt:'À actualiser'};
@@ -1269,9 +1285,15 @@ class DocumentsProduit {
       window.open('/api/method/'+DP_API+'telecharger_fiches_variantes?name='+encodeURIComponent(this.name));
     });
     z.find('.dp-fv-photos').on('click',()=>this.ouvrirObservations());
-    z.find('.dp-fv-creer').on('click',()=>{
+    z.find('.dp-fv-creer').on('click',async()=>{
+      if(JSON.stringify(this.configValues())!==this.lastConfig){
+        if(this.dirty)await this.saveDocument();
+        await this.saveConfig(true);
+        return frappe.msgprint('La préparation a changé. Vérifiez les fiches à actualiser avant de relancer.');
+      }
       if(!r.mere)return frappe.msgprint('Créez d’abord la fiche technique du produit (étape Rédiger).');
-      const choisies=cochees(),aFaire=r.lignes.filter((l,i)=>['creer','actualiser'].includes(etats[i].cle)).map(l=>l.article);
+      const choisies=cochees().filter(a=>!r.lignes.find(l=>l.article===a)?.protegee),aFaire=r.lignes.filter((l,i)=>['creer','actualiser'].includes(etats[i].cle)).map(l=>l.article);
+      if(!choisies.length&&cochees().length)return frappe.msgprint('La variante modèle est protégée. Choisissez une autre variante.');
       const lectures=nonLues?` ${nonLues} photo${nonLues>1?'s':''} pas encore lue${nonLues>1?'s':''} le ser${nonLues>1?'ont':'a'} d’abord (un appel IA par photo, une seule fois).`:'';
       if(choisies.length){
         const aJour=choisies.filter(a=>!aFaire.includes(a)&&r.lignes.find(l=>l.article===a)?.fiche);

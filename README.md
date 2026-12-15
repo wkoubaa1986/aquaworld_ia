@@ -762,12 +762,39 @@ travail — et de payer deux fois l’IA — est toujours le même :
    corriger une observation fausse : une erreur de lecture se retrouverait dans la fiche de la variante.
 5. **Essayer sur deux ou trois variantes bien différentes** avant toute la gamme. Un appel IA par variante : une
    consigne mal comprise se voit sur trois fiches, pas sur quarante-cinq.
-6. **Relire l’essai, corriger au bon endroit, puis créer les autres fiches.** Ce qui vaut pour toute la gamme se
-   corrige dans la fiche du produit (toutes les fiches de variante suivent, sans nouvel appel à l’IA) ; ce qui est
-   propre à une variante se corrige dans sa fiche (« Propre à cette variante »).
+6. **Relire l’essai et corriger au bon endroit.** Corrigez la gamme dans la fiche du produit et les particularités
+   dans la variante. Pour guider la rédaction des autres fiches, validez la variante de référence et sélectionnez
+   cette version dans **Préparer** sous **Variante modèle**.
 7. **Valider les fiches prêtes** : le PDF de chacune est joint à l’article de sa variante.
 
 Pour un produit sans variante, le parcours s’arrête après la validation : PDF, puis traduction si besoin.
+
+### Choisir une variante modèle et actualiser les fiches (v0.65.0)
+
+Dans **Fiche technique**, étape **Préparer**, choisissez sous **Variante modèle** une fiche française validée
+d’une variante cochée. Vérifiez le numéro de version, puis enregistrez. Une correction ultérieure crée une
+autre version. Pour l’utiliser, validez-la et sélectionnez-la à son tour. Le lot laisse la variante choisie
+intacte, même en cas de réécriture forcée. **Sans modèle** rétablit le fonctionnement habituel.
+
+L’exemple guide le titre court, le résumé, la forme des spécificités, les rubriques adaptées, les lignes du
+tableau pertinentes et les légendes. Chaque variante doit justifier ses propres valeurs. Les nombres de l’exemple
+ne constituent jamais une preuve. La référence suivie d’un tiret long est ajoutée au titre. Chaque photo reçoit
+une légende de huit mots maximum, sans marque ni chiffre. Sans modèle, la légende vient de la lecture de la photo,
+et le titre réunit la référence, le nom et la marque. Le titre et les légendes restent modifiables à la relecture.
+
+Gardez les **Consignes de rédaction** pour la fiche du produit et le manuel. Utilisez **Consignes des variantes**
+pour les règles propres à ces fiches. Le plan impose les rubriques du produit. La présentation règle la position
+des photos, le logo et le QR code. Changer les consignes des variantes ou le modèle laisse la fiche mère intacte
+et entraîne une rédaction IA par autre variante lors de son actualisation. La lecture des photos manquantes
+peut ajouter des appels. Une correction d’une seule variante reste locale tant qu’elle ne sert pas de modèle.
+
+L’étape **Relire et produire** explique pourquoi une version est à actualiser. La seule validation de la mère
+permet une reprise sans rédaction IA. Le titre corrigé reste en place, chaque légende suit le contenu de sa photo
+et une rubrique adaptée puis renommée garde sa place. Un changement des rubriques ou caractéristiques communes,
+des données de la variante, des photos ou des observations peut nécessiter une nouvelle rédaction.
+Dans l’aperçu du lot MCP, vérifiez la fiche mère avant le lancement. Si elle porte des corrections, le lot
+demande une confirmation explicite avec `forcer=1` pour la réécrire. Les anciennes versions à partir de la deuxième
+sont protégées par précaution. Pour conserver la mère, lancez uniquement les variantes déjà couvertes.
 
 **L’assistant suit cette méthode pour le dossier ouvert.** À chaque question, le serveur calcule où en est le dossier
 (`assistant/methode.py`) : les étapes faites, celle « à faire maintenant », ce qu’il faut y faire. À « guide-moi »,
@@ -1184,14 +1211,14 @@ commandes : **Créer / actualiser les fiches**, **Valider les fiches prêtes**, 
 - La partie commune est la dernière fiche technique française du produit, reprise SANS IA (`partie_commune`) :
   rubriques et caractéristiques de toute la gamme (portée vide ou référence du parent) ou de cette variante. Mêmes
   phrases et mêmes chiffres d’une fiche à l’autre.
-- Les spécificités viennent d’UN appel IA par variante (`requete_specificites`, `SYSTEME`) : présentation adaptée et
+- Sans modèle, les spécificités viennent d’UN appel IA par variante (`requete_specificites`, `SYSTEME`) : présentation adaptée et
   rubrique « Spécificités de ce modèle » (titre imposé), d’après ses attributs, sa description et les observations de
   ses photos. Garde-fous : une caractéristique ne vient que de l’article de la variante, jamais d’une photo ; un
   attribut n’est pas répété en caractéristique ; un nombre absent des données, ou une mention de conformité (CE, NSF,
   ISO…) absente des données de l’article, ajoute un point à vérifier, qui bloque la validation ; l’IA ne signale en
   point à vérifier que les contradictions entre l’article et ses photos (« robinet trèfle » contre col de cygne).
-- Présentation : titre = nom de la variante (plus de référence sous le titre depuis le 16/11/2026), ses propres photos (image de l’article et
-  pièces jointes image, huit au plus, vue de face ou d’ensemble d’abord — elles ne passent pas par les vingt photos
+- Présentation sans modèle avec le titre composé de la référence, du nom et de la marque, ses propres photos (image de l’article et
+  pièces jointes image, douze au plus, vue de face ou d’ensemble d’abord — elles ne passent pas par les vingt photos
   du dossier), bloc « Référence et configuration » à la place du tableau des variantes, plus de colonne « Modèles
   concernés ». Avec la disposition de galerie par défaut du dossier, les autres photos passent en grille de deux ou
   trois colonnes (`mise_en_page_variante`) ; une disposition choisie est respectée.
@@ -1205,9 +1232,9 @@ corrigée n’est plus relue, et les fiches qui montrent la photo passent « à 
 
 **Portée dans une fiche de variante** : « Repris de la fiche du produit » (clé `article` vide) est remplacé à chaque
 actualisation — on le corrige dans la fiche du produit ; « Propre à cette variante » (`article` = la variante :
-spécificités, ajouts et corrections) est conservé tant que la variante, ses photos et leurs observations n’ont pas
-changé (`reprendre_specificites`), points résolus compris. Actualiser après une modification de la seule fiche du
-produit ne fait donc aucun appel IA. Cocher une fiche à jour puis relancer fait réécrire ses spécificités.
+spécificités, ajouts et corrections) est conservé avec ses points résolus quand les données de rédaction restent
+identiques (`reprendre_specificites`). Cocher une fiche à jour puis relancer fait réécrire ses spécificités,
+sauf pour la variante modèle.
 
 **À actualiser** : `empreinte_variante` (version de la fiche du produit et son statut, variante, photos,
 observations) est rangée sur la version (`Document Produit.empreinte_variante`, avec `variante` et `version_mere`).

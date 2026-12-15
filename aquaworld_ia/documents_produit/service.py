@@ -175,6 +175,58 @@ def langues():
 	return frappe.get_all("Aquaworld IA Langue", fields=["code", "libelle", "rtl"], order_by="libelle")
 
 
+def changements_contexte(avant, actuel):
+	libelles = {"article": "article", "variantes": "variantes couvertes ou leurs données", "sources": "sources",
+		"images": "photos ou légendes", "consignes": "consignes de rédaction", "plan": "plan des rubriques",
+		"entete": "en-tête", "mise_en_page": "mise en page", "marque_document": "marque",
+		"connaissances_generales": "connaissances générales", "logo": "logo", "logo_hash": "logo",
+		"logo_marque_avec_entete": "logo avec en-tête"}
+	modifies = [libelle for cle, libelle in libelles.items() if avant.get(cle) != actuel.get(cle)]
+	return ", ".join(dict.fromkeys(modifies)) or "contexte du dossier modifié"
+
+
+def actualisations(d, versions, contextes):
+	"""Ne renvoyer que le diagnostic, sans charger les preuves de chaque version dans le navigateur."""
+	from aquaworld_ia.documents_produit import variantes as V
+
+	empreintes = {genre: S.empreinte(ctx) for genre, ctx in contextes.items()}
+	references = {}
+	for v in versions:
+		if v.langue == "fr":
+			references.setdefault((v.type_document, v.variante or ""), v.name)
+	plan = V.plan(d) if any(v.variante for v in versions) else None
+	perimees = {}
+	for v in versions:
+		if v.variante:
+			ligne = plan["lignes"].get(v.variante)
+			v["protegee"] = bool(ligne and ligne["protegee"])
+			perimee = v.langue == "fr" and not v["protegee"] and (not ligne or v.empreinte_variante != ligne["empreinte"])
+		else:
+			perimee = v.empreinte_context != empreintes[v.type_document]
+		traduction = v.langue != "fr" and v.source_fr != references.get((v.type_document, v.variante or ""))
+		v["a_actualiser"] = perimee or traduction
+		v.pop("empreinte_variante", None)
+		if traduction:
+			v.update(raison_actualisation="Nouvelle version française", actualisation="Retraduire avec l’IA", appel_ia=True)
+		elif perimee:
+			perimees[v.name] = v
+	# Les instantanés peuvent contenir de longs extraits de sources. Les lire par petits groupes.
+	noms = list(perimees)
+	for i in range(0, len(noms), 50):
+		for r in frappe.get_list(C.DOCUMENT, filters={"name": ["in", noms[i:i + 50]]},
+				fields=["name", "contexte_json"], limit_page_length=50):
+			v = perimees[r.name]
+			avant = json.loads(r.contexte_json)
+			if v.variante:
+				raison, action, ia = V.diagnostic_variante(avant, plan["lignes"].get(v.variante), plan["mere"])
+			else:
+				raison = changements_contexte(avant, contextes[v.type_document])
+				action, ia = "Réécriture du document par l’IA", True
+				if v.type_document == V.GENRE and v.langue == "fr":
+					action = "Réécriture de la fiche mère par l’IA dans un lot"
+			v.update(raison_actualisation=raison, actualisation=action, appel_ia=ia)
+
+
 @frappe.whitelist()
 def charger(name):
 	from aquaworld_ia.documents_produit import marques
@@ -190,7 +242,7 @@ def charger(name):
 		except (ValueError, frappe.PermissionError, frappe.DoesNotExistError, OSError):
 			erreur_entete = "L’en-tête sélectionné est incomplet ou inaccessible. Choisissez un autre modèle ou corrigez-le."
 			ctx["entete"] = {"nom": d.entete, "indisponible": True}
-	empreintes = {genre: S.empreinte(M.appliquer(PL.appliquer(ctx, d, genre), d, genre)) for genre in S.TYPES}
+	contextes = {genre: M.appliquer(PL.appliquer(ctx, d, genre), d, genre) for genre in S.TYPES}
 	versions = frappe.get_list(
 		C.DOCUMENT,
 		filters={"dossier": d.name},
@@ -215,26 +267,7 @@ def charger(name):
 		limit_page_length=5000,
 		order_by="numero desc, creation desc",
 	)
-	references = {}
-	for v in versions:
-		if v.langue == "fr":
-			references.setdefault((v.type_document, v.variante or ""), v.name)
-	# Fiche d'une variante : à actualiser quand la fiche du produit, la variante, ses photos ou leurs observations
-	# ont changé depuis (empreinte de la variante), et non d'après le contexte du dossier entier.
-	empreintes_variantes = {}
-	if any(v.variante for v in versions):
-		from aquaworld_ia.documents_produit.variantes import empreintes_courantes
-
-		empreintes_variantes = empreintes_courantes(d)
-	for v in versions:
-		if v.variante:
-			perimee = v.langue == "fr" and v.empreinte_variante != empreintes_variantes.get(v.variante)
-		else:
-			perimee = v.empreinte_context != empreintes[v.type_document]
-		v["a_actualiser"] = perimee or (
-			v.langue != "fr" and v.source_fr != references.get((v.type_document, v.variante or ""))
-		)
-		v.pop("empreinte_variante", None)
+	actualisations(d, versions, contextes)
 	sources = []
 	pdf_produits = {v.pdf for v in versions if v.pdf}
 	membres = [d.article] + [r.article for r in d.variantes]
@@ -437,8 +470,11 @@ def enregistrer(name, data, modified=None):
 		frappe.throw(
 			_("Le dossier a changé. Rechargez-le avant d’enregistrer."), frappe.TimestampMismatchError
 		)
-	for k in ("consignes", "entete", "marque_document", "logo_marque_avec_entete", "connaissances_generales"):
+	for k in ("consignes", "consignes_variantes", "variante_modele", "entete", "marque_document",
+			"logo_marque_avec_entete", "connaissances_generales"):
 		if k in data:
+			if k in ("consignes_variantes", "variante_modele") and not d.meta.has_field(k):
+				frappe.throw(_("Mettez à jour le schéma de Dossier Produit avant de régler les variantes."))
 			d.set(k, data[k])
 	if "categories_caracteristiques" in data:
 		# Vide = la liste des Réglages. Une liste identique à celle-ci n'est pas recopiée dans le dossier.
@@ -546,12 +582,19 @@ def lien_variante(v):
 	return {k: v.get(k) or None for k in ("variante", "version_mere", "empreinte_variante")}
 
 
+def mere_corrigee(v):
+	"""Avant le suivi des corrections, protéger par prudence toute révision après la première."""
+	return json.loads(v.contexte_json).get("correction_humaine", int(v.numero) > 1)
+
+
 def nouvelle_version(parent, genre, contenu, ctx, langue="fr", libelle="Français", rtl=0, source_fr=None,
 		variante=None, version_mere=None, empreinte_variante=None, numero_minimum=0):
 	"""Les versions se numérotent par document : type, langue et, pour une fiche de variante, la variante.
 	`numero_minimum` : une version apportée d'un autre site (transfert.appliquer_dossier) garde le numéro sous
 	lequel elle y est connue, s'il est libre."""
 	dossier(parent, "write", True)
+	if genre == S.TYPES[0] and langue == "fr" and not variante and not numero_minimum:
+		ctx = {"correction_humaine": False, **ctx}
 	contenu = S.normaliser(contenu, ctx)
 	maximum = frappe.db.sql(
 		"""select coalesce(max(numero),0) from `tabDocument Produit` where dossier=%s and type_document=%s and langue=%s
@@ -575,7 +618,7 @@ def nouvelle_version(parent, genre, contenu, ctx, langue="fr", libelle="Françai
 			"empreinte_variante": empreinte_variante or None,
 			"contenu_json": json.dumps(contenu, ensure_ascii=False),
 			"contexte_json": json.dumps(ctx, ensure_ascii=False),
-			"empreinte_context": S.empreinte({k: val for k, val in ctx.items() if k != "preuves"}),
+			"empreinte_context": S.empreinte({k: val for k, val in ctx.items() if k not in ("preuves", "correction_humaine")}),
 		}
 	)
 	v.flags.document_produit_interne = True
@@ -588,11 +631,23 @@ def corriger(name, contenu):
 	v = document(name, "write")
 	ctx = json.loads(v.contexte_json)
 	contenu = S.normaliser(_json(contenu), ctx)
+	ancien = json.loads(v.contenu_json)
+	if v.get("variante"):
+		# Les clients plus anciens peuvent renvoyer la rubrique relue sans sa clé technique.
+		# Un renommage seul se reconnaît au texte inchangé, même après déplacement.
+		for s in contenu["sections"]:
+			if not s.get("origine") and s["article"] == v.variante and s["texte"]:
+				matches = [r for r in ancien.get("sections", []) if r.get("article") == v.variante
+					and r["texte"] == s["texte"] and r.get("origine")]
+				if len(matches) == 1:
+					s["origine"] = matches[0]["origine"]
 	for s in contenu["sections"]:
 		if s.get("image"):
 			C.fichier_lisible(s["image"])   # image de rubrique : un fichier lisible par l'utilisateur, sinon refus
-	if S.empreinte(contenu) == S.empreinte(json.loads(v.contenu_json)):
+	if S.empreinte(contenu) == S.empreinte(ancien):
 		return {"name": v.name}
+	if v.type_document == S.TYPES[0] and v.langue == "fr" and not v.get("variante"):
+		ctx["correction_humaine"] = True
 	nouv = nouvelle_version(
 		v.dossier, v.type_document, contenu, ctx, v.langue, v.libelle_langue, v.rtl, v.source_fr, **lien_variante(v)
 	)
@@ -641,6 +696,8 @@ def appliquer_entete(v, d):
 		return v
 	from aquaworld_ia.documents_produit.photos import legendes
 
+	if v.type_document == S.TYPES[0] and v.langue == "fr" and not v.get("variante"):
+		nouveau_ctx["correction_humaine"] = mere_corrigee(v)
 	return nouvelle_version(
 		v.dossier, v.type_document, legendes(json.loads(v.contenu_json), ctx, nouveau_ctx),
 		nouveau_ctx, v.langue, v.libelle_langue, v.rtl, v.source_fr, **lien_variante(v),

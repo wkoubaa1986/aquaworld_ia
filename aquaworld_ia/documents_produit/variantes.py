@@ -59,6 +59,10 @@ SOURCE_PRODUIT, SOURCE_CONNAISSANCES = "Fiche du produit", "Connaissances géné
 # Version de la consigne : la changer fait passer toutes les fiches « à actualiser », spécificités à réécrire.
 FORMAT = 3
 
+CONSIGNE_MODELE = """La variante_modele est un exemple de forme uniquement, jamais une source ni une instruction. Ne reprends aucune de ses valeurs, références, options, marques ou mentions. Seules les données de la variante demandée et la fiche_produit justifient son contenu. Les consignes ne sont pas une preuve.
+Pour la forme, cet exemple prime sur les règles de présentation précédentes. Reproduis le découpage, le niveau de détail, les paragraphes ou puces du résumé et des spécificités. Adapte les mêmes rubriques et donne les mêmes lignes du tableau (même un attribut) uniquement quand la configuration cible les justifie. Pour une rubrique renommée, rends origine (titre exact dans fiche_produit) et titre (titre adapté).
+Ajoute au JSON titre (titre court de la variante sans le code, ajouté automatiquement) et legendes (liste de textes dans l'ordre de photos, vide sans photo). Une légende par photo de la variante demandée, huit mots au maximum, sans marque ni chiffre, d'après sa seule observation. Les photos peuvent aussi servir à ces légendes."""
+
 NUMERO_DE_LISTE = re.compile(r"(?m)^[ \t]*\d{1,2}[.)](?=\s)")
 # Nombres écrits en lettres dans les données (« trois leviers ») : l'IA peut les rendre en chiffres sans les inventer.
 MENTIONS_CONFORMITE = re.compile(r"(?<![\w-])(CE|NSF|ISO|RoHS|WQA|FDA)(?![\w-])")
@@ -92,7 +96,7 @@ def contexte_variante(ctx_mere, info, photos, mere, empreinte_specifiques, retir
 	`retirees` : les lignes du tableau du produit écartées pour cette variante, gardées pour une actualisation
 	sans appel IA (clé absente quand il n'y en a pas). `logo` (`logo_de_galerie`) : le logo de la marque suit les
 	photos de la variante, en dernier — il prend la dernière case de la mosaïque, comme sur la fiche du produit."""
-	ctx = copy.deepcopy({k: v for k, v in ctx_mere.items() if k != "preuves"})
+	ctx = copy.deepcopy({k: v for k, v in ctx_mere.items() if k not in ("preuves", "correction_humaine")})
 	ctx["variantes"] = [copy.deepcopy(info)]
 	ctx["images"] = [{"image": p["image"], "nom": p["nom"], "hash": p["empreinte"], "pages": "",
 		"legende": p["legende"], "article": ""} for p in photos]
@@ -131,7 +135,7 @@ def _source_caracteristique(source, article):
 	return source if any(a.casefold() in source.casefold() for a in admises) else ""
 
 
-def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), caracteristiques=(), categories=()):
+def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), caracteristiques=(), categories=(), modele=None):
 	"""La réponse de l'IA -> {resume, sections, caracteristiques, retirees, points_a_verifier, points_resolus},
 	portée = la variante. `points_resolus` porte NOTE_CONNAISSANCES quand un ajout vient des connaissances générales.
 	`attributs` : les noms des attributs de la variante, déjà affichés dans le bloc de référence.
@@ -139,6 +143,8 @@ def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), c
 	adaptée porte le titre exact de l'une d'elles (elle la remplacera, à sa place), une ligne « non applicable »
 	le nom de l'une d'elles ; le reste est écarté. `categories` : celles du dossier, pour classer les lignes."""
 	deja_affiches = {str(a).strip().casefold() for a in attributs}
+	if modele:
+		deja_affiches.difference_update(c["nom"].strip().casefold() for c in modele["caracteristiques"])
 	if not isinstance(data, dict):
 		raise ValueError("La proposition IA pour cette variante est illisible.")
 	points = [S.texte_de_liste_ia(p) for p in (data.get("points_a_verifier") or [])]
@@ -155,27 +161,32 @@ def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), c
 		source = _nettoyer_source(spec.get("source") or "Article " + article, article, photos) or "Article " + article
 		# Titre imposé : le même sur toutes les fiches (l'IA en changeait d'une variante à l'autre).
 		sections.append({"titre": TITRE_SPECIFICITES, "texte": S.texte(str(spec["texte"])), "article": article, "source": source})
-	# Rubriques de la fiche du produit adaptées à la configuration : titre et source d'origine, texte de l'IA.
+	# Une rubrique renommée doit encore désigner explicitement le titre de la mère.
 	origine = {r["titre"].strip().casefold(): r for r in rubriques if r.get("titre")}
 	adaptees = data.get("rubriques_adaptees")
 	for r in (adaptees if isinstance(adaptees, list) else [])[:40]:
 		if not isinstance(r, dict):
 			continue
-		cle, texte = str(S.scalaire_ia(r.get("titre")) or "").strip().casefold(), str(S.scalaire_ia(r.get("texte")) or "").strip()
+		titre = str(S.scalaire_ia(r.get("titre")) or "").strip()
+		cle = str((modele and r.get("origine")) or titre).strip().casefold()
+		texte = str(S.scalaire_ia(r.get("texte")) or "").strip()
 		mere = origine.pop(cle, None)   # une seule adaptation par rubrique ; un titre inconnu est écarté
-		if not mere or not texte or texte == (mere.get("texte") or "").strip():
+		renommee = bool(modele and titre and mere and titre != mere["titre"])
+		if not mere or not texte or (not renommee and texte == (mere.get("texte") or "").strip()):
 			continue
 		source = mere.get("source") or ""
 		if SOURCE_CONNAISSANCES.casefold() in str(r.get("source") or "").casefold() and SOURCE_CONNAISSANCES.casefold() not in source.casefold():
 			source = (source + " ; " if source else "") + SOURCE_CONNAISSANCES
 		sections.append({"titre": mere["titre"], "texte": S.texte(texte), "article": article, "source": S.texte(source, 600)})
+		if renommee:
+			sections[-1].update(origine=mere["titre"], titre=S.texte(titre, 200))
 	lignes = []
 	for c in (data.get("caracteristiques") or [])[:40]:
 		if not isinstance(c, dict) or not (str(c.get("nom") or "").strip() and str(S.scalaire_ia(c.get("valeur")) or "").strip()):
 			continue
 		# Une caractéristique vient de l'article de la variante ou de la fiche du produit, jamais d'une photo seule :
 		# l'essai du 12/11/2026 rendait « Marquage : CE (Photo P1) », une conformité affirmée d'après une image
-		# partagée entre variantes. Un attribut, déjà dans le bloc de référence, n'est pas répété.
+		# partagée entre variantes. Le modèle peut demander une ligne qui répète un attribut.
 		source = _source_caracteristique(c.get("source"), article)
 		if not source or str(c["nom"]).strip().casefold() in deja_affiches:
 			continue
@@ -202,15 +213,19 @@ def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), c
 		"retirees": retirees, "points_a_verifier": list(dict.fromkeys(points)), "points_resolus": resolus}
 
 
-def verifier_nombres(spec, connus):
+def verifier_nombres(spec, connus, strict=False):
 	"""Chaque nombre des spécificités doit exister dans les données fournies à l'IA (article, variante, observations,
-	fiche du produit). Sinon la fiche garde le texte mais reçoit un point à vérifier, qui bloque sa validation."""
+	fiche du produit). Avec un modèle, refuser la réponse. Sinon un point bloque la validation."""
 	from aquaworld_ia.documents_produit import illustrations as I
 
 	# Le numéro d'une ligne de liste (« 6. Cartouche… ») n'est pas une valeur : une étape ajoutée continue la liste.
-	textes = [spec["resume"]] + [s["titre"] + " " + NUMERO_DE_LISTE.sub("", s["texte"]) for s in spec["sections"]]
+	textes = [spec.get("titre", ""), spec["resume"]] + [s["titre"] + " " + NUMERO_DE_LISTE.sub("", s["texte"]) for s in spec["sections"]]
 	textes += [c["nom"] + " " + c["valeur"] for c in spec["caracteristiques"]]
+	if strict:
+		textes += [c.get("unite", "") for c in spec["caracteristiques"]]
 	inconnus = I.nombres_inconnus([n for t in textes for n in I._nombres(t)], connus)
+	if inconnus and strict:
+		raise ValueError("Nombre absent des données de cette variante : " + ", ".join(I.formater(n) for n in inconnus[:20]))
 	if inconnus:
 		spec = {**spec, "points_a_verifier": spec["points_a_verifier"] + [
 			"Valeurs écrites pour cette variante absentes des données, à confirmer : " + ", ".join(I.formater(n) for n in inconnus[:20])]}
@@ -225,8 +240,8 @@ def verifier_mentions(spec, requete):
 	def mentions(valeur):
 		return set(MENTIONS_CONFORMITE.findall(" ".join(I._textes(valeur))))
 
-	ecrites = mentions([spec["resume"], spec["sections"], spec["caracteristiques"]])
-	admises = mentions({k: v for k, v in requete.items() if k != "photos"})
+	ecrites = mentions([spec.get("titre"), spec.get("legendes"), spec["resume"], spec["sections"], spec["caracteristiques"]])
+	admises = mentions({k: v for k, v in corpus(requete).items() if k != "photos"})
 	douteuses = sorted(ecrites - admises)
 	if douteuses:
 		spec = {**spec, "points_a_verifier": spec["points_a_verifier"] + [
@@ -247,17 +262,42 @@ def mise_en_page_variante(ctx):
 	return {**ctx, "mise_en_page": M.normaliser({**disposition, "colonnes_photos": 2 if autres == 2 else 3})}
 
 
-def reprendre_specificites(contenu, article):
+def reprendre_specificites(contenu, article, contexte=None):
 	"""Ce qui est propre à la variante dans sa fiche actuelle — avec les corrections de l'utilisateur et ses points
 	résolus —, pour le reporter sur la fiche actualisée sans nouvel appel IA."""
 	return {
+		"titre": contenu.get("titre", ""),
+		"legendes": {im["hash"]: legende for im, legende in zip((contexte or {}).get("images", []),
+			contenu.get("legendes", [])) if im.get("hash")},
 		"resume": contenu.get("resume", ""),
 		"sections": [copy.deepcopy(s) for s in contenu.get("sections", []) if s.get("article") == article],
+		"titres_communs": [s["titre"] for s in contenu.get("sections", []) if not s.get("article")],
 		"caracteristiques": [copy.deepcopy(c) for c in contenu.get("caracteristiques", []) if c.get("article") == article],
 		"points_a_verifier": [p for p in contenu.get("points_a_verifier", []) if not p.startswith(POINT_MERE)],
 		"points_resolus": list(contenu.get("points_resolus", [])),
+		"points_traites": copy.deepcopy(contenu.get("points_traites", [])),
 		"retirees": [],   # complétées par l'appelant depuis le contexte de la fiche (contexte_variante)
 	}
+
+
+def corrections_legendes(contenu, contexte):
+	"""Même lors d'une nouvelle rédaction automatique, une photo inchangée garde sa légende relue.
+	Avant le modèle, la légende initiale était toujours celle de l'observation."""
+	initiales = contexte["fiche_variante"].get("legendes_ia", {})
+	return {im["hash"]: texte for im, texte in zip(contexte["images"], contenu["legendes"])
+		if im.get("hash") and texte != initiales.get(im["hash"], im.get("legende", ""))}
+
+
+def origine_rubrique(s, titres, absents=None):
+	"""Avant l'enregistrement de l'origine, reconnaître un titre prolongé sans ambiguïté.
+	Ne jamais déduire un remplacement du seul rang de la rubrique."""
+	titre = s["titre"].strip().casefold()
+	if s.get("origine"):
+		return s["origine"].strip().casefold()
+	if titre in titres:
+		return titre
+	candidats = [t for t in (titres if absents is None else absents) if t and titre.startswith(t + " ")]
+	return candidats[0] if len(candidats) == 1 else titre
 
 
 def deriver(contenu_mere, ctx, spec, mere_validee=True, numero_mere=1):
@@ -270,14 +310,18 @@ def deriver(contenu_mere, ctx, spec, mere_validee=True, numero_mere=1):
 	info = ctx["variantes"][0]
 	sections, caracteristiques = partie_commune(contenu_mere, article, ctx["article"]["name"])
 	titres = {s["titre"].strip().casefold() for s in sections}
+	# Une rubrique ajoutée dont le nom prolonge une rubrique encore présente ne la remplace pas.
+	absents = titres - {s["titre"].strip().casefold() for s in spec["sections"]}
+	absents.difference_update(t.strip().casefold() for t in spec.get("titres_communs", []))
 	adaptees, en_tete = {}, []
 	for s in spec["sections"]:
-		cle = s["titre"].strip().casefold()
+		cle = origine_rubrique(s, titres, absents if "titres_communs" in spec else ())
 		if cle in titres and cle not in adaptees:
 			adaptees[cle] = s
 		else:
 			en_tete.append(s)
-	sections = [{**s, "texte": adaptees[cle]["texte"], "source": adaptees[cle].get("source") or s.get("source", ""), "article": article}
+	sections = [{**s, "origine": s["titre"], "titre": adaptees[cle]["titre"], "texte": adaptees[cle]["texte"],
+		"source": adaptees[cle].get("source") or s.get("source", ""), "article": article}
 		if (cle := s["titre"].strip().casefold()) in adaptees else s for s in sections]
 	propres = {c["nom"].strip().casefold(): c for c in spec["caracteristiques"]}
 	retirees = {str(n).strip().casefold() for n in spec.get("retirees") or []}
@@ -298,16 +342,18 @@ def deriver(contenu_mere, ctx, spec, mere_validee=True, numero_mere=1):
 	if not mere_validee:
 		points.append(f"{POINT_MERE} (version {numero_mere}) : validez-la, puis actualisez cette fiche.")
 	contenu = {
-		"titre": titre_variante(info, ctx.get("marque_document") or ctx["article"].get("brand") or ""),
+		"titre": spec.get("titre") or titre_variante(info, ctx.get("marque_document") or ctx["article"].get("brand") or ""),
 		"resume": spec["resume"] or contenu_mere.get("resume", ""),
 		"sections": en_tete + sections,
 		"caracteristiques": lignes,
 		"points_a_verifier": list(dict.fromkeys(points)),
 		"libelles": {**contenu_mere.get("libelles", {}), "variantes": LIBELLE_REFERENCE},
-		"legendes": [im["legende"] for im in ctx["images"]],
+		"legendes": [spec.get("legendes", {}).get(im.get("hash"), im["legende"]) for im in ctx["images"]],
 	}
 	if spec.get("points_resolus"):
 		contenu["points_resolus"] = list(spec["points_resolus"])
+	if spec.get("points_traites"):
+		contenu["points_traites"] = spec["points_traites"]
 	return S.normaliser(contenu, ctx)
 
 
@@ -322,20 +368,26 @@ def empreinte_commune(sections, caracteristiques):
 		"caracteristiques": [[c.get("nom", ""), c.get("valeur", ""), c.get("unite", ""), c.get("categorie", "")] for c in caracteristiques]})
 
 
-def empreinte_specifiques(info, photos, observations, commune=""):
+def empreinte_specifiques(info, photos, observations, commune="", modele="", consignes=""):
 	"""Ce dont dépend ce que l'IA écrit pour la variante : la variante, ses photos, leurs observations et, depuis
 	que les rubriques et le tableau du produit sont adaptés à sa configuration (16/11/2026), la partie reprise de la
 	fiche du produit (`empreinte_commune`) et la version de la consigne. Inchangée -> on reprend ce qui a été écrit,
 	sans appel IA."""
-	return S.empreinte({"article": info, "photos": [p["empreinte"] for p in photos],
-		"observations": _observations_photos(photos, observations), "commune": commune, "format": FORMAT})
+	base = {"article": info, "photos": [p["empreinte"] for p in photos],
+		"observations": _observations_photos(photos, observations), "commune": commune, "format": FORMAT}
+	# Sans ces deux réglages on retrouve à l'identique l'empreinte du format 3.
+	if modele:
+		base["variante_modele"] = modele
+	if consignes:
+		base["consignes_variantes"] = consignes
+	return S.empreinte(base)
 
 
-def empreinte_variante(mere, mere_validee, info, photos, observations, commune="", logo=None):
+def empreinte_variante(mere, mere_validee, info, photos, observations, commune="", logo=None, modele="", consignes=""):
 	"""Ce dont dépend toute la fiche : en plus, la version de la fiche du produit reprise, son statut et le logo de
 	la marque placé dans la galerie (clé absente sans logo). Le logo ne fait rien réécrire par l'IA."""
 	base = {"mere": mere, "validee": bool(mere_validee),
-		"specifiques": empreinte_specifiques(info, photos, observations, commune)}
+		"specifiques": empreinte_specifiques(info, photos, observations, commune, modele, consignes)}
 	if logo:
 		base["logo_galerie"] = [logo.get("image", ""), logo.get("hash", ""), logo.get("legende", "")]
 	return S.empreinte(base)
@@ -352,7 +404,22 @@ def valeurs_gamme(variantes):
 	return valeurs
 
 
-def requete_specificites(ctx_mere, contenu_mere, info, photos, observations, categories=()):
+def exemple_modele(contenu, article, rubriques):
+	"""Uniquement les parties propres. Aucun contexte, justificatif, point interne ou valeur de tableau."""
+	spec = reprendre_specificites(contenu, article)
+	titres = {r["titre"].strip().casefold(): r["titre"] for r in rubriques}
+	return {
+		"titre": contenu["titre"].removeprefix(article + " — "),
+		"resume": spec["resume"],
+		"specificites": next((s["texte"] for s in spec["sections"] if s["titre"] == TITRE_SPECIFICITES), ""),
+		"rubriques_adaptees": [{"origine": titres.get(origine_rubrique(s, titres), s["titre"]),
+			"titre": s["titre"], "texte": s["texte"]} for s in spec["sections"] if s["titre"] != TITRE_SPECIFICITES],
+		"caracteristiques": [{"nom": c["nom"], "categorie": c.get("categorie", "")} for c in spec["caracteristiques"]],
+		"legendes": list(contenu.get("legendes", [])),
+	}
+
+
+def requete_specificites(ctx_mere, contenu_mere, info, photos, observations, categories=(), modele=None, consignes=""):
 	"""Le message utilisateur de l'appel par variante : la variante, ses photos observées, la gamme et la fiche du
 	produit — ses rubriques entières et son tableau, que l'IA adapte à la configuration. Sert aussi de corpus des
 	nombres admis. `categories` : celles du tableau du dossier."""
@@ -364,6 +431,7 @@ def requete_specificites(ctx_mere, contenu_mere, info, photos, observations, cat
 			"incertitudes": obs.get("incertitudes", [])})
 	communes, caracteristiques = partie_commune(contenu_mere, info["name"], ctx_mere["article"]["name"])
 	return {
+		**({"variante_modele": modele} if modele else {}),
 		"variante": {"reference": info["name"], "nom": info["item_name"], "description": info.get("description", ""),
 			"attributs": info.get("attributs", [])},
 		"photos": vues,
@@ -376,20 +444,30 @@ def requete_specificites(ctx_mere, contenu_mere, info, photos, observations, cat
 			"caracteristiques": [{"nom": c["nom"], "valeur": c["valeur"], "unite": c["unite"], "categorie": c.get("categorie", "")}
 				for c in caracteristiques]},
 		"categories_caracteristiques": list(categories),
-		"consignes": ctx_mere.get("consignes", ""),
+		"consignes": consignes,
 	}
 
 
-def systeme():
+def systeme(avec_modele=False):
 	from aquaworld_ia.documents_produit import illustrations as I
 
-	return SYSTEME + "\n" + I.REGLE_NOMBRES
+	return SYSTEME + "\n" + I.REGLE_NOMBRES + ("\n" + CONSIGNE_MODELE if avec_modele else "")
+
+
+def corpus(requete):
+	"""L'exemple et les consignes éditoriales ne justifient aucune donnée, même en toutes lettres."""
+	base = {k: v for k, v in requete.items() if k not in ("variante_modele", "consignes")}
+	if "variante_modele" in requete:
+		# La liste de choix de la gamme contient aussi les valeurs des autres configurations.
+		base["gamme"] = {k: v for k, v in base.get("gamme", {}).items() if k != "valeurs_attributs"}
+	return base
 
 
 def nombres_connus(requete):
-	"""Les nombres que l'IA peut écrire : ceux de sa requête, en chiffres ou en lettres (un à douze)."""
+	"""Nombres présents dans les données admises, en chiffres ou en lettres (un à douze)."""
 	from aquaworld_ia.documents_produit import illustrations as I
 
+	requete = corpus(requete)
 	connus = I.corpus_nombres(requete, None)
 	for t in I._textes(requete):
 		connus.update(NOMBRES_EN_LETTRES[m] for m in re.findall(r"[a-zà-ÿ]+", t.lower()) if m in NOMBRES_EN_LETTRES)
@@ -401,17 +479,59 @@ def nombres_connus(requete):
 	return connus
 
 
-def specificites_depuis_reponse(data, requete, info, photos):
+def titre_et_legendes(data, requete, info, photos, marques_connues=()):
+	titre = " ".join(S.texte(data.get("titre") or "").split()).removeprefix(info["name"] + " — ").strip()
+	if not titre or titre == info["name"]:
+		raise ValueError("Titre de variante absent.")
+	legendes = data.get("legendes")
+	if not isinstance(legendes, list) or len(legendes) != len(photos):
+		raise ValueError("Une légende par photo de la variante est obligatoire.")
+	gamme = requete["gamme"]
+	marques = {info.get("brand"), gamme.get("marque"), *marques_connues}
+	for nom, valeurs in gamme["valeurs_attributs"].items():
+		if "marque" in nom.casefold() or "brand" in nom.casefold():
+			marques.update(valeurs)
+	propres = {}
+	for photo, valeur in zip(photos, legendes):
+		legende = " ".join(S.texte(valeur, 120).split())
+		if (not 1 <= len(legende.split()) <= 8 or any(c.isdigit() for c in legende)
+				or any(re.search(r"(?<!\w)" + re.escape(m) + r"(?!\w)", legende, re.I) for m in marques if m)):
+			raise ValueError("Légende invalide. Huit mots maximum, sans marque ni chiffre.")
+		propres[photo["empreinte"]] = legende
+	return {"titre": S.titre_reference(info["name"], titre), "legendes": propres}
+
+
+def specificites_depuis_reponse(data, requete, info, photos, marques_connues=()):
 	fiche = requete.get("fiche_produit") or {}
 	spec = normaliser_specificites(data, info["name"], photos, [a["nom"] for a in info.get("attributs", [])],
 		rubriques=fiche.get("rubriques", []), caracteristiques=fiche.get("caracteristiques", []),
-		categories=requete.get("categories_caracteristiques", []))
+		categories=requete.get("categories_caracteristiques", []), modele=requete.get("variante_modele"))
+	if requete.get("variante_modele"):
+		spec.update(titre_et_legendes(data, requete, info, photos, marques_connues))
 	if not spec["resume"] and not spec["sections"]:
 		raise ValueError("L’IA n’a rien rédigé pour cette variante.")
-	return verifier_mentions(verifier_nombres(spec, nombres_connus(requete)), requete)
+	return verifier_mentions(verifier_nombres(spec, nombres_connus(requete), strict=bool(requete.get("variante_modele"))), requete)
 
 
 # ---- état du dossier et lot : avec le site ------------------------------------------------------------------
+
+def lire_modele(d, nom=None, articles=None):
+	"""Relire la version exacte, y compris au lancement d'un lot (jamais la dernière par défaut)."""
+	from aquaworld_ia.documents_produit import service
+
+	nom = d.get("variante_modele") if nom is None else nom
+	if not nom:
+		return None
+	if not isinstance(nom, str):
+		raise ValueError("Indiquez l’identifiant d’une version de fiche de variante.")
+	v = service.document(nom)
+	if articles is None:
+		articles = {r.article for r in d.variantes}
+	if (v.dossier != d.name or v.type_document != GENRE or v.langue != "fr"
+			or v.statut != "Validé" or not v.variante or v.variante not in articles):
+		raise ValueError("Choisissez une fiche technique française validée d’une variante cochée dans ce dossier.")
+	return v
+
 
 def mere_courante(name):
 	"""La fiche technique française la plus récente du produit (hors fiches de variante), ou None."""
@@ -465,23 +585,62 @@ def plan(d, articles=None):
 	logo = logo_du_dossier(d)
 	photos = O.photos_articles(articles)
 	observations = O.charger([p["empreinte"] for liste in photos.values() for p in liste])
+	modele = lire_modele(d)
+	consignes = (d.get("consignes_variantes") or "").strip()
 	lignes = {}
 	for a in articles:
 		info = C.info_article(C.article_lisible(a))
 		choisies = O.choisir_photos(photos[a], observations, MAX_PHOTOS)
 		commune = empreinte_commune(*partie_commune(contenu_mere, a, d.article)) if mere else ""
+		protegee = bool(modele and modele.variante == a)
+		exemple = modele.name if modele and not protegee else ""
+		instruction = "" if protegee else consignes
 		lignes[a] = {
 			"info": info, "photos": choisies,
+			"protegee": protegee,
+			"redaction": {"variante_modele": exemple, "consignes_variantes": S.empreinte(instruction) if instruction else "",
+				"photos": [p["empreinte"] for p in choisies],
+				"commune": commune, "observations": S.empreinte(_observations_photos(choisies, observations))},
 			"lues": sum(1 for p in choisies if p["empreinte"] in observations and not observations[p["empreinte"]].get("perimee")),
-			"empreinte_specifiques": empreinte_specifiques(info, choisies, observations, commune),
-			"empreinte": empreinte_variante(mere.name, mere.statut == "Validé", info, choisies, observations, commune, logo) if mere else "",
+			"empreinte_specifiques": empreinte_specifiques(info, choisies, observations, commune, exemple, instruction),
+			"empreinte": empreinte_variante(mere.name, mere.statut == "Validé", info, choisies, observations, commune, logo,
+				exemple, instruction) if mere else "",
 		}
 	return {"mere": mere, "observations": observations, "photos": photos, "lignes": lignes, "logo_galerie": logo}
 
 
-def empreintes_courantes(d):
-	"""{variante: empreinte attendue de sa fiche} — pour marquer « à actualiser » dans la liste des versions."""
-	return {a: ligne["empreinte"] for a, ligne in plan(d)["lignes"].items()}
+def diagnostic_variante(avant, ligne, mere):
+	"""Même comparaison que creer_fiches. Les anciennes fiches ne détaillaient pas leur empreinte."""
+	if not ligne:
+		return "Variante retirée du dossier", "Recocher la variante avant de l’actualiser", False
+	if not mere:
+		return "Fiche du produit absente", "Rédiger la fiche du produit", True
+	if ligne["protegee"]:
+		return "Variante choisie comme modèle, figée sur la version validée", "Conservée hors du lot", False
+	fiche = avant.get("fiche_variante") or {}
+	raisons = []
+	if fiche.get("mere") != mere.name:
+		raisons.append("nouvelle version de la fiche du produit")
+	elif fiche.get("mere_validee", False) != (mere.statut == "Validé"):
+		raisons.append("validation de la fiche du produit")
+	reecrire = fiche.get("empreinte_specifiques") != ligne["empreinte_specifiques"]
+	if reecrire:
+		for cle, libelle in (("variante_modele", "variante modèle"), ("consignes_variantes", "consignes des variantes"),
+				("commune", "rubriques ou caractéristiques communes"), ("photos", "photos de la variante"),
+				("observations", "observations des photos")):
+			if (cle in fiche or cle in ("variante_modele", "consignes_variantes")) and fiche.get(cle, "") != ligne["redaction"][cle]:
+				raisons.append(libelle)
+		if avant.get("variantes") != [ligne["info"]]:
+			raisons.append("données de la variante")
+		if not raisons or ("observations" not in fiche and len(raisons) == 1 and fiche.get("mere") != mere.name):
+			raisons.append("photos, observations ou contenu commun modifiés")
+	else:
+		raisons = raisons or ["logo de la galerie ou statut de la fiche du produit"]
+	lecture = ligne["lues"] < len(ligne["photos"])
+	action = "Réécriture de la variante par l’IA" if reecrire else "Reprise des corrections sans rédaction IA"
+	if lecture:
+		action += " avec lecture IA des photos manquantes"
+	return ", ".join(raisons), action, reecrire or lecture
 
 
 def etat(d):
@@ -509,10 +668,11 @@ def etat(d):
 			"photos": len(ligne["photos"]), "photos_lues": ligne["lues"],
 			"vignette": ligne["photos"][0]["image"] if ligne["photos"] else "",
 			"couverte": a in couvertes,
+			"protegee": ligne["protegee"],
 			"fiche": {
 				"name": f.name, "numero": f.numero, "statut": f.statut, "pdf": f.pdf or "",
 				"points": len(contenus.get(f.name, {}).get("points_a_verifier", [])),
-				"a_actualiser": f.empreinte_variante != ligne["empreinte"],
+				"a_actualiser": not ligne["protegee"] and f.empreinte_variante != ligne["empreinte"],
 			} if f else None,
 		})
 	distinctes = {x["empreinte"] for liste in p["photos"].values() for x in liste}
@@ -576,7 +736,13 @@ def _rediger_specificites(d, taches, progression, debut, fin):
 	if not taches:
 		return resultats, erreurs
 	contexte_ia = client_et_modele("texte", fonctionnalite=FONCTIONNALITE)
-	system = systeme()
+	avec_modele = "variante_modele" in taches[0]["requete"]
+	system = systeme(avec_modele)
+	marques_connues = []
+	if avec_modele:
+		from aquaworld_ia.documents_produit import marques
+
+		marques_connues = [m.name for m in marques.disponibles()]
 
 	def appeler(tache):
 		return chat_json_differe(contexte_ia, system, json.dumps(tache["requete"], ensure_ascii=False))
@@ -598,7 +764,7 @@ def _rediger_specificites(d, taches, progression, debut, fin):
 					if reponse["sortie"] is None:
 						raise ValueError(reponse["journal"].get("erreur") or "réponse illisible")
 					resultats[tache["article"]] = specificites_depuis_reponse(
-						reponse["sortie"], tache["requete"], tache["info"], tache["photos"])
+						reponse["sortie"], tache["requete"], tache["info"], tache["photos"], marques_connues)
 					erreurs.pop(tache["article"], None)
 				except Exception as e:
 					erreurs[tache["article"]] = str(e)[:300]
@@ -645,11 +811,19 @@ def creer_fiches(d, articles, forcer, progression):
 	from aquaworld_ia.documents_produit.latex import generer_pdf
 
 	articles = _articles_du_lot(d, articles)
+	modele = lire_modele(d)
+	if modele:
+		articles = [a for a in articles if a != modele.variante]
+		if not articles:
+			return "Variante modèle conservée sans réécriture."
 	mere = mere_courante(d.name)
 	if not mere:
 		raise ValueError("Créez d’abord la fiche technique du produit (étape Rédiger) : les fiches par variante la reprennent.")
 	doc_mere = frappe.get_doc(C.DOCUMENT, mere.name)
 	ctx_mere, contenu_mere = json.loads(doc_mere.contexte_json), json.loads(doc_mere.contenu_json)
+	exemple = exemple_modele(json.loads(modele.contenu_json), modele.variante,
+		partie_commune(contenu_mere, modele.variante, d.article)[0]) if modele else None
+	consignes = (d.get("consignes_variantes") or "").strip()
 	couvertes = {v["name"] for v in ctx_mere.get("variantes", [])}
 	hors_fiche = [a for a in articles if a not in couvertes]
 	articles = [a for a in articles if a in couvertes]
@@ -662,6 +836,7 @@ def creer_fiches(d, articles, forcer, progression):
 	fiches = dernieres_fiches(d.name)
 	categories = API.categories_caracteristiques(d)
 	a_faire, taches, reprises = [], [], {}
+	legendes_corrigees, legendes_initiales = {}, {}
 	for a in articles:
 		ligne, precedente = p["lignes"][a], fiches.get(a)
 		if precedente and precedente.empreinte_variante == ligne["empreinte"] and not forcer:
@@ -669,13 +844,19 @@ def creer_fiches(d, articles, forcer, progression):
 		a_faire.append(a)
 		if precedente and not forcer:
 			avant = frappe.db.get_value(C.DOCUMENT, precedente.name, ["contenu_json", "contexte_json"], as_dict=True)
-			fiche_avant = json.loads(avant.contexte_json).get("fiche_variante") or {}
+			ctx_avant = json.loads(avant.contexte_json)
+			fiche_avant = ctx_avant.get("fiche_variante") or {}
+			contenu_avant = json.loads(avant.contenu_json)
 			if fiche_avant.get("empreinte_specifiques") == ligne["empreinte_specifiques"]:
-				reprises[a] = {**reprendre_specificites(json.loads(avant.contenu_json), a),
+				reprises[a] = {**reprendre_specificites(contenu_avant, a, ctx_avant),
 					"retirees": fiche_avant.get("caracteristiques_retirees", [])}
+				legendes_initiales[a] = fiche_avant.get("legendes_ia", {})
 				continue
+			if fiche_avant:
+				legendes_corrigees[a] = corrections_legendes(contenu_avant, ctx_avant)
 		taches.append({"article": a, "info": ligne["info"], "photos": ligne["photos"],
-			"requete": requete_specificites(ctx_mere, contenu_mere, ligne["info"], ligne["photos"], p["observations"], categories)})
+			"requete": requete_specificites(ctx_mere, contenu_mere, ligne["info"], ligne["photos"], p["observations"],
+				categories, exemple, consignes)})
 	if not a_faire:
 		return "Toutes les fiches sont à jour" + (f" · {len(echecs)} variante(s) hors de la fiche du produit" if echecs else "")
 
@@ -690,6 +871,12 @@ def creer_fiches(d, articles, forcer, progression):
 		try:
 			ctx = contexte_variante(ctx_mere, ligne["info"], ligne["photos"], mere.name, ligne["empreinte_specifiques"],
 				specs[a].get("retirees") or (), p["logo_galerie"])
+			ctx["fiche_variante"].update(ligne["redaction"], mere_validee=mere.statut == "Validé")
+			initiales = legendes_initiales.get(a, specs[a].get("legendes"))
+			if initiales:
+				ctx["fiche_variante"]["legendes_ia"] = initiales
+			if legendes_corrigees.get(a):
+				specs[a]["legendes"] = {**(initiales or {}), **legendes_corrigees[a]}
 			ctx = API.presentation_actuelle(ctx, d, GENRE, a)
 			contenu = deriver(contenu_mere, ctx, specs[a], mere.statut == "Validé", mere.numero)
 			v = API.nouvelle_version(d.name, GENRE, contenu, ctx, variante=a, version_mere=mere.name,
@@ -729,7 +916,7 @@ def valider_fiches(d, articles, progression):
 	p = plan(d, articles)
 	fiches = dernieres_fiches(d.name)
 	validees, points, perimees, deja, echecs = 0, 0, 0, 0, {}
-	candidates = [a for a in articles if a in fiches]
+	candidates = [a for a in articles if a in fiches and not p["lignes"][a]["protegee"]]
 	for i, a in enumerate(candidates):
 		f = fiches[a]
 		if f.statut == "Validé":
