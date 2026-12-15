@@ -461,6 +461,42 @@ mêmes noms (existants sautés, sauf `remplacer`), pose les fichiers manquants e
 compteurs de série (`aligner_series`). Ex. :
 `bench --site <site> execute aquaworld_ia.transfert.exporter_travail --kwargs "{'chemin': '/tmp/travail.zip'}"`.
 
+### Transfert manuel de dossiers produit complets
+
+L’administrateur peut reporter les dossiers d’une liste d’articles, avec toutes leurs versions, les tables,
+les photos, les PDF, les sources et les archives LaTeX. La commande fonctionne sans session Articles et sans IA.
+Elle se lance seule dans une console locale. L’exemple ci-dessous utilise deux sites de développement.
+
+1. Sur le site source, choisir un répertoire neuf et privé hors du dépôt et du web.
+
+   ```sh
+   bench --site mysite.localhost execute aquaworld_ia.documents_produit.report.exporter --kwargs "{'articles':['AP-M','AP-P'],'chemin':'/tmp/report-produit'}"
+   ```
+
+2. Sur le site cible, utiliser uniquement le paquet de confiance issu de cet export. L’aperçu vérifie les
+   empreintes SHA-256 et affiche les créations, les champs à remplacer et les correspondances prévues sans
+   consommer de numéro. Contrôler en particulier l’article de chaque dossier et les versions déjà présentes.
+
+   ```sh
+   bench --site prodcopie.localhost execute aquaworld_ia.documents_produit.report.importer --kwargs "{'chemin':'/tmp/report-produit'}"
+   ```
+
+3. La recette avec annulation se lance depuis `frappe-bench/sites` avec
+   `../env/bin/python ../apps/aquaworld_ia/aquaworld_ia/tests/check_report_documents_produit.py`.
+   Elle crée son propre paquet temporaire, compare les diagnostics des deux sites, teste la relance et
+   contrôle le retour à l’état initial.
+
+Pour une application autorisée, ajouter `'appliquer':1` aux paramètres de l’import. **Cette commande enregistre
+les changements** au succès. Le dossier est retrouvé par article. Il prend les réglages et tables de la source.
+Un dossier absent et les nouvelles versions reçoivent leurs noms de la série locale. Les versions existantes sont
+conservées. Un conflit sur le contenu d’une version ou une différence de statut, d’indicateur ou de motif de mise
+à jour dans le studio annule tout le lot, y compris les nouveaux fichiers. Les articles et les observations de
+photos restent propres au site. Les traitements de fond et les comptes utilisateurs ne sont pas transférés.
+
+Les commentaires de type Info portant l’origine du report conservent les correspondances. Les garder pour les
+relances et les versions suivantes. Les fichiers privés restent privés. Le paquet contient aussi leurs octets,
+à protéger comme une sauvegarde et à retirer après usage. Ne pas le joindre aux échanges ni à Git.
+
 ## Réglages et coûts
 
 - Clé OpenAI : `AI Settings.openai_api_key` (Single livré par woocommerce_fusion) ou

@@ -368,7 +368,7 @@ def empreinte_commune(sections, caracteristiques):
 		"caracteristiques": [[c.get("nom", ""), c.get("valeur", ""), c.get("unite", ""), c.get("categorie", "")] for c in caracteristiques]})
 
 
-def empreinte_specifiques(info, photos, observations, commune="", modele="", consignes=""):
+def base_specifiques(info, photos, observations, commune="", modele="", consignes=""):
 	"""Ce dont dépend ce que l'IA écrit pour la variante : la variante, ses photos, leurs observations et, depuis
 	que les rubriques et le tableau du produit sont adaptés à sa configuration (16/11/2026), la partie reprise de la
 	fiche du produit (`empreinte_commune`) et la version de la consigne. Inchangée -> on reprend ce qui a été écrit,
@@ -380,17 +380,25 @@ def empreinte_specifiques(info, photos, observations, commune="", modele="", con
 		base["variante_modele"] = modele
 	if consignes:
 		base["consignes_variantes"] = consignes
-	return S.empreinte(base)
+	return base
+
+
+def empreinte_specifiques(info, photos, observations, commune="", modele="", consignes=""):
+	return S.empreinte(base_specifiques(info, photos, observations, commune, modele, consignes))
+
+
+def base_variante(mere, mere_validee, specifiques, logo=None):
+	"""Ce dont dépend toute la fiche : en plus, la version de la fiche du produit reprise, son statut et le logo de
+	la marque placé dans la galerie (clé absente sans logo). Le logo ne fait rien réécrire par l'IA."""
+	base = {"mere": mere, "validee": bool(mere_validee), "specifiques": specifiques}
+	if logo:
+		base["logo_galerie"] = [logo.get("image", ""), logo.get("hash", ""), logo.get("legende", "")]
+	return base
 
 
 def empreinte_variante(mere, mere_validee, info, photos, observations, commune="", logo=None, modele="", consignes=""):
-	"""Ce dont dépend toute la fiche : en plus, la version de la fiche du produit reprise, son statut et le logo de
-	la marque placé dans la galerie (clé absente sans logo). Le logo ne fait rien réécrire par l'IA."""
-	base = {"mere": mere, "validee": bool(mere_validee),
-		"specifiques": empreinte_specifiques(info, photos, observations, commune, modele, consignes)}
-	if logo:
-		base["logo_galerie"] = [logo.get("image", ""), logo.get("hash", ""), logo.get("legende", "")]
-	return S.empreinte(base)
+	specifiques = empreinte_specifiques(info, photos, observations, commune, modele, consignes)
+	return S.empreinte(base_variante(mere, mere_validee, specifiques, logo))
 
 
 def valeurs_gamme(variantes):
