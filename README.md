@@ -782,9 +782,15 @@ ne constituent jamais une preuve. La référence suivie d’un tiret long est aj
 une légende de huit mots maximum, sans marque ni chiffre. Sans modèle, la légende vient de la lecture de la photo,
 et le titre réunit la référence, le nom et la marque. Le titre et les légendes restent modifiables à la relecture.
 
-Gardez les **Consignes de rédaction** pour la fiche du produit et le manuel. Utilisez **Consignes des variantes**
-pour les règles propres à ces fiches. Le plan impose les rubriques du produit. La présentation règle la position
-des photos, le logo et le QR code. Changer les consignes des variantes ou le modèle laisse la fiche mère intacte
+Les **Consignes de rédaction** guident la fiche du produit et le manuel. Chaque variante reçoit les consignes
+enregistrées avec la version de la fiche mère qu’elle reprend. Pour ajouter une précision sans réécrire la mère,
+utilisez **Consignes des variantes**. Dans les deux champs, les chiffres fournis par l’entreprise comptent comme
+des données pour les variantes, avec ou sans modèle. Précisez les options concernées, par exemple « Pour les
+variantes avec UV uniquement, indiquer une puissance de 6 W pour le module UV ». Avec un modèle, la rédaction
+est refusée si un chiffre vient seulement de l’exemple ou de la liste des options possibles de la gamme.
+
+Le plan impose les rubriques du produit. La présentation règle la position des photos, le logo et le QR code.
+Changer les consignes des variantes ou le modèle laisse la fiche mère intacte
 et entraîne une rédaction IA par autre variante lors de son actualisation. La lecture des photos manquantes
 peut ajouter des appels. Une correction d’une seule variante reste locale tant qu’elle ne sert pas de modèle.
 
@@ -1213,10 +1219,11 @@ commandes : **Créer / actualiser les fiches**, **Valider les fiches prêtes**, 
   phrases et mêmes chiffres d’une fiche à l’autre.
 - Sans modèle, les spécificités viennent d’UN appel IA par variante (`requete_specificites`, `SYSTEME`) : présentation adaptée et
   rubrique « Spécificités de ce modèle » (titre imposé), d’après ses attributs, sa description et les observations de
-  ses photos. Garde-fous : une caractéristique ne vient que de l’article de la variante, jamais d’une photo ; un
-  attribut n’est pas répété en caractéristique ; un nombre absent des données, ou une mention de conformité (CE, NSF,
-  ISO…) absente des données de l’article, ajoute un point à vérifier, qui bloque la validation ; l’IA ne signale en
-  point à vérifier que les contradictions entre l’article et ses photos (« robinet trèfle » contre col de cygne).
+  ses photos. Les caractéristiques peuvent venir de l’article, de la fiche du produit et des valeurs chiffrées
+  fournies dans les consignes. Une photo seule ne justifie aucune caractéristique. Un attribut n’est pas répété
+  en caractéristique. Un nombre absent des données ou une mention de conformité (CE, NSF, ISO…) sans justificatif
+  ajoute un point à vérifier qui bloque la validation. L’IA signale aussi les contradictions entre l’article et
+  ses photos (« robinet trèfle » contre col de cygne).
 - Présentation sans modèle avec le titre composé de la référence, du nom et de la marque, ses propres photos (image de l’article et
   pièces jointes image, douze au plus, vue de face ou d’ensemble d’abord — elles ne passent pas par les vingt photos
   du dossier), bloc « Référence et configuration » à la place du tableau des variantes, plus de colonne « Modèles

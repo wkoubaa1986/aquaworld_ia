@@ -21,7 +21,8 @@ Règles utiles
 - Changer la mise en page, le logo, l’en-tête ou les photos : il suffit de refaire le PDF. Changer la marque commerciale ou ajouter des variantes : il faut une nouvelle rédaction.
 - Tableau des caractéristiques : rangé par catégories ; **Compléter avec l’IA…** ajoute des lignes à partir d’une information donnée, **Organiser** range les lignes dans les catégories.
 - Sous chaque rubrique : **Ajouter une image ou un graphe** et **Ajouter un tableau** (du dossier, du PC, ou préparés par l’IA).
-- Fiche technique, Préparer. Le plan impose les rubriques. Les consignes communes guident le produit et le manuel. **Consignes des variantes** et **Variante modèle** (version française validée du dossier) ne réécrivent que les autres variantes à l’actualisation. Le modèle guide la forme, titre et légendes compris, jamais les valeurs. Sans modèle, les légendes viennent des photos.
+- Dans Préparer, le plan fixe les rubriques. Les variantes reçoivent les consignes figées dans la mère et les **Consignes des variantes** actuelles. Les chiffres des deux champs comptent, même avec modèle. Préciser les options concernées.
+- **Variante modèle** (fiche française validée du dossier) guide la forme, titre et légendes compris, jamais les valeurs. Sans modèle, les légendes viennent des photos. Changer ce choix ou les consignes des variantes fait réécrire les autres variantes sans toucher la mère.
 - **Créer / actualiser les fiches** épargne le modèle. Vérifier la cause affichée. La validation seule de la mère conserve gratuitement titre, légendes et rubriques renommées.
 - Un seul traitement à la fois par dossier : les commandes sont bloquées pendant qu’il tourne.
 

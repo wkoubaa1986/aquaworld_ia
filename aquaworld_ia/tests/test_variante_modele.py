@@ -13,11 +13,11 @@ from aquaworld_ia.documents_produit import service as api, structure as S, varia
 class TestVarianteModele(unittest.TestCase):
 	def setUp(self):
 		self.info = dict(name="CIBLE", item_name="Osmoseur", brand="Marque", description="Débit de 50 GPD",
-			attributs=[dict(nom="Marque de membrane", valeur="Alpha")])
+			attributs=[dict(nom="Marque de membrane", valeur="Alpha"), dict(nom="Option", valeur="UV")])
 		self.mere = dict(titre="Gamme", sections=[dict(titre=t, texte=t, source="Article AP-P", article="")
 			for t in ["Application", "Équipements communs", "Étapes de filtration", "Installation et entretien"]])
 		self.contexte = dict(article=dict(name="AP-P", item_name="Osmoseur"), variantes=[self.info],
-			consignes="Uniquement sur la mère")
+			consignes="Pompe de 30 W. Ne pas reprendre les spécifications de la gamme voisine.")
 		self.photos = [dict(id="P1", nom="face", image="/files/face.jpg", empreinte="abc", legende="Vue observée")]
 		self.ctx = V.contexte_variante(self.contexte, self.info, self.photos, "M", "spec")
 		self.modele = V.exemple_modele(dict(titre="AUTRE — Titre court", resume="Débit de 75 GPD",
@@ -25,8 +25,9 @@ class TestVarianteModele(unittest.TestCase):
 				dict(titre="Équipements communs et spécifiques", texte="Variante avec équipement", article="AUTRE")],
 			caracteristiques=[dict(nom="Marque de membrane", valeur="Autre marque", article="AUTRE")],
 			legendes=["Vue d’ensemble"]), "AUTRE", self.mere["sections"])
+		self.consignes_variantes = "Si l’option UV est présente, préciser la puissance du module UV de 6 W."
 		self.requete = V.requete_specificites(self.contexte, self.mere, self.info, self.photos, {},
-			modele=self.modele, consignes="Règle éditoriale 987")
+			modele=self.modele, consignes=self.consignes_variantes)
 		self.data = dict(titre="Osmoseur court", resume="Débit de 50 GPD", specificites="En un paragraphe.",
 			rubriques_adaptees=[dict(origine="Équipements communs", titre="Équipement propre", texte="Choisi")],
 			caracteristiques=[dict(nom="Marque de membrane", valeur="Alpha", source="Article CIBLE")],
@@ -35,17 +36,43 @@ class TestVarianteModele(unittest.TestCase):
 	def reponse(self, **kw):
 		return V.specificites_depuis_reponse({**self.data, **kw}, self.requete, self.info, self.photos, ["AutreMarque"])
 
+	def test_consignes_de_la_mere_et_des_variantes_distinctes(self):
+		self.assertEqual(self.requete["consignes"], self.contexte["consignes"])
+		self.assertEqual(self.requete["consignes_variantes"], self.consignes_variantes)
+		for modele in (False, True):
+			self.assertIn("consignes_variantes", V.systeme(modele))
+			self.assertNotIn("jamais une preuve technique", V.systeme(modele))
+
+	def test_nombres_des_deux_consignes_avec_et_sans_modele(self):
+		lignes = [dict(nom="Pompe", valeur="30", unite="W", source="Fiche du produit — consignes"),
+			dict(nom="Module UV", valeur="6", unite="W", source="Consignes des variantes — Article CIBLE")]
+		for modele in (self.modele, None):
+			with self.subTest(modele=bool(modele)):
+				requete = V.requete_specificites(self.contexte, self.mere, self.info, self.photos, {},
+					modele=modele, consignes=self.consignes_variantes)
+				sans_consignes = dict(requete, consignes="", consignes_variantes="")
+				self.assertFalse({6, 30} & V.nombres_connus(sans_consignes))
+				spec = V.specificites_depuis_reponse(dict(self.data, caracteristiques=lignes), requete, self.info, self.photos)
+				self.assertEqual(spec["caracteristiques"], [dict(c, article="CIBLE") for c in lignes])
+				self.assertFalse(spec["points_a_verifier"])
+
+	def test_les_consignes_ne_justifient_pas_une_mention_de_conformite(self):
+		self.requete.update(consignes="Ne pas annoncer CE", consignes_variantes="Ne pas annoncer NSF")
+		points = self.reponse(resume="Certifié CE et NSF")["points_a_verifier"]
+		self.assertIn("CE, NSF", str(points))
+
 	def test_exemple_isole_des_donnees_techniques(self):
 		self.assertEqual(self.modele["titre"], "Titre court")
 		self.assertEqual(self.modele["rubriques_adaptees"][0]["origine"], "Équipements communs")
 		self.assertNotIn("Autre marque", str(self.modele))
-		self.assertEqual(self.requete["consignes"], "Règle éditoriale 987")
-		self.assertNotIn(self.contexte["consignes"], str(self.requete))
 		self.assertIn("variante_modele", V.systeme(True))
 		self.assertNotIn("variante_modele", V.systeme())
+		self.requete["gamme"]["valeurs_attributs"]["Débit"] = ["85 GPD"]
 		connus = V.nombres_connus(self.requete)
-		self.assertFalse({75, 12, 987} & connus)
+		self.assertFalse({75, 12, 85} & connus)
 		self.assertIn(50, connus)
+		with self.assertRaisesRegex(ValueError, "85"):
+			self.reponse(resume="Débit de 85 GPD")
 		for champ in ("resume", "specificites", "titre"):
 			with self.subTest(champ=champ), self.assertRaisesRegex(ValueError, "75"):
 				self.reponse(**{champ: "75 GPD"})
@@ -71,6 +98,9 @@ class TestVarianteModele(unittest.TestCase):
 	def test_sans_modele_empreinte_et_presentation_historiques(self):
 		requete = V.requete_specificites(self.contexte, self.mere, self.info, self.photos, {})
 		self.assertNotIn("variante_modele", requete)
+		self.assertEqual(requete["consignes"], self.contexte["consignes"])
+		self.assertEqual(requete["consignes_variantes"], "")
+		self.assertIn(30, V.nombres_connus(requete))
 		spec = V.specificites_depuis_reponse(self.data, requete, self.info, self.photos)
 		c = V.deriver(self.mere, self.ctx, spec)
 		self.assertEqual(c["titre"], V.titre_variante(self.info))
@@ -80,6 +110,8 @@ class TestVarianteModele(unittest.TestCase):
 		def empreinte(**options):
 			return V.empreinte_specifiques(self.info, self.photos, {}, **options)
 		self.assertEqual(empreinte(), ancienne)
+		self.assertEqual(V.empreinte_variante("M", True, self.info, self.photos, {}),
+			S.empreinte(dict(mere="M", validee=True, specifiques=ancienne)))
 		self.assertEqual(len({ancienne, empreinte(modele="D1"), empreinte(modele="D2"), empreinte(consignes="Texte")}), 4)
 
 	def test_correction_ancienne_ap_p_apres_validation_de_la_mere(self):
