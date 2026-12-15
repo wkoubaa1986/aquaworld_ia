@@ -73,6 +73,16 @@ def contenu_simple(ctx=None):
 
 
 class TestStructureDocuments(unittest.TestCase):
+	def test_suivi_echec_indique_type_et_action_sans_details_internes(self):
+		for exc in (frappe.PermissionError(), frappe.PermissionError("privé"), ValueError("  "),
+				frappe.ValidationError(), RuntimeError("privé")):
+			with self.subTest(exc=exc):
+				message = T.message_echec(exc, "fiche")
+				self.assertIn(type(exc).__name__, message)
+				self.assertIn("fiche", message)
+				self.assertNotIn("privé", message)
+		self.assertEqual(T.message_echec(ValueError("Source absente"), "pdf"), "Source absente")
+
 	def test_entete_html_sans_script_ni_ressource_distante(self):
 		html = E.nettoyer_html('<script>alert(1)</script><style>@import "https://example.org";</style><p onclick="x()" style="color:#125678;background-image:url(https://example.org)">Aqua &amp; World</p>', {})
 		self.assertNotIn("script", html)

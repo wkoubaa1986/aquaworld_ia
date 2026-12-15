@@ -18,6 +18,15 @@ from aquaworld_ia.ia import journal
 from aquaworld_ia.ia.chat import chat_json
 
 
+def message_echec(exc, action):
+	"""Le suivi est lisible depuis le dossier. Garder les détails internes dans le journal."""
+	if isinstance(exc, frappe.PermissionError):
+		return f"PermissionError · Accès refusé pendant l’action « {action} » du dossier produit."
+	if isinstance(exc, (ValueError, frappe.ValidationError)) and str(exc).strip():
+		return str(exc).strip()
+	return f"{type(exc).__name__} · Échec de l’action « {action} » du dossier produit. Consulter le journal d’erreurs."
+
+
 def _progres(name, token, message, pourcentage, statut="En cours"):
 	if frappe.db.get_value(C.DOSSIER, name, "token_traitement") != token:
 		raise ValueError("Ce traitement a été remplacé.")
@@ -428,6 +437,6 @@ def _executer(name, token, action, document_name=None, langue=None, libelle=None
 		frappe.log_error(title="Documents produit : " + name, message=frappe.get_traceback())
 		if frappe.db.get_value(C.DOSSIER, name, "token_traitement") == token:
 			suffixe = (" Documents déjà enregistrés : " + ", ".join(resultats)) if resultats else ""
-			_progres(name, token, (str(e) + suffixe)[:1500], 100, "Échec")
+			_progres(name, token, (message_echec(e, action) + suffixe)[:1500], 100, "Échec")
 	finally:
 		frappe.set_user(precedent)

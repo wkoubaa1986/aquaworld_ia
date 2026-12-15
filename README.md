@@ -739,6 +739,10 @@ Un dossier appartient à l'article parent et définit les variantes couvertes, l
 (PDF ou photos de pages) et les illustrations. Les manuels existants et les pièces jointes
 aux articles peuvent être réutilisés. Une page de PDF peut devenir une illustration.
 
+Si un traitement échoue, le suivi indique la raison ou, à défaut, le type d’erreur et l’action interrompue.
+En cas de `PermissionError`, faites vérifier les droits du compte qui a lancé l’action avant de la relancer.
+Les versions déjà enregistrées restent disponibles.
+
 ### La méthode : une fiche technique à variantes, étape par étape (30/11/2026, v0.64.0)
 
 Demandes du 30/11/2026 : « est-ce qu’il y a moyen de mieux contrôler la génération des fiches techniques à partir de

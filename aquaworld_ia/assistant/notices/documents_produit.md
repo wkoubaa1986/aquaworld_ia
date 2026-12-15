@@ -1,8 +1,9 @@
 NOTICE — DOCUMENTS PRODUIT IA
 
-À quoi sert l’outil : préparer la fiche technique et le manuel d’utilisation d’un produit, en français, puis les traduire et en faire des PDF. L’IA rédige à partir de l’article, de ses variantes, des documents sources et des photos ; l’employé relit, corrige et valide.
+L’IA rédige en français la fiche technique et le manuel à partir de l’article, des variantes, des sources et des photos. L’employé relit, corrige et valide. Traduction et PDF possibles.
 
-Un dossier = un produit (l’article parent et ses variantes). La liste des dossiers a le bouton **Créer un dossier produit** ; on y arrive aussi depuis une fiche Article (menu Aquaworld IA). Un produit n’a qu’un dossier : le recréer ouvre celui qui existe.
+Un seul dossier par produit (parent et variantes). **Créer un dossier produit** dans la liste ou depuis l’article ouvre aussi le dossier existant.
+Si le suivi indique PermissionError, faire vérifier les droits du compte sur l’action indiquée avant de relancer.
 
 Deux onglets en haut : la fiche technique et le manuel. Sources, photos, marque et en-tête sont communs aux deux ; la mise en page, le plan et les versions sont propres à chaque onglet.
 
