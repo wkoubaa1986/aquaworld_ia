@@ -279,6 +279,62 @@ class TestReport(unittest.TestCase):
 			R.importer(self.paquet)
 		self.assertEqual(self.ecritures, 0)
 
+	def _fiches_photo(self, *contenus):
+		for i, contenu in enumerate(contenus):
+			self.tables["File"][f"photo-{i}"] = frappe._dict(file_url=IMAGE, file_name=Path(IMAGE).name,
+				is_private=0, attached_to_doctype="Item", attached_to_name="AP-M",
+				content_hash=F.get_content_hash(contenu))
+
+	def _adresse_photo(self):
+		return F.adresses(self.paquet, F.lire(self.paquet)["fichiers"], {})[IMAGE]
+
+	def test_photo_identique_malgre_les_anciens_md5(self):
+		F._chemin(IMAGE).write_bytes(b"photo")
+		self._fiches_photo(b"original", b"retouche")
+		self.assertEqual(self._adresse_photo(), IMAGE)
+
+	def test_photo_differente_renommee_meme_si_le_md5_correspond(self):
+		self._fiches_photo(b"photo")
+		self.assertTrue(self._adresse_photo().startswith("/files/report-"))
+
+	def test_photo_absente_un_md5_concordant_suffit(self):
+		F._chemin(IMAGE).unlink()
+		self._fiches_photo(b"original", b"photo", b"retouche")
+		self.assertEqual(self._adresse_photo(), IMAGE)
+
+	def test_photo_absente_renommee_si_aucun_md5_ne_correspond(self):
+		F._chemin(IMAGE).unlink()
+		self.assertEqual(self._adresse_photo(), IMAGE)
+		self._fiches_photo(b"original", b"retouche")
+		self.assertTrue(self._adresse_photo().startswith("/files/report-"))
+
+	def test_photo_identique_refusee_si_adresse_reservee_ou_fiche_incoherente(self):
+		F._chemin(IMAGE).write_bytes(b"photo")
+		sha = F._sha(F._chemin(IMAGE))
+		md5 = F.get_content_hash(b"photo")
+		self.assertFalse(F._disponible(IMAGE, sha, md5, {IMAGE}))
+		fiche = frappe._dict(file_url=IMAGE, is_private=0, content_hash=md5)
+		for ecart in ({"file_url": IMAGE.upper()}, {"is_private": 1}):
+			lignes = [fiche, frappe._dict(fiche, **ecart)]
+			with self.subTest(ecart=ecart), patch.object(self.site, "get_all", return_value=lignes):
+				self.assertFalse(F._disponible(IMAGE, sha, md5, set()))
+
+	def test_v20_commune_avec_deux_md5_pour_la_photo_article(self):
+		paquet = F.lire(self.paquet)
+		v = next(v for d in paquet["dossiers"] for v in d["versions"] if v["name"] == V20)
+		v["contexte_json"]["article"]["image"] = IMAGE
+		v["empreinte_context"] = R._empreinte(v["contexte_json"])
+		self.commun.update(R._valeurs(v))
+		(self.paquet / "report.json").write_text(json.dumps(paquet))
+		F._chemin(IMAGE).write_bytes(b"photo")
+		self._fiches_photo(b"original", b"photo")
+
+		apercu = R.importer(self.paquet)
+		self.assertEqual(apercu["correspondance"][V20], V20)
+		self.assertEqual(apercu["versions_a_mettre_a_jour"], [])
+		self.assertEqual(len(apercu["versions_a_creer"]), sum(self.export["versions"].values()) - 1)
+		self.assertEqual(self.ecritures, 0)
+
 	def test_fichier_absent_du_disque_sur_copie_de_base(self):
 		F._chemin(IMAGE).unlink()
 		existant = frappe._dict(file_url=IMAGE, file_name="logo été.png", is_private=0,

@@ -133,17 +133,17 @@ def lire(chemin):
 
 
 def _disponible(url, sha, md5, reserves):
-	"""Une copie de base peut avoir les fiches File mais aucun octet sur disque."""
+	"""Une retouche en place peut laisser d’anciens MD5 sur les fiches File d’une même photo."""
 	if url in reserves:
 		return False
 	p = _chemin(url)
-	if p.exists() and _sha(p) != sha:
+	lignes = frappe.get_all("File", filters={"file_url": url}, fields=["file_url", "content_hash", "is_private"])
+	if any(r.file_url != url or bool(r.is_private) != url.startswith("/private/") for r in lignes):
 		return False
-	for r in frappe.get_all("File", filters={"file_url": url}, fields=["file_url", "content_hash", "is_private"]):
-		if (r.file_url != url or bool(r.is_private) != url.startswith("/private/")
-				or (r.content_hash or not p.exists()) and r.content_hash != md5):
-			return False
-	return True
+	if p.exists():
+		return _sha(p) == sha
+	# Une copie de base peut contenir les fiches sans le fichier correspondant.
+	return not lignes or any(r.content_hash == md5 for r in lignes)
 
 
 def adresses(chemin, fichiers, noms):
