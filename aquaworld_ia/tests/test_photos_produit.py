@@ -232,3 +232,26 @@ class TestFichierLisibleParRattachement(unittest.TestCase):
 			with patch.object(C, "lisible_par_rattachement", side_effect=RuntimeError("panne")), self.assertRaises(RuntimeError):
 				C._droit_de_lecture(doc)
 			self.assertTrue(drapeaux.mute_messages)
+
+	def test_une_question_de_droit_pour_regler_l_ecran_reste_muette(self):
+		"""23/12/2026 : un technicien lit un dossier mais ne peut pas modifier sa marque ; « peut_modifier » lui
+		affichait « n'a pas accès à ce document : Marque - … » à chaque ouverture."""
+		from types import SimpleNamespace
+		from unittest.mock import patch
+
+		import frappe
+
+		from aquaworld_ia.documents_produit import contexte as C
+
+		drapeaux = SimpleNamespace(mute_messages=None)
+		demandes = []
+
+		def refus_bruyant(ptype):
+			demandes.append((ptype, drapeaux.mute_messages))
+			return False
+
+		with patch.object(frappe, "flags", drapeaux):
+			self.assertIs(C.droit_sans_message(SimpleNamespace(has_permission=refus_bruyant), "write"), False)
+			self.assertIs(C.droit_sans_message(SimpleNamespace(has_permission=lambda ptype: 1)), True)
+		self.assertEqual(demandes, [("write", True)])
+		self.assertIsNone(drapeaux.mute_messages)

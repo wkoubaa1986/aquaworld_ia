@@ -312,7 +312,7 @@ def charger(name):
 		"documents": versions,
 		"langues": langues(),
 		"sources_disponibles": list({x["fichier"]: x for x in sources}.values()),
-		"peut_ecrire": d.has_permission("write"),
+		"peut_ecrire": C.droit_sans_message(d, "write"),
 		"couts_ia": bilan(name),
 		"entetes": disponibles(),
 		"peut_creer_entete": frappe.has_permission("Letter Head", "create"),
@@ -412,7 +412,7 @@ def charger_editeur_entete(name, modele=None, marque=None):
 		h.check_permission("read")
 		configuration = V.configuration_enregistree(h)
 		resultat.update(titre=h.name, configuration=configuration, compatible=bool(configuration),
-			modified=h.modified, peut_modifier=h.has_permission("write"))
+			modified=h.modified, peut_modifier=C.droit_sans_message(h, "write"))
 	else:
 		b = marques.infos(marque or marques.effective(d))
 		resultat.update(titre="En-tête " + (b["name"] or "personnalisé"),

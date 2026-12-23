@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+from contextlib import contextmanager
 from pathlib import PurePosixPath
 
 import frappe
@@ -64,10 +65,24 @@ def _droit_de_lecture(doc):
 	propriétaire », un employé recevait ce message à chaque ouverture d'un dossier, pour la photo publique de
 	l'article, alors que le fichier lui était bien servi par son rattachement (23/12/2026). Le seul message utile est
 	celui de `_fichier_lisible`, quand AUCUNE voie ne donne l'accès."""
+	with _sans_message():
+		return bool(doc.has_permission("read") or lisible_par_rattachement(doc))
+
+
+def droit_sans_message(doc, ptype="read"):
+	"""Une question posée au système de droits (« peut-il modifier ? ») pour régler l'écran n'est pas un refus à
+	montrer : un technicien qui ne peut pas modifier une marque recevait « n'a pas accès à ce document : Marque - … »
+	à chaque ouverture d'un dossier, qu'il lit pourtant normalement."""
+	with _sans_message():
+		return bool(doc.has_permission(ptype))
+
+
+@contextmanager
+def _sans_message():
 	muet_avant = frappe.flags.mute_messages
 	frappe.flags.mute_messages = True
 	try:
-		return bool(doc.has_permission("read") or lisible_par_rattachement(doc))
+		yield
 	finally:
 		frappe.flags.mute_messages = muet_avant
 

@@ -40,4 +40,4 @@ def infos(name):
 	if not name:
 		return {"name": "", "logo": "", "peut_modifier": False}
 	d = lire(name)
-	return {"name": d.name, **logo(d.name, tolerer_absent=True), "peut_modifier": d.has_permission("write")}
+	return {"name": d.name, **logo(d.name, tolerer_absent=True), "peut_modifier": C.droit_sans_message(d, "write")}
