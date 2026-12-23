@@ -230,6 +230,22 @@ def reecrire(d, genre, ctx, contenu, cible, instruction):
 	return resultat
 
 
+def fiche_une_page(d, genre, ctx):
+	"""Vrai si la fiche à rédiger sortira au modèle « Fiche 1 page ». Le modèle se lit dans la mise en page du DOSSIER :
+	le contexte de rédaction ne la porte pas, elle n'entre dans celui de la version qu'à sa création, APRÈS la
+	rédaction (vu par Codex le 23/12/2026 : la consigne courte ne partait jamais). Un contexte qui la porte déjà
+	compte aussi. Une mise en page illisible ne bloque pas la rédaction : fiche détaillée."""
+	if genre != S.TYPES[0]:
+		return False
+	if UP.demande(ctx.get("mise_en_page")):
+		return True
+	try:
+		valeur = d.get("mises_en_page") if hasattr(d, "get") else getattr(d, "mises_en_page", None)
+		return UP.demande(M.configuration(valeur).get("fiche"))
+	except Exception:
+		return False
+
+
 def generer(d, genre, ctx):
 	system = """Tu rédiges en français un document produit technique.
 Réponds uniquement en JSON avec titre, resume, sections:[{titre,texte,article,source}], caracteristiques:[{nom,valeur,unite,article,source,categorie}], gamme:texte, points_a_verifier:[texte].
@@ -243,7 +259,7 @@ Pour un manuel : présentation, consignes de sécurité documentées, installati
 Les étapes d'utilisation doivent préciser le modèle concerné si elles ne s'appliquent pas à toute la gamme.
 Le tableau des variantes et les photos sont ajoutés par le système.
 """ + G.CONSIGNE + "\n" + REGLES_COMMUNES
-	if genre == S.TYPES[0] and UP.demande(ctx.get("mise_en_page")):
+	if fiche_une_page(d, genre, ctx):
 		# Modèle « Fiche 1 page » choisi à l'étape Présenter (23/12/2026) : des textes à la mesure de la page, plus le
 		# sous-titre et les points clés (une_page.py).
 		system += "\n" + UP.CONSIGNE

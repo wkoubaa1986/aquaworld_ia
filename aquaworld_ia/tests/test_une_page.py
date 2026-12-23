@@ -15,6 +15,7 @@ from PIL import Image
 from aquaworld_ia.documents_produit import latex as L
 from aquaworld_ia.documents_produit import mise_en_page as M
 from aquaworld_ia.documents_produit import structure as S
+from aquaworld_ia.documents_produit import traitement as T
 from aquaworld_ia.documents_produit import une_page as UP
 from aquaworld_ia.documents_produit import variantes as V
 from aquaworld_ia.tests.test_documents_produit import contenu_simple, contexte_simple
@@ -311,6 +312,40 @@ class TestSource(unittest.TestCase):
 	def test_consigne_de_redaction(self):
 		for mot in ("UNE SEULE page", "sous_titre", "points_cles", "DEUX catégories"):
 			self.assertIn(mot, UP.CONSIGNE)
+
+
+class TestRedaction(unittest.TestCase):
+	"""L'IA écrit court quand le DOSSIER a choisi la fiche 1 page : le contexte de rédaction ne porte pas la mise en
+	page (elle n'entre dans le contexte de la version qu'après), c'est donc dans le dossier qu'elle se lit."""
+
+	REPONSE = {"titre": "Sel", "sous_titre": "Sel régénérant en pastilles", "points_cles": ["Sac de 25 kg", "EN 973A"], "resume": "Un produit.",
+		"sections": [{"titre": "Utilisation", "texte": "Texte.", "article": "", "source": "Article TEST-P"}],
+		"caracteristiques": [{"nom": "Masse", "valeur": "25", "unite": "kg", "article": "", "source": "Article TEST-P", "categorie": ""}], "points_a_verifier": []}
+
+	def rediger(self, mises_en_page, genre="Fiche technique", ctx=None):
+		dossier = type("D", (), {"name": "DPR-TEST", "categories_caracteristiques": "", "mises_en_page": mises_en_page})()
+		with patch.object(T, "chat_json", return_value=dict(self.REPONSE)) as chat, patch("aquaworld_ia.ia.client.reglages", return_value={}):
+			contenu = T.generer(dossier, genre, ctx or contexte_simple())
+		return contenu, chat.call_args.args[0]
+
+	def test_la_consigne_part_quand_le_dossier_a_choisi_la_fiche_1_page(self):
+		contenu, systeme = self.rediger('{"fiche": {"modele": "une_page"}}')
+		self.assertIn(UP.CONSIGNE, systeme)
+		self.assertEqual((contenu["sous_titre"], contenu["points_cles"]), ("Sel régénérant en pastilles", ["Sac de 25 kg", "EN 973A"]))
+		self.assertNotIn("mise_en_page", contexte_simple(), "le contexte de rédaction ne porte pas la mise en page")
+
+	def test_pas_de_consigne_pour_la_fiche_detaillee_ni_pour_le_manuel(self):
+		for mises_en_page, genre in ((None, "Fiche technique"), ("", "Fiche technique"), ('{"fiche": {"largeur_photo": 40}}', "Fiche technique"),
+				('{"fiche": {"modele": "une_page"}}', "Manuel d'utilisation"), ("{pas du json", "Fiche technique")):
+			with self.subTest(mises_en_page=mises_en_page, genre=genre):
+				self.assertNotIn(UP.CONSIGNE, self.rediger(mises_en_page, genre)[1])
+
+	def test_dossier_frappe_dictionnaire_ou_absent(self):
+		une_page = {"mises_en_page": '{"fiche": {"modele": "une_page"}}'}
+		self.assertTrue(T.fiche_une_page(une_page, "Fiche technique", {}))                          # un document Frappe se lit par .get
+		self.assertFalse(T.fiche_une_page(None, "Fiche technique", {}))
+		self.assertTrue(T.fiche_une_page(None, "Fiche technique", {"mise_en_page": {"modele": "une_page"}}))
+		self.assertFalse(T.fiche_une_page(une_page, "Manuel d'utilisation", {}))
 
 
 @unittest.skipUnless(shutil.which("xelatex"), "XeLaTeX requis")
