@@ -6,8 +6,10 @@ Les cotes attendues dans `TestRenduIdentique` sont celles relevées sur le PDF d
 
 import datetime
 import io
+import re
 import shutil
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
@@ -312,6 +314,24 @@ class TestSource(unittest.TestCase):
 	def test_consigne_de_redaction(self):
 		for mot in ("UNE SEULE page", "sous_titre", "points_cles", "DEUX catégories"):
 			self.assertIn(mot, UP.CONSIGNE)
+
+
+class TestEcran(unittest.TestCase):
+	"""Le réglage « Modèle » de l'étape Présenter ne doit pas être pris pour la liste « Variante modèle » de l'étape
+	Préparer (23/12/2026 : même classe « dp-modele », l'enregistrement envoyait « une_page » comme variante modèle —
+	« Impossible de trouver Variante modèle: une_page » — et, en fiche détaillée, une variante modèle vide)."""
+
+	JS = (Path(__file__).resolve().parents[1] / "aquaworld_ia" / "page" / "documents_produit" / "documents_produit.js").read_text()
+
+	def test_le_modele_de_fiche_a_son_propre_nom(self):
+		self.assertEqual(len(re.findall(r'class="[^"]*\bdp-modele(?![\w-])', self.JS)), 1, "une seule liste « dp-modele » : la variante modèle")
+		self.assertEqual(len(re.findall(r'class="[^"]*\bdp-modele-fiche(?![\w-])', self.JS)), 1)
+		self.assertIn('<select id="dp-modele" class="form-control dp-modele">', self.JS)
+
+	def test_l_enregistrement_lit_la_variante_modele_par_son_identifiant(self):
+		(ligne,) = [l for l in self.JS.split("\n") if "variante_modele:" in l and "consignes_variantes:" in l]
+		self.assertIn("select#dp-modele", ligne)
+		self.assertNotIn("'.dp-modele'", ligne)
 
 
 class TestRedaction(unittest.TestCase):

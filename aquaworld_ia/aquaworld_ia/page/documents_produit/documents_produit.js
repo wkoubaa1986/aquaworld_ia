@@ -277,8 +277,8 @@ class DocumentsProduit {
     z.html(`<summary><span>Mise en page · ${this.activeTab==='fiche'?'fiche technique':'manuel'}</span><small class="dp-layout-summary">${dpEsc(this.layoutSummary())}</small></summary>
       <div class="dp-designer-grid"><div>
       ${this.activeTab==='fiche'?`<div class="dp-bloc dp-bloc-fixe"><div class="dp-bloc-head"><h3>Modèle de la fiche</h3></div>
-      <label class="dp-label">Modèle<select class="form-control dp-modele">${options({'':'Fiche détaillée — plusieurs pages, réglages ci-dessous','une_page':'Fiche 1 page — habillage fixe'},m.modele||'')}</select></label>
-      <p class="dp-muted dp-modele-aide" ${m.modele==='une_page'?'':'hidden'}>Une seule page, toujours habillée de la même façon : en-tête, « FICHE TECHNIQUE / référence », grand titre, sous-titre, présentation, points clés, première photo du produit, caractéristiques en deux tableaux, rubriques sur deux colonnes ; en pied, le QR du produit et l’état du document ; derrière toute la page, le sigle de l’entreprise en filigrane léger. De cette mise en page servent seulement le lien et la légende du QR, et l’intensité, la largeur et l’inclinaison du « Logo en filigrane » (inutile de le cocher) : les autres réglages restent en mémoire pour la fiche détaillée. Le sous-titre et les points clés se saisissent à l’étape Relire. Si l’aperçu annonce 2 pages, raccourcissez les textes.</p></div>`:''}
+      <label class="dp-label">Modèle<select class="form-control dp-modele-fiche">${options({'':'Fiche détaillée — plusieurs pages, réglages ci-dessous','une_page':'Fiche 1 page — habillage fixe'},m.modele||'')}</select></label>
+      <p class="dp-muted dp-modele-fiche-aide" ${m.modele==='une_page'?'':'hidden'}>Une seule page, toujours habillée de la même façon : en-tête, « FICHE TECHNIQUE / référence », grand titre, sous-titre, présentation, points clés, première photo du produit, caractéristiques en deux tableaux, rubriques sur deux colonnes ; en pied, le QR du produit et l’état du document ; derrière toute la page, le sigle de l’entreprise en filigrane léger. De cette mise en page servent seulement le lien et la légende du QR, et l’intensité, la largeur et l’inclinaison du « Logo en filigrane » (inutile de le cocher) : les autres réglages restent en mémoire pour la fiche détaillée. Le sous-titre et les points clés se saisissent à l’étape Relire. Si l’aperçu annonce 2 pages, raccourcissez les textes.</p></div>`:''}
       <p class="dp-muted">Les réglages suivent l’ordre du document : déplacez un bloc avec ses flèches (ou en le glissant) et ses réglages suivent.</p>
       <div class="dp-bloc dp-bloc-fixe"><div class="dp-bloc-head"><h3>Titre et marque</h3><span class="dp-muted">toujours en tête</span></div>
       <div class="dp-grid"><label class="dp-label">Alignement du titre<select class="form-control dp-layout-title-align">${options({gauche:'À gauche',centre:'Centré',droite:'À droite'},m.alignement_titre)}</select></label>
@@ -323,11 +323,12 @@ class DocumentsProduit {
       <div class="dp-layout-preview"></div>
       <div class="dp-live-pages"></div></div></div>`);
     this.liveLayout=true;
-    z.find('.dp-modele').on('change',e=>{
+    // « dp-modele » est la liste « Variante modèle » de l'étape Préparer, lue par configValues : ne pas réemployer ce nom.
+    z.find('.dp-modele-fiche').on('change',e=>{
       const m2={...this.layoutValues()};
       if(e.target.value==='une_page')m2.modele='une_page';else delete m2.modele;
       this.layouts[this.activeTab]=m2;
-      z.find('.dp-modele-aide').prop('hidden',m2.modele!=='une_page');
+      z.find('.dp-modele-fiche-aide').prop('hidden',m2.modele!=='une_page');
       // Les champs propres à la fiche 1 page de l'étape Relire suivent le choix, sans recharger la version ouverte.
       const champs=this.root.find('.dp-une-page-champs');
       if(champs.length)champs.prop('hidden',m2.modele!=='une_page'&&!champs.find('.dp-sous-titre').val().trim()&&!champs.find('.dp-points-cles').val().trim());
@@ -733,7 +734,7 @@ class DocumentsProduit {
   configValues() {
     const d=this.data.dossier;
     return {mises_en_page:this.layouts||{},plans:this.plansPropres(),marque_document:this.root.find('.dp-brand').val()||'',logo_marque_avec_entete:this.root.find('.dp-brand-with-header').prop('checked')?1:0,entete:this.root.find('.dp-letterhead').val()||'',consignes:this.root.find('.dp-consignes').val()||'',connaissances_generales:this.root.find('.dp-connaissances').prop('checked')?1:0,...(this.root.find('.dp-categories').length?{categories_caracteristiques:dpLireCategories(this.root.find('.dp-categories').val()).join('\n')}:{}),variantes:this.root.find('.dp-variants .dp-variant input:checked').map((_,el)=>({article:el.value})).get(),
-      ...(this.root.find('.dp-modele').length?{variante_modele:this.root.find('.dp-modele').val()||'',consignes_variantes:this.root.find('.dp-consignes-variantes').val()||''}:{}),
+      ...(this.root.find('select#dp-modele').length?{variante_modele:this.root.find('select#dp-modele').val()||'',consignes_variantes:this.root.find('.dp-consignes-variantes').val()||''}:{}),
       sources:this.root.find('.dp-sources-row').map((_,el)=>{const z=$(el),s=d.sources[+z.attr('data-index')];return {fichier:s.fichier,pages:z.find('.dp-pages').val(),article:z.find('.dp-source-scope').val()};}).get(),
       images:this.root.find('.dp-image').map((_,el)=>{const z=$(el),im=d.images[+z.attr('data-index')];return {image:im.image,legende:z.find('.dp-caption').val(),article:z.find('.dp-image-scope').val()};}).get()};
   }
