@@ -201,3 +201,34 @@ class TestFichierLisibleParRattachement(unittest.TestCase):
 		doc.get = lambda cle, defaut=None: getattr(doc, cle, defaut)
 		with patch("frappe.has_permission", side_effect=Exception("introuvable")):
 			self.assertFalse(C.lisible_par_rattachement(doc, "employe@example.com"))
+
+	def test_la_verification_du_droit_n_affiche_aucun_message(self):
+		"""23/12/2026 : `has_permission` affiche « L'utilisateur … n'a pas accès à ce document : Fichier - … » à chaque
+		refus ; l'employé le recevait à l'ouverture d'un dossier alors que le fichier lui était servi juste après."""
+		from types import SimpleNamespace
+		from unittest.mock import patch
+
+		import frappe
+
+		from aquaworld_ia.documents_produit import contexte as C
+
+		drapeaux = SimpleNamespace(mute_messages=None)
+		pendant = []
+
+		def refus_bruyant(ptype):
+			pendant.append(drapeaux.mute_messages)
+			return False
+
+		def rattachement(doc):
+			pendant.append(drapeaux.mute_messages)
+			return True
+
+		doc = SimpleNamespace(has_permission=refus_bruyant)
+		with patch.object(frappe, "flags", drapeaux), patch.object(C, "lisible_par_rattachement", side_effect=rattachement):
+			self.assertTrue(C._droit_de_lecture(doc))
+			self.assertEqual(pendant, [True, True])          # muet pendant les deux vérifications
+			self.assertIsNone(drapeaux.mute_messages)         # puis l'état d'avant, pour le vrai message de refus
+			drapeaux.mute_messages = True                     # un appelant déjà silencieux le reste
+			with patch.object(C, "lisible_par_rattachement", side_effect=RuntimeError("panne")), self.assertRaises(RuntimeError):
+				C._droit_de_lecture(doc)
+			self.assertTrue(drapeaux.mute_messages)

@@ -58,13 +58,27 @@ def lisible_par_rattachement(doc, user=None):
 		return False
 
 
+def _droit_de_lecture(doc):
+	"""Le droit, sans message à l'écran : `has_permission` affiche « L'utilisateur … n'a pas accès à ce document :
+	Fichier - … » à chaque refus, même quand ce refus n'est pas le dernier mot. Sur un site où File est « lecture si
+	propriétaire », un employé recevait ce message à chaque ouverture d'un dossier, pour la photo publique de
+	l'article, alors que le fichier lui était bien servi par son rattachement (23/12/2026). Le seul message utile est
+	celui de `_fichier_lisible`, quand AUCUNE voie ne donne l'accès."""
+	muet_avant = frappe.flags.mute_messages
+	frappe.flags.mute_messages = True
+	try:
+		return bool(doc.has_permission("read") or lisible_par_rattachement(doc))
+	finally:
+		frappe.flags.mute_messages = muet_avant
+
+
 def _fichier_lisible(url):
 	if not isinstance(url, str) or not url.startswith(("/files/", "/private/files/")):
 		frappe.throw(_("Ajoutez le fichier dans les pièces jointes de l’article ou du dossier."))
 	noms = frappe.get_all("File", filters={"file_url": url}, pluck="name")
 	for name in noms:
 		doc = frappe.get_doc("File", name)
-		if doc.has_permission("read") or lisible_par_rattachement(doc):
+		if _droit_de_lecture(doc):
 			if (doc.file_size or 0) > MAX_OCTETS:
 				frappe.throw(_("Un fichier dépasse 30 Mo. Sélectionnez les pages utiles."))
 			return doc
