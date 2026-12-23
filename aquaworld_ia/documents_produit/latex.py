@@ -365,20 +365,22 @@ def plan_tableau_variantes(variantes, caracteristiques, labels, max_caracteristi
 # Polices livrées avec l'app (public/fonts, OFL) : clé de mise en page -> nom de famille = préfixe des fichiers.
 # Chargées par fontspec depuis leur dossier, donc indépendantes des polices installées sur le serveur (07/11/2026).
 POLICES_LIVREES = {"noto_sans": "NotoSans", "open_sans": "OpenSans", "lato": "Lato", "montserrat": "Montserrat", "roboto": "Roboto",
-	"poppins": "Poppins", "oswald": "Oswald", "noto_serif": "NotoSerif", "eb_garamond": "EBGaramond"}
+	"poppins": "Poppins", "oswald": "Oswald", "noto_serif": "NotoSerif", "eb_garamond": "EBGaramond",
+	"inter": "Inter", "manrope": "Manrope"}   # celles du modèle « Fiche 1 page » (une_page.py), aussi proposées au choix
 POLICES_LIBELLES = {"": "Noto Sans (par défaut)", "noto_sans": "Noto Sans", "open_sans": "Open Sans", "lato": "Lato", "montserrat": "Montserrat",
-	"roboto": "Roboto", "poppins": "Poppins", "oswald": "Oswald", "noto_serif": "Noto Serif", "eb_garamond": "EB Garamond"}
+	"roboto": "Roboto", "poppins": "Poppins", "oswald": "Oswald", "noto_serif": "Noto Serif", "eb_garamond": "EB Garamond",
+	"inter": "Inter", "manrope": "Manrope"}
 DOSSIER_POLICES = Path(__file__).resolve().parents[1] / "public" / "fonts"
 
 
-def police_fontspec(cle, commande=r"\setmainfont"):
+def police_fontspec(cle, commande=r"\setmainfont", options=()):
 	r"""La déclaration fontspec d'une police livrée : `\setmainfont{Montserrat}[Path=…/, Extension=.ttf, UprightFont=*-Regular,
 	BoldFont=*-Bold, …]`, avec seulement les graisses dont le fichier existe (Oswald n'a pas d'italique). '' si la
-	clé est inconnue ou le fichier Regular absent."""
+	clé est inconnue ou le fichier Regular absent. `options` : d'autres options fontspec, ajoutées telles quelles."""
 	famille = POLICES_LIVREES.get(cle or "")
 	if not famille or not (DOSSIER_POLICES / f"{famille}-Regular.ttf").is_file():
 		return ""
-	options = [f"Path={DOSSIER_POLICES.as_posix()}/", "Extension=.ttf", "UprightFont=*-Regular"]
+	options = [f"Path={DOSSIER_POLICES.as_posix()}/", "Extension=.ttf", "UprightFont=*-Regular", *options]
 	for option, suffixe in (("BoldFont", "Bold"), ("ItalicFont", "Italic"), ("BoldItalicFont", "BoldItalic")):
 		if (DOSSIER_POLICES / f"{famille}-{suffixe}.ttf").is_file():
 			options.append(f"{option}=*-{suffixe}")
@@ -1225,8 +1227,10 @@ def compiler(tex, fichiers):
 		return pdf, archive.getvalue()
 
 
-def composer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False):
-	"""Compose en mémoire, pour le PDF enregistré comme pour son aperçu sans écriture."""
+def composer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, date=None):
+	"""Compose en mémoire, pour le PDF enregistré comme pour son aperçu sans écriture. `date` : celle que la fiche
+	1 page imprime en pied (aujourd'hui par défaut)."""
+	from aquaworld_ia.documents_produit import une_page
 	from aquaworld_ia.documents_produit.entetes import rendre
 
 	fichiers = {}
@@ -1235,18 +1239,23 @@ def composer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False):
 		fichiers["images/logo.png"] = image_png(C.octets(ctx["logo"]))
 		assets["logo"] = "images/logo.png"
 	filigrane = M.normaliser(ctx.get("mise_en_page"))
+	# Modèle « Fiche 1 page » (23/12/2026) : son propre habillage, où le sigle de l'entreprise est TOUJOURS en filigrane
+	# léger derrière toute la page (« le sigle Aqua World en léger derrière toute la fiche technique »).
+	fiche_une_page = une_page.compose(ctx.get("mise_en_page"), langue, rtl)
+	avec_filigrane = bool(M.valeur(filigrane, "filigrane") or fiche_une_page)
+	en_fond = fiche_une_page or M.valeur(filigrane, "filigrane_plan") == "fond"
 	# Filigrane en arrière-plan : le fond blanc des photos devient transparent, le logo se voit autour du produit.
-	detourer = bool(M.valeur(filigrane, "filigrane") and M.valeur(filigrane, "filigrane_plan") == "fond" and M.valeur(filigrane, "filigrane_detourer"))
+	detourer = bool(avec_filigrane and en_fond and M.valeur(filigrane, "filigrane_detourer"))
 
 	def photo_png(octets, **options):
 		png = image_png(octets, **options)
 		return detourer_fond_blanc(png) if detourer else png
 
-	if M.valeur(filigrane, "filigrane"):
+	if avec_filigrane:
 		# Un logo illisible (format inconnu) ne bloque pas le document : il sort sans filigrane.
 		try:
 			fichiers["images/filigrane.png"] = filigrane_png(logo_filigrane(), M.valeur(filigrane, "filigrane_opacite"), bool(M.valeur(filigrane, "filigrane_gris")),
-				transparent=M.valeur(filigrane, "filigrane_plan") == "dessus")   # en fond : fondu sur blanc, sans transparence
+				transparent=not en_fond)   # en fond : fondu sur blanc, sans transparence
 			assets["filigrane"] = "images/filigrane.png"
 		except Exception:
 			pass
@@ -1257,6 +1266,11 @@ def composer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False):
 			fichiers[name] = bandeau["png"]
 			assets["entete"][cle] = {k: v for k, v in bandeau.items() if k != "png"}
 			assets["entete"][cle]["fichier"] = name
+			try:
+				with Image.open(io.BytesIO(bandeau["png"])) as pil:
+					assets["entete"][cle]["rapport"] = pil.height / pil.width   # la fiche 1 page l'imprime à sa propre largeur
+			except Exception:
+				pass
 	ctx = dict(ctx)
 	if "ordre_attributs" not in ctx:
 		noms = list(dict.fromkeys(a["nom"] for v in ctx.get("variantes", []) for a in v.get("attributs", [])))
@@ -1292,7 +1306,10 @@ def composer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False):
 	if url_qr:
 		fichiers["images/qr.png"] = qr_png(url_qr)
 		assets["qr"] = "images/qr.png"
-	tex = source(contenu, ctx, langue, bool(rtl), numero, valide, assets)
+	if fiche_une_page:
+		tex = une_page.source(contenu, ctx, langue, numero, valide, assets, date)
+	else:
+		tex = source(contenu, ctx, langue, bool(rtl), numero, valide, assets)
 	pdf, archive = compiler(tex, fichiers)
 	return tex, pdf, archive
 
@@ -1315,4 +1332,15 @@ def generer_pdf(doc, valider=False):
 		doc.statut = "Validé"
 	doc.flags.document_produit_interne = True
 	doc.save()
-	return urls
+	# Le nombre de pages et, pour une fiche 1 page qui déborde, l'alerte à transmettre (écran, assistant, MCP).
+	from aquaworld_ia.documents_produit import une_page
+
+	pages = len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", pdf))
+	try:
+		import pymupdf
+
+		with pymupdf.open(stream=pdf, filetype="pdf") as lu:
+			pages = len(lu)
+	except Exception:
+		pass
+	return {**urls, "pages": pages, "alerte": une_page.alerte(ctx.get("mise_en_page"), doc.langue, doc.rtl, pages)}

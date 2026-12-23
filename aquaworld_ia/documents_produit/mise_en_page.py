@@ -40,7 +40,11 @@ PHOTOS_DEFAUTS = {"photos_variantes": 0, "colonnes_photos": 1, "hauteur_vignette
 # vignettes de la grille est calculée pour remplir cette page.
 # police / police_titres : une des familles livrées (public/fonts, voir latex.POLICES_LIVREES), vide = Noto Sans ;
 # police_titres vide = la police du texte. taille_police : corps du texte en points (9, 10, 11, 12).
-POLICES = ("", "noto_sans", "open_sans", "lato", "montserrat", "roboto", "poppins", "oswald", "noto_serif", "eb_garamond")
+POLICES = ("", "noto_sans", "open_sans", "lato", "montserrat", "roboto", "poppins", "oswald", "noto_serif", "eb_garamond", "inter", "manrope")
+# Modèle de la fiche technique (23/12/2026). "" : la fiche détaillée de toujours, jamais enregistrée ; "une_page" :
+# la fiche 1 page à l'habillage fixe (une_page.py), qui ne lit de cette mise en page que le QR — son adresse et sa
+# légende. Le manuel n'a pas de modèle.
+MODELES = {"": "Fiche détaillée", "une_page": "Fiche 1 page"}
 IMAGE = re.compile(r"/(?:private/)?files/[^\s\"'<>]+")
 # sommaire : 0 = aucun, 1 = au début, dans le fil de la première page, 2 = sur sa propre page avec le titre, le document
 # commence sur une page neuve (demande 07/11/2026).
@@ -102,9 +106,15 @@ def normaliser(valeur=None):
 		"position_photo": "apres", "largeur_photo": 65, "hauteur_photo": 65,
 		"alignement_titre": "gauche", "couleur": "#087E8B", "ordre": list(ORDRE_DEFAUT),
 	}
-	if set(valeur) - (set(defauts) | set(MARQUE_DEFAUTS) | set(PHOTOS_DEFAUTS) | set(QR_DEFAUTS) | set(FILIGRANE_DEFAUTS)):
+	if set(valeur) - (set(defauts) | set(MARQUE_DEFAUTS) | set(PHOTOS_DEFAUTS) | set(QR_DEFAUTS) | set(FILIGRANE_DEFAUTS) | {"modele"}):
 		raise ValueError("Réglage de mise en page inconnu.")
 	resultat = {**defauts, **copy.deepcopy(valeur)}
+	# Le modèle n'existe dans le résultat que s'il n'est pas la fiche détaillée : une mise en page d'avant garde sa forme.
+	modele = resultat.pop("modele", "") or ""
+	if modele not in MODELES:
+		raise ValueError("Modèle de fiche inconnu.")
+	if modele:
+		resultat["modele"] = modele
 	if resultat["position_photo"] not in ("avant", "apres", "gauche", "droite"):
 		raise ValueError("Position de photo invalide.")
 	if resultat["alignement_titre"] not in ("gauche", "centre", "droite"):
@@ -222,6 +232,8 @@ def configuration(valeur):
 		valeur = json.loads(valeur)
 	if not isinstance(valeur, dict) or set(valeur) - {"fiche", "manuel"}:
 		raise ValueError("Les mises en page doivent correspondre à la fiche et au manuel.")
+	if isinstance(valeur.get("manuel"), dict) and valeur["manuel"].get("modele"):
+		raise ValueError("Le modèle « Fiche 1 page » ne concerne que la fiche technique, pas le manuel.")
 	return {cle: normaliser(v) for cle, v in valeur.items()}
 
 

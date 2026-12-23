@@ -74,6 +74,11 @@ def categories(*listes):
 	return list(CATEGORIES_DEFAUT)
 
 
+# Fiche 1 page (une_page.py, 23/12/2026) : un sous-titre sous le grand titre, et quelques points clés en gras sous la
+# présentation (« Sac de 25 kg | NaCl > 99,4 % | EN 973A »). Facultatifs ; la fiche détaillée ne les imprime pas.
+LIMITE_SOUS_TITRE = 120
+POINTS_CLES_MAX = 4
+LIMITE_POINT_CLE = 60     # le modèle en demande 30 à l'IA ; la marge laisse passer une traduction plus longue
 LIMITE_TITRE = 255   # « référence — nom de l'article — marque » d'une variante dépasse les 140 caractères d'un champ Data
 
 
@@ -188,9 +193,13 @@ def depuis_ia(data):
 	out = dict(data)
 	scalaire = scalaire_ia
 
-	for cle in ("titre", "resume", "gamme"):
+	for cle in ("titre", "resume", "gamme", "sous_titre"):
 		if cle in out:
 			out[cle] = scalaire(out[cle])
+	if isinstance(out.get("points_cles"), list):
+		# Un point clé trop long ou en trop n'annule pas la fiche : l'IA en rend parfois cinq, ou une phrase.
+		points = [" ".join(str(x).split()) for x in (texte_de_liste_ia(p) for p in out["points_cles"]) if isinstance(x, str)]
+		out["points_cles"] = [p for p in points if p and len(p) <= LIMITE_POINT_CLE][:POINTS_CLES_MAX]
 	for cle, champs in (("sections", ("titre", "texte", "article", "source")),
 			("caracteristiques", ("nom", "valeur", "unite", "article", "source", "categorie"))):
 		if isinstance(out.get(cle), list):
@@ -350,6 +359,21 @@ def normaliser(data, contexte):
 	intro_gamme = texte(data.get("gamme") or "", 3000)
 	if intro_gamme:
 		out["gamme"] = intro_gamme
+	# Sous-titre et points clés de la fiche 1 page (23/12/2026). Les clés n'existent que remplies, pour ne pas changer
+	# l'empreinte des versions qui n'en ont pas.
+	sous_titre = " ".join(texte(data.get("sous_titre") or "", LIMITE_SOUS_TITRE).split())
+	if sous_titre:
+		out["sous_titre"] = sous_titre
+	points_cles = data.get("points_cles") or []
+	if not isinstance(points_cles, list) or len(points_cles) > POINTS_CLES_MAX:
+		raise ValueError(f"Une fiche a {POINTS_CLES_MAX} points clés au plus.")
+	try:
+		points_cles = [" ".join(texte(p, LIMITE_POINT_CLE).split()) for p in points_cles]
+	except ValueError:
+		raise ValueError(f"Un point clé est un texte court, de {LIMITE_POINT_CLE} caractères au plus (« Sac de 25 kg », « NaCl > 99,4 % »).") from None
+	points_cles = [p for p in points_cles if p]
+	if points_cles:
+		out["points_cles"] = points_cles
 	# Ces données proviennent des articles, pas d'une invention du modèle.
 	out["variantes"] = copy.deepcopy(
 		data.get("variantes")
@@ -392,6 +416,7 @@ def normaliser(data, contexte):
 
 def champs_traduisibles(contenu):
 	paths = [("titre",), ("resume",)] + ([("gamme",)] if contenu.get("gamme") else [])
+	paths += ([("sous_titre",)] if contenu.get("sous_titre") else []) + [("points_cles", i) for i in range(len(contenu.get("points_cles") or []))]
 	paths += [("libelles", k) for k in LIBELLES]
 	for cle, champs in (("sections", ("titre", "texte")), ("caracteristiques", ("nom", "valeur"))):
 		for i, _row in enumerate(contenu[cle]):

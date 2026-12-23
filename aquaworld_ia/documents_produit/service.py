@@ -859,7 +859,11 @@ def apercu_document(name, document_name=None, contenu=None, mise_en_page=None, t
 		for page in list(doc)[:20]:
 			png = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("png")
 			pages.append("data:image/png;base64," + base64.b64encode(png).decode())
-		return {"pages": pages, "total": len(doc), "type_document": genre}
+		from aquaworld_ia.documents_produit import une_page
+
+		# Fiche 1 page qui déborde : dit ici, pour qu'on raccourcisse au lieu de découvrir une 2e page à l'impression.
+		return {"pages": pages, "total": len(doc), "type_document": genre,
+			"alerte": une_page.alerte(ctx.get("mise_en_page"), langue, rtl, len(doc))}
 
 
 @frappe.whitelist()

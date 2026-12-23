@@ -6,7 +6,7 @@ sous-ensemble européen (latin étendu, grec, cyrillique, ponctuation, symboles)
 copiée telle quelle (poids « copie » ci-dessous). Playfair Display (RFN, variable seulement) a été
 écartée pour cette raison au profit d'EB Garamond.
 
-Usage : python construire_polices.py <dossier de sortie>   (depuis le dossier des sources)"""
+Usage : python construire_polices.py <dossier de sortie> [famille …]   (depuis le dossier des sources)"""
 import os, shutil, sys
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
@@ -34,8 +34,16 @@ JOBS = {
 	"EBGaramond": {"Regular": ("EBGaramond[wght].ttf", 400), "Bold": ("EBGaramond[wght].ttf", 700),
 	               "Italic": ("EBGaramond-Italic[wght].ttf", 400), "BoldItalic": ("EBGaramond-Italic[wght].ttf", 700)},
 	"Oswald": {"Regular": ("Oswald[wght].ttf", 400), "Bold": ("Oswald[wght].ttf", 700)},
+	# Modèle « Fiche 1 page » (23/12/2026) : texte en Inter, titres en Manrope (pas d'italique chez Manrope).
+	"Inter": {"Regular": ("Inter[opsz,wght].ttf", 400), "Bold": ("Inter[opsz,wght].ttf", 700),
+	          "Italic": ("Inter-Italic[opsz,wght].ttf", 400), "BoldItalic": ("Inter-Italic[opsz,wght].ttf", 700)},
+	"Manrope": {"Regular": ("Manrope[wght].ttf", 400), "Bold": ("Manrope[wght].ttf", 700)},
 }
+# Familles à construire, toutes par défaut : « python construire_polices.py <sortie> Inter Manrope ».
+SEULES = set(sys.argv[2:])
 for fam, styles in JOBS.items():
+	if SEULES and fam not in SEULES:
+		continue
 	for style, (src, poids) in styles.items():
 		if poids == "copie":
 			chemin = os.path.join(OUT, "%s-%s.ttf" % (fam, style))

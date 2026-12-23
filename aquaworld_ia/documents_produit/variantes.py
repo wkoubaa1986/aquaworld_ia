@@ -270,6 +270,9 @@ def reprendre_specificites(contenu, article, contexte=None):
 		"legendes": {im["hash"]: legende for im, legende in zip((contexte or {}).get("images", []),
 			contenu.get("legendes", [])) if im.get("hash")},
 		"resume": contenu.get("resume", ""),
+		# Fiche 1 page : le sous-titre et les points clés saisis sur la fiche de la variante lui restent.
+		"sous_titre": contenu.get("sous_titre", ""),
+		"points_cles": list(contenu.get("points_cles", [])),
 		"sections": [copy.deepcopy(s) for s in contenu.get("sections", []) if s.get("article") == article],
 		"titres_communs": [s["titre"] for s in contenu.get("sections", []) if not s.get("article")],
 		"caracteristiques": [copy.deepcopy(c) for c in contenu.get("caracteristiques", []) if c.get("article") == article],
@@ -354,6 +357,12 @@ def deriver(contenu_mere, ctx, spec, mere_validee=True, numero_mere=1):
 		contenu["points_resolus"] = list(spec["points_resolus"])
 	if spec.get("points_traites"):
 		contenu["points_traites"] = spec["points_traites"]
+	# Fiche 1 page : le sous-titre dit la nature du produit, il vaut pour toute la gamme et vient de la fiche mère s'il
+	# n'a pas été saisi ici. Les points clés portent souvent des valeurs propres à un modèle : jamais hérités.
+	if spec.get("sous_titre") or contenu_mere.get("sous_titre"):
+		contenu["sous_titre"] = spec.get("sous_titre") or contenu_mere["sous_titre"]
+	if spec.get("points_cles"):
+		contenu["points_cles"] = list(spec["points_cles"])
 	return S.normaliser(contenu, ctx)
 
 

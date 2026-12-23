@@ -62,7 +62,7 @@ const dpRangerCaracs = (lignes,liste=[]) => {
 const dpLireCategories = brut => {const vues=new Set();return String(brut||'').split('\n').map(x=>x.trim().replace(/\s+/g,' ').slice(0,80)).filter(x=>x&&!vues.has(x.toLowerCase())&&vues.add(x.toLowerCase())).slice(0,20);};
 const DP_BLOCKS = {presentation:'Description et photo principale',rubriques:'Rubriques du document',caracteristiques:'Caractéristiques techniques',variantes:'Gamme et configurations',illustrations:'Le produit en images'};
 // Les quatre étapes du travail, dans l'ordre où on les fait : l'écran suit cet ordre (refonte du 06/11/2026).
-const DP_POLICES={'':'Noto Sans (par défaut)',noto_sans:'Noto Sans',open_sans:'Open Sans',lato:'Lato',montserrat:'Montserrat',roboto:'Roboto',poppins:'Poppins',oswald:'Oswald',noto_serif:'Noto Serif',eb_garamond:'EB Garamond'};
+const DP_POLICES={'':'Noto Sans (par défaut)',noto_sans:'Noto Sans',open_sans:'Open Sans',lato:'Lato',montserrat:'Montserrat',roboto:'Roboto',poppins:'Poppins',oswald:'Oswald',noto_serif:'Noto Serif',eb_garamond:'EB Garamond',inter:'Inter',manrope:'Manrope'};
 const DP_AIDE_LIBRE='Galerie libre : chaque photo a sa largeur (% de la ligne). Les photos s’enchaînent de gauche à droite et passent à la ligne quand la ligne est pleine : 100 = une photo par ligne, 50 + 50 = deux côte à côte, 30 + 30 + 40 = trois. La hauteur suit les proportions de chaque photo.';
 const DP_STEPS = {preparer:'Préparer',presenter:'Présenter',rediger:'Rédiger',relire:'Relire et produire'};
 // Modèles de consignes de rédaction : un point de départ à modifier, jamais une preuve technique (cf. traitement.generer).
@@ -267,6 +267,8 @@ class DocumentsProduit {
     const mosaique=(m.style_galerie==='mosaique'?' · galerie en mosaïque':m.style_galerie==='libre'?' · galerie libre':'')+(m.police?' · '+(DP_POLICES[m.police]||m.police):'')+(m.tableau_variantes==='croise'?' · tableau croisé':'');
     const qr=m.qr_url?` · QR code ${{avant_titre:'au-dessus du titre',apres_titre:'sous le titre',illustrations:'dans les illustrations',fin_document:'en fin de document'}[m.qr_position]}`:'';
     const filigrane=m.filigrane?' · logo en filigrane':'';
+    // Fiche 1 page (23/12/2026) : habillage fixe, seul le QR de cette mise en page y sert.
+    if(this.activeTab==='fiche'&&m.modele==='une_page')return `Fiche 1 page · habillage fixe${m.qr_url?' · QR du produit en pied':' · sans QR'} · sigle en filigrane`;
     return `${cote?`2 colonnes · photo à ${m.position_photo}`:`1 colonne · photo ${m.position_photo==='avant'?'au-dessus':'en dessous'}`} · ${marque} · photos des variantes ${m.photos_variantes===2?'en vignette dans le tableau':m.photos_variantes?'avec leur référence':'dans les illustrations'}${mosaique}${qr}${filigrane}`;
   }
   renderStructure() {
@@ -274,6 +276,9 @@ class DocumentsProduit {
     const options=(items,value)=>Object.entries(items).map(([v,label])=>`<option value="${v}" ${v===value?'selected':''}>${label}</option>`).join('');
     z.html(`<summary><span>Mise en page · ${this.activeTab==='fiche'?'fiche technique':'manuel'}</span><small class="dp-layout-summary">${dpEsc(this.layoutSummary())}</small></summary>
       <div class="dp-designer-grid"><div>
+      ${this.activeTab==='fiche'?`<div class="dp-bloc dp-bloc-fixe"><div class="dp-bloc-head"><h3>Modèle de la fiche</h3></div>
+      <label class="dp-label">Modèle<select class="form-control dp-modele">${options({'':'Fiche détaillée — plusieurs pages, réglages ci-dessous','une_page':'Fiche 1 page — habillage fixe'},m.modele||'')}</select></label>
+      <p class="dp-muted dp-modele-aide" ${m.modele==='une_page'?'':'hidden'}>Une seule page, toujours habillée de la même façon : en-tête, « FICHE TECHNIQUE / référence », grand titre, sous-titre, présentation, points clés, première photo du produit, caractéristiques en deux tableaux, rubriques sur deux colonnes ; en pied, le QR du produit et l’état du document ; derrière toute la page, le sigle de l’entreprise en filigrane léger. De cette mise en page servent seulement le lien et la légende du QR, et l’intensité, la largeur et l’inclinaison du « Logo en filigrane » (inutile de le cocher) : les autres réglages restent en mémoire pour la fiche détaillée. Le sous-titre et les points clés se saisissent à l’étape Relire. Si l’aperçu annonce 2 pages, raccourcissez les textes.</p></div>`:''}
       <p class="dp-muted">Les réglages suivent l’ordre du document : déplacez un bloc avec ses flèches (ou en le glissant) et ses réglages suivent.</p>
       <div class="dp-bloc dp-bloc-fixe"><div class="dp-bloc-head"><h3>Titre et marque</h3><span class="dp-muted">toujours en tête</span></div>
       <div class="dp-grid"><label class="dp-label">Alignement du titre<select class="form-control dp-layout-title-align">${options({gauche:'À gauche',centre:'Centré',droite:'À droite'},m.alignement_titre)}</select></label>
@@ -318,6 +323,16 @@ class DocumentsProduit {
       <div class="dp-layout-preview"></div>
       <div class="dp-live-pages"></div></div></div>`);
     this.liveLayout=true;
+    z.find('.dp-modele').on('change',e=>{
+      const m2={...this.layoutValues()};
+      if(e.target.value==='une_page')m2.modele='une_page';else delete m2.modele;
+      this.layouts[this.activeTab]=m2;
+      z.find('.dp-modele-aide').prop('hidden',m2.modele!=='une_page');
+      // Les champs propres à la fiche 1 page de l'étape Relire suivent le choix, sans recharger la version ouverte.
+      const champs=this.root.find('.dp-une-page-champs');
+      if(champs.length)champs.prop('hidden',m2.modele!=='une_page'&&!champs.find('.dp-sous-titre').val().trim()&&!champs.find('.dp-points-cles').val().trim());
+      this.renderLayoutPreview();this.layoutChanged();
+    });
     z.find('.dp-filigrane,.dp-filigrane-opacite,.dp-filigrane-largeur,.dp-filigrane-rotation,.dp-filigrane-pages,.dp-filigrane-gris,.dp-filigrane-plan,.dp-filigrane-detourer').on('input change',()=>{
       const actif=z.find('.dp-filigrane').prop('checked'),nombre=(selecteur,min,max,def)=>Math.max(min,Math.min(max,Math.round(Number(z.find(selecteur).val())||def)));
       const f={filigrane:actif?1:0,filigrane_opacite:nombre('.dp-filigrane-opacite',3,20,8),filigrane_largeur:nombre('.dp-filigrane-largeur',20,100,60),filigrane_rotation:[0,30,45].includes(Number(z.find('.dp-filigrane-rotation').val()))?Number(z.find('.dp-filigrane-rotation').val()):0,filigrane_pages:z.find('.dp-filigrane-pages').val()==='premiere'?'premiere':'toutes',filigrane_gris:z.find('.dp-filigrane-gris').prop('checked')?1:0,filigrane_plan:z.find('.dp-filigrane-plan').val()==='dessus'?'dessus':'fond',filigrane_detourer:z.find('.dp-filigrane-detourer').prop('checked')?1:0};
@@ -533,7 +548,7 @@ class DocumentsProduit {
       const derniere=doc?null:(this.data.documents||[]).find(v=>v.type_document===this.typeActif()&&v.langue==='fr'&&!v.variante);
       const r=await dpCall('apercu_document',{name:this.name,document_name:doc?.name||derniere?.name||null,type_document:this.typeActif(),contenu:doc&&this.root.find('.dp-editor').length?this.captureDocument():undefined,mise_en_page:this.layoutValues(),echelle:cible==='layout'?1.2:1.4});
       zone.html(`<div class="dp-apercu-pages dp-apercu-pages-live">${r.pages.map((p,i)=>`<figure><img src="${p}" alt="Page ${i+1}"><figcaption>Page ${i+1}</figcaption></figure>`).join('')}</div>`);
-      statut.text(`${r.total} page${r.total>1?'s':''}${doc?'':derniere?` · version ${derniere.numero} (${derniere.statut})`:' · exemple (aucune version rédigée)'} · à jour`);
+      statut.text(`${r.total} page${r.total>1?'s':''}${doc?'':derniere?` · version ${derniere.numero} (${derniere.statut})`:' · exemple (aucune version rédigée)'} · à jour${r.alerte?' · ⚠ '+r.alerte:''}`);
     }catch(e){statut.text('Composition impossible : '+(e?.message||'vérifiez les réglages.'));}
     finally{zone.removeClass('dp-pages-pending');this.pagesEnCours=false;if(this.pagesRelance){const c=this.pagesRelance;this.pagesRelance=null;this.composerPages(c);}}
   }
@@ -886,7 +901,7 @@ class DocumentsProduit {
       ${doc.variante?'<div class="dp-sub" style="margin-top:8px">Fiche d’une variante : ce qui est « Repris de la fiche du produit » est remplacé à chaque actualisation — corrigez-le dans la fiche du produit. Ce qui est « Propre à cette variante » est conservé tant que la variante, ses photos et leurs observations ne changent pas.</div>':''}
       <div class="dp-sub" style="margin-top:8px">${doc.source_fr?`Traduction de la version française <a href="#" class="dp-source-fr">${dpEsc(doc.source_fr)}</a> · `:''}En-tête : ${dpEsc(ctx.entete?.nom||'Logo de la marque')} · Marque : ${dpEsc(ctx.marque_document||ctx.article.brand||'Non renseignée')}</div>
       ${(ctx.marque_document||ctx.article.brand||'')!==(this.data.contexte.marque_document||this.data.contexte.article.brand||'')?'<div class="dp-warning" style="margin-top:10px">Pour utiliser la marque sélectionnée, rédigez une nouvelle version (étape Rédiger).</div>':''}
-      <div class="dp-review dp-review-split"><div class="dp-editor" ${doc.rtl?'dir="rtl"':''}><label class="dp-label">Titre</label><input class="form-control dp-title" value="${dpEsc(c.titre)}"><label class="dp-label">Présentation <button type="button" class="btn btn-default btn-xs dp-ia-resume" style="margin-left:8px" ${doc.langue==='fr'?'':'disabled'}>✦ Réécrire avec l’IA…</button></label><textarea class="form-control dp-summary">${dpEsc(c.resume)}</textarea>
+      <div class="dp-review dp-review-split"><div class="dp-editor" ${doc.rtl?'dir="rtl"':''}><label class="dp-label">Titre</label><input class="form-control dp-title" value="${dpEsc(c.titre)}">${doc.type_document==='Fiche technique'?`<div class="dp-une-page-champs" ${this.layouts?.fiche?.modele==='une_page'||c.sous_titre||(c.points_cles||[]).length?'':'hidden'}><label class="dp-label">Sous-titre <span class="dp-muted">— fiche 1 page : la nature du produit, sous le grand titre</span></label><input class="form-control dp-sous-titre" maxlength="120" value="${dpEsc(c.sous_titre||'')}"><label class="dp-label">Points clés <span class="dp-muted">— fiche 1 page : un par ligne, 4 au plus, courts (« Sac de 25 kg »)</span></label><textarea class="form-control dp-points-cles" rows="3">${dpEsc((c.points_cles||[]).join('\n'))}</textarea></div>`:''}<label class="dp-label">Présentation <button type="button" class="btn btn-default btn-xs dp-ia-resume" style="margin-left:8px" ${doc.langue==='fr'?'':'disabled'}>✦ Réécrire avec l’IA…</button></label><textarea class="form-control dp-summary">${dpEsc(c.resume)}</textarea>
       ${c.sections.length?'<p class="dp-muted" style="margin:10px 0 0">Dans le texte d’une rubrique, une ligne qui commence par ## devient un sous-titre dans le PDF — par exemple « ## Remplacement des cartouches ».</p>':''}
       <div class="dp-sections">${c.sections.map((s,i)=>this.sectionHtml(s,i,c.sections.length,scope,doc)).join('')}</div>
       <button class="btn btn-default btn-xs dp-add-section" style="margin-top:10px">Ajouter une rubrique</button>
@@ -1192,12 +1207,14 @@ class DocumentsProduit {
     try{
       if(this.data.peut_ecrire)await this.saveConfig();
       const r=await dpCall('apercu_document',{name:this.name,document_name:this.current.doc.name,contenu:this.captureDocument()});
-      zone.html(`<p class="dp-muted">${r.total} page${r.total>1?'s':''}${r.total>r.pages.length?' (les '+r.pages.length+' premières affichées)':''} · aperçu non enregistré : utilisez « Enregistrer » puis « Générer le PDF » pour le conserver.</p><div class="dp-apercu-pages">${r.pages.map((p,i)=>`<figure><img src="${p}" alt="Page ${i+1}"><figcaption>Page ${i+1}</figcaption></figure>`).join('')}</div>`);
+      zone.html(`<p class="dp-muted">${r.total} page${r.total>1?'s':''}${r.total>r.pages.length?' (les '+r.pages.length+' premières affichées)':''} · aperçu non enregistré : utilisez « Enregistrer » puis « Générer le PDF » pour le conserver.</p>${r.alerte?`<div class="dp-warning">${dpEsc(r.alerte)}</div>`:''}<div class="dp-apercu-pages">${r.pages.map((p,i)=>`<figure><img src="${p}" alt="Page ${i+1}"><figcaption>Page ${i+1}</figcaption></figure>`).join('')}</div>`);
     }catch(e){zone.html(`<div class="dp-warning">${dpEsc(e?.message||'La composition a échoué. Vérifiez le message affiché et les images des rubriques.')}</div>`);}
   }
   captureDocument() {
     const c=JSON.parse(JSON.stringify(this.current.contenu)),z=this.root.find('.dp-editor');
     c.titre=z.find('.dp-title').val();c.resume=z.find('.dp-summary').val();
+    const st=z.find('.dp-sous-titre');if(st.length){const v=st.val().trim();if(v)c.sous_titre=v;else delete c.sous_titre;}
+    const pc=z.find('.dp-points-cles');if(pc.length){const l=pc.val().split('\n').map(x=>x.trim()).filter(Boolean);if(l.length)c.points_cles=l;else delete c.points_cles;}
     const g=z.find('.dp-gamme');if(g.length){const texteGamme=g.val().trim();if(texteGamme)c.gamme=texteGamme;else delete c.gamme;}
     c.sections=z.find('.dp-section').map((i,el)=>{const q=$(el),s={titre:q.find('.dp-section-name').val(),texte:q.find('.dp-section-text').val(),article:q.find('.dp-section-scope').val(),source:q.find('.dp-section-source').val()};if(q.find('.dp-section-break').hasClass('active'))s.saut_page=1;
       if(c.sections[i]?.origine)s.origine=c.sections[i].origine;

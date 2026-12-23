@@ -807,6 +807,63 @@ travail — et de payer deux fois l’IA — est toujours le même :
 
 Pour un produit sans variante, le parcours s’arrête après la validation : PDF, puis traduction si besoin.
 
+### Modèle « Fiche 1 page » (23/12/2026, v0.66.0)
+
+Demande du 23/12/2026, avec la fiche du sel S-S25 composée à la main dans ChatGPT : « est-ce que dans fiche technique
+tu peux me créer un autre modèle qui peut avoir des fiches techniques comme ça », puis « exactement le même rendu,
+juste ajoute le sigle en bas » et, à la vue du premier rendu, « juste ajuste le sigle Aqua World en léger derrière
+toute la fiche technique ». Les deux modèles restent : la fiche détaillée n’est pas touchée.
+
+- **Où le choisir** : étape Présenter, carte « Mise en page » de l’onglet fiche technique, premier réglage,
+  « Modèle » : « Fiche détaillée » (celle de toujours, plusieurs pages, tous les réglages) ou « Fiche 1 page ».
+  L’aperçu en direct se recompose aussitôt ; **Enregistrer**, puis **Générer le PDF**, pour le garder. Le manuel n’a
+  pas de modèle. Le choix suit « Même présentation pour un autre produit » et la présentation de base.
+- **Ce que porte la page**, toujours habillée de la même façon : le bandeau d’en-tête du dossier ; « FICHE TECHNIQUE /
+  référence » ; le grand titre ; le sous-titre ; la présentation ; les points clés en gras, séparés par un filet ;
+  à droite, la **première** photo du dossier ; les caractéristiques en deux tableaux côte à côte sur un fond teinté
+  (un tableau par catégorie ; une seule catégorie est coupée en deux moitiés ; au-delà de deux, les tableaux se
+  suivent deux par deux) ; les rubriques sur deux colonnes, équilibrées ; en pied, le QR du produit avec sa légende
+  et le nom du site, l’état du document (« Brouillon » ou « Version n ») et la date, la source des données
+  (« Données produit issues du catalogue Aqua World, réf. … »), puis le bandeau de pied.
+- **Le sigle de l’entreprise en filigrane**, léger, au milieu de la page et derrière tout, sur chaque fiche 1 page —
+  sans avoir à cocher « Logo en filigrane ». Son intensité (8 % par défaut), sa largeur (60 % de la page par défaut),
+  son inclinaison et « en gris » sont ceux de ce réglage, juste en dessous dans la mise en page. Le fond teinté des
+  tableaux le laisse voir ; la photo du produit le recouvre (son fond blanc est rendu transparent, comme pour la
+  fiche détaillée). L’image est le « Logo du filigrane » des Réglages, ou la goutte AquaWorld livrée.
+- **Deux champs de plus à l’étape Relire** (fiche technique) : « Sous-titre » — la nature du produit, sous le grand
+  titre — et « Points clés » — un par ligne, quatre au plus, courts (« Sac de 25 kg », « NaCl > 99,4 % »). Ils
+  apparaissent dès que le modèle 1 page est choisi. Facultatifs ; la fiche détaillée ne les imprime pas. Ils sont
+  traduits avec le reste. Une fiche de variante reprend le sous-titre de la fiche du produit, jamais ses points clés
+  (un point clé du produit peut être faux pour un modèle) ; ceux qu’on saisit sur la variante lui restent.
+- **Le titre** : la référence qui l’ouvre (« S-S25 — Sel… ») n’est pas répétée, elle est déjà écrite au-dessus. Un
+  titre court sort en très gros (32 points) ; un titre long descend jusqu’à 18 points pour tenir en deux lignes.
+- **Rédaction par l’IA** : quand le modèle 1 page est choisi AVANT « Créer la fiche technique », l’IA écrit à la
+  mesure de la page (présentation de 230 caractères, 4 à 6 rubriques courtes, 8 à 10 caractéristiques en deux
+  catégories) et propose le sous-titre et les points clés (`une_page.CONSIGNE`). Une fiche déjà rédigée pour le
+  modèle détaillé peut être trop longue : la raccourcir à l’étape Relire.
+- **Si la fiche déborde** : rien n’est coupé ni recouvert, la suite passe sur une deuxième page, et l’aperçu le dit —
+  « La fiche 1 page fait 2 pages : raccourcissez… ». C’est à la personne de raccourcir ; le texte n’est jamais
+  rétréci en silence.
+- **Ce que le modèle ne lit pas** de la mise en page : couleur, polices, place et taille de la photo, ordre des
+  blocs, galerie, zone de marque, position et taille du QR, et du filigrane la case à cocher, « première page
+  seulement » et « par-dessus ». Ces réglages restent en mémoire pour la fiche
+  détaillée. Il n’imprime ni les autres photos, ni les images, tableaux et graphes des rubriques, ni le tableau des
+  variantes, ni les points à vérifier (le pied dit « Brouillon »).
+- **Langues** : toutes celles qui s’écrivent en caractères latins, grecs ou cyrilliques (les mots fixes existent en
+  français, anglais, espagnol, italien, allemand et portugais ; les autres langues les lisent en anglais). L’arabe,
+  le chinois et les autres écritures gardent la fiche détaillée, et l’aperçu le dit.
+- **Technique** : `documents_produit/une_page.py` écrit la source XeLaTeX, `latex.composer` la choisit quand
+  `mise_en_page.modele == "une_page"` (clé absente pour la fiche détaillée : une mise en page d’avant garde sa
+  forme). Toutes les cotes sont celles du PDF d’origine, en points, posées par rapport aux lignes de base. Polices
+  **Inter** (texte) et **Manrope** (titres), libres (OFL), livrées dans `public/fonts` et proposées aussi dans les
+  listes « Police du texte / des titres » de la fiche détaillée ; sans crénage, pour que la largeur d’un texte soit
+  la somme de ses caractères : les coupes de ligne sont calculées ici (`une_page.couper`), comme dans le PDF
+  d’origine. Le filigrane passe par `latex.filigrane_png` et le même mode « produit » que la fiche détaillée.
+  `latex.generer_pdf` rend aussi `pages` et `alerte`. Contenu : clés facultatives `sous_titre` et `points_cles`
+  (`structure.normaliser`), absentes quand elles sont vides — l’empreinte des versions d’avant ne change pas.
+- **Contrôle** : `tests/test_une_page.py` recompose la fiche S-S25 et vérifie chaque ligne, filet et image à
+  0,3 point de sa place dans le PDF d’origine, et que le sigle se voit à travers le fond teinté.
+
 ### Choisir une variante modèle et actualiser les fiches (v0.65.0)
 
 Dans **Fiche technique**, étape **Préparer**, choisissez sous **Variante modèle** une fiche française validée

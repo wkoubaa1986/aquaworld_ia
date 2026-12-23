@@ -14,6 +14,7 @@ from aquaworld_ia.documents_produit import plan as PL
 from aquaworld_ia.documents_produit import points as P
 from aquaworld_ia.documents_produit import service as API
 from aquaworld_ia.documents_produit import structure as S
+from aquaworld_ia.documents_produit import une_page as UP
 from aquaworld_ia.ia import journal
 from aquaworld_ia.ia.chat import chat_json
 
@@ -242,6 +243,10 @@ Pour un manuel : présentation, consignes de sécurité documentées, installati
 Les étapes d'utilisation doivent préciser le modèle concerné si elles ne s'appliquent pas à toute la gamme.
 Le tableau des variantes et les photos sont ajoutés par le système.
 """ + G.CONSIGNE + "\n" + REGLES_COMMUNES
+	if genre == S.TYPES[0] and UP.demande(ctx.get("mise_en_page")):
+		# Modèle « Fiche 1 page » choisi à l'étape Présenter (23/12/2026) : des textes à la mesure de la page, plus le
+		# sous-titre et les points clés (une_page.py).
+		system += "\n" + UP.CONSIGNE
 	if ctx.get("plan"):
 		# Plan du document choisi à l'étape Préparer (12/11/2026) : voir plan.py.
 		system += "\n" + PL.CONSIGNE
