@@ -17,6 +17,7 @@
   "variante_modele",
   "connaissances_generales",
   "categories_caracteristiques",
+  "format_fiche",
   "mises_en_page",
   "plans",
   "variantes",
@@ -31,6 +32,14 @@
   "utilisateur_traitement"
  ],
  "fields": [
+  {
+   "fieldname": "format_fiche",
+   "fieldtype": "Link",
+   "options": "Format Fiche",
+   "label": "Format de fiche appliqué",
+   "read_only": 1,
+   "no_copy": 1
+  },
   {
    "fieldname": "mises_en_page",
    "fieldtype": "Long Text",
@@ -223,7 +232,7 @@
   }
  ],
  "creation": "2026-11-04 10:00:00.000000",
- "modified": "2026-12-15 19:18:00.000000",
+ "modified": "2026-12-26 11:29:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "sort_field": "modified",

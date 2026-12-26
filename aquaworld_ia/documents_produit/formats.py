@@ -53,3 +53,52 @@ def valeurs_doc(doc):
 		"plan": json.loads(doc.plan or "[]"), "categories": doc.categories or "",
 		"regles": doc.regles or "", "entete": doc.entete or "",
 	})
+
+
+def reference(identifiant):
+	"""Le lien est aussi le nom canonique de la révision. Aucune lecture de la bibliothèque pour une empreinte."""
+	nom, _, version = identifiant.rpartition(" · v")
+	if not nom or not version.isdigit():
+		raise ValueError("Identifiant de format invalide.")
+	return {"id": identifiant, "nom": nom, "version": int(version)}
+
+
+def lire(identifiant):
+	import frappe
+
+	if not isinstance(identifiant, str) or not identifiant:
+		raise ValueError("Indiquez l’identifiant exact du format.")
+	doc = frappe.get_doc(DOCTYPE, identifiant)
+	doc.check_permission("read")
+	return {**valeurs_doc(doc), **reference(doc.name)}
+
+
+def dernier(nom):
+	import frappe
+
+	lignes = frappe.get_list(DOCTYPE, filters={"nom": nom_format(nom)}, pluck="name",
+		order_by="version_format desc", limit_page_length=1)
+	return lire(lignes[0]) if lignes else None
+
+
+def version_suivante(valeurs, precedente=None, appliquer=False):
+	"""La clé primaire (nom, version) empêche deux éditions concurrentes de remplacer la même version."""
+	import frappe
+	from . import entetes
+
+	frappe.has_permission(DOCTYPE, "create", throw=True)
+	valeurs = normaliser(valeurs)
+	actuelle = dernier(valeurs["nom"])
+	if (actuelle and actuelle["id"]) != precedente:
+		raise ValueError("Ce nom existe déjà ou le format a changé. Relisez la dernière version.")
+	if actuelle and valeurs == {k: actuelle[k] for k in CHAMPS}:
+		return {"applique": False, "inchange": True, "format": actuelle}
+	entetes.instantane(valeurs["entete"])
+	version = actuelle["version"] + 1 if actuelle else 1
+	identifiant = f"{valeurs['nom']} · v{version}"
+	if appliquer:
+		doc = frappe.get_doc({"doctype": DOCTYPE, **champs_doc(valeurs), "version_format": version})
+		doc.flags.nouveau_format = True
+		doc.insert()
+		identifiant = doc.name
+	return {"applique": appliquer, "format": {**valeurs, **reference(identifiant)}}

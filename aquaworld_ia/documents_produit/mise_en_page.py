@@ -265,6 +265,10 @@ def pour_document(dossier, genre):
 
 def appliquer(ctx, dossier, genre):
 	resultat = copy.deepcopy(ctx)
+	if TYPES[genre] == "fiche" and dossier.get("format_fiche"):
+		from .formats import reference
+
+		resultat["format_fiche"] = reference(dossier.get("format_fiche"))
 	disposition = pour_document(dossier, genre)
 	if disposition == normaliser():
 		resultat.pop("mise_en_page", None)
