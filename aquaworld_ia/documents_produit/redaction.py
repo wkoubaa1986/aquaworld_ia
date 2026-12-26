@@ -106,13 +106,13 @@ def _format(ctx, langue, rtl):
 	return une_page.CLE if une_page.compose(ctx.get("mise_en_page"), langue, rtl) else "detaillee"
 
 
-def exemple(document):
+def exemple(document, type_document=S.TYPES[0]):
 	"""Relire la version choisie indépendamment des changements ultérieurs du dossier."""
 	if not isinstance(document, str) or not document.strip():
 		raise ValueError("Identifiant de version invalide.")
 	v = service.document(document)
-	if v.type_document != V.GENRE or v.statut != "Validé":
-		raise ValueError("Choisissez une fiche technique validée.")
+	if v.type_document != S.verifier_type(type_document) or v.statut != "Validé":
+		raise ValueError("Choisissez une version validée du type demandé.")
 	ctx, contenu = json.loads(v.contexte_json), json.loads(v.contenu_json)
 	code = v.variante or service.dossier(v.dossier).article
 	C.article_lisible(code)
@@ -120,7 +120,7 @@ def exemple(document):
 	return {
 		"document": v.name, "dossier": v.dossier, "code": code, "numero": v.numero, "langue": v.langue,
 		"statut": v.statut, "contenu": contenu, "format_fiche": _format(ctx, v.langue, v.rtl),
-		"format_applique": ctx.get("format_fiche"),
+		"type_document": type_document, "format_applique": ctx.get("format_" + M.TYPES[type_document]),
 		"presentation": {"mise_en_page": mise, "base_reutilisable": M.de_base(mise),
 			"entete": (ctx.get("entete") or {}).get("nom", ""), "logo_marque_avec_entete": bool(ctx.get("logo_marque_avec_entete"))},
 		"plan": PL.depuis_contenu(contenu), "plan_prevu": ctx.get("plan", []),

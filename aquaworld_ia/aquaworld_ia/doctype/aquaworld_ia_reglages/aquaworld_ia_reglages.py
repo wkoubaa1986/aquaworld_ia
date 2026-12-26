@@ -15,7 +15,7 @@ class AquaworldIAReglages(Document):
 			from aquaworld_ia.documents_produit import formats
 
 			frappe.only_for("System Manager")
-			if defaut and not formats.lire(defaut)["actif"]:
+			if defaut and not formats.du_type(formats.lire(defaut), "Fiche technique")["actif"]:
 				frappe.throw("Choisissez une version active du format de fiche.")
 		# Mise en page de base des nouveaux dossiers produit : relue et rangée comme le fait un dossier, pour qu'une
 		# saisie à la main invalide soit refusée ici plutôt qu'à la création du prochain dossier.

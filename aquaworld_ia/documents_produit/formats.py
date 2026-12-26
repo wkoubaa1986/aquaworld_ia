@@ -1,11 +1,17 @@
-"""Bibliothèque des fiches techniques. Une ligne Format Fiche par version immuable."""
+"""Bibliothèque des fiches et manuels. Une ligne Format Fiche par version immuable."""
 
 import json
 
 from . import mise_en_page as M, plan as PL, structure as S
 
 DOCTYPE = "Format Fiche"
-CHAMPS = {"nom", "description", "actif", "modele", "mise_en_page", "plan", "categories", "regles", "entete"}
+CHAMPS = {"type_document", "nom", "description", "actif", "modele", "mise_en_page", "plan", "categories", "regles", "entete"}
+
+
+def du_type(f, type_document):
+	if f["type_document"] != S.verifier_type(type_document):
+		raise ValueError("Ce format concerne un autre type de document.")
+	return f
 
 
 def nom_format(texte):
@@ -19,7 +25,13 @@ def normaliser(valeurs):
 	"""Le modèle est réglable seul. La disposition stockée en contient toujours la même valeur."""
 	if not isinstance(valeurs, dict) or set(valeurs) - CHAMPS:
 		raise ValueError("Champs d’un format autorisés uniquement " + ", ".join(sorted(CHAMPS)))
+	genre = S.verifier_type(valeurs.get("type_document", S.TYPES[0]))
+	manuel = genre == S.TYPES[1]
 	mise = M.de_base(valeurs.get("mise_en_page"))
+	if manuel and (valeurs.get("modele") or mise.get("modele")):
+		raise ValueError("Le manuel ne propose pas de modèle 1 page.")
+	if manuel and (valeurs.get("categories") or valeurs.get("entete")):
+		raise ValueError("L’en-tête et les catégories sont partagés. Réglez-les dans le dossier.")
 	modele = valeurs.get("modele", mise.get("modele", ""))
 	if not isinstance(modele, str) or modele not in M.MODELES:
 		raise ValueError("Modèle de page inconnu.")
@@ -40,9 +52,9 @@ def normaliser(valeurs):
 	if not isinstance(categories, (list, str)) or not all(isinstance(c, str) for c in categories):
 		raise ValueError("Indiquez les catégories sous forme de liste de textes.")
 	return {
-		"nom": nom_format(valeurs.get("nom", "")), "description": S.texte(valeurs.get("description", ""), 1000),
+		"type_document": genre, "nom": nom_format(valeurs.get("nom", "")), "description": S.texte(valeurs.get("description", ""), 1000),
 		"actif": actif, "modele": modele, "mise_en_page": mise, "plan": propre,
-		"categories": S.categories(categories), "regles": S.texte(valeurs.get("regles", ""), 4000),
+		"categories": [] if manuel else S.categories(categories), "regles": S.texte(valeurs.get("regles", ""), 4000),
 		"entete": S.texte(valeurs.get("entete", ""), 140),
 	}
 
@@ -54,7 +66,7 @@ def champs_doc(valeurs):
 
 def valeurs_doc(doc):
 	return normaliser({
-		"nom": doc.nom, "description": doc.description or "", "actif": doc.actif,
+		"type_document": doc.get("type_document") or S.TYPES[0], "nom": doc.nom, "description": doc.description or "", "actif": doc.actif,
 		"modele": doc.modele or "", "mise_en_page": json.loads(doc.mise_en_page or "{}"),
 		"plan": json.loads(doc.plan or "[]"), "categories": doc.categories or "",
 		"regles": doc.regles or "", "entete": doc.entete or "",
@@ -97,6 +109,8 @@ def version_suivante(valeurs, precedente=None, appliquer=False):
 	actuelle = dernier(valeurs["nom"])
 	if (actuelle and actuelle["id"]) != precedente:
 		raise ValueError("Ce nom existe déjà ou le format a changé. Relisez la dernière version.")
+	if actuelle:
+		du_type(actuelle, valeurs["type_document"])
 	if actuelle and valeurs == {k: actuelle[k] for k in CHAMPS}:
 		return {"applique": False, "inchange": True, "format": actuelle}
 	entetes.instantane(valeurs["entete"])
@@ -117,44 +131,47 @@ def regles(d):
 def ecarts(d, f):
 	from . import service
 
-	controle = {
-		"mise_en_page": M.de_base(M.pour_document(d, S.TYPES[0])),
-		"plan": PL.pour_document(d, S.TYPES[0]),
-		"categories": service.categories_caracteristiques(d),
-		"entete": d.get("entete") or "",
-	}
+	genre = f["type_document"]
+	controle = {"mise_en_page": M.de_base(M.pour_document(d, genre)), "plan": PL.pour_document(d, genre)}
+	if genre == S.TYPES[0]:
+		controle.update(categories=service.categories_caracteristiques(d), entete=d.get("entete") or "")
 	return {k: {"actuel": v, "attendu": f[k]} for k, v in controle.items() if v != f[k]}
 
 
-def diagnostic(d):
-	if not d.get("format_fiche"):
+def diagnostic(d, type_document=S.TYPES[0]):
+	identifiant = d.get("format_" + M.TYPES[S.verifier_type(type_document)])
+	if not identifiant:
 		return None
-	f = lire(d.get("format_fiche"))
+	f = du_type(lire(identifiant), type_document)
 	recente = dernier(f["nom"])
 	return {**reference(f["id"]), "regles": f["regles"], "ecarts": ecarts(d, f),
 		"derniere": recente["id"], "actif": recente["actif"], "ancienne_version": recente["id"] != f["id"]}
 
 
 def affecter(d, f):
-	"""Ne toucher ni aux consignes, ni aux fichiers, ni aux réglages de la partie manuel."""
+	"""Le manuel ne modifie aucun réglage partagé avec les fiches."""
+	partie = M.TYPES[f["type_document"]]
 	pages = M.configuration(d.get("mises_en_page"))
-	actuelle = pages.get("fiche", {})
+	actuelle = pages.get(partie, {})
 	base = M.de_base(actuelle)
 	propres = {k: v for k, v in actuelle.items() if k not in base}
-	pages["fiche"] = M.normaliser({**f["mise_en_page"], **propres})
+	pages[partie] = M.normaliser({**f["mise_en_page"], **propres})
 	plans = PL.configuration(d.get("plans"))
 	if f["plan"]:
-		plans["fiche"] = f["plan"]
+		plans[partie] = f["plan"]
 	else:
-		plans.pop("fiche", None)
+		plans.pop(partie, None)
 	d.mises_en_page = json.dumps(pages, ensure_ascii=False)
 	d.plans = json.dumps(plans, ensure_ascii=False) if plans else ""
-	d.categories_caracteristiques = "\n".join(f["categories"])
-	d.entete = f["entete"]
-	d.format_fiche = f["id"]
+	if partie == "fiche":
+		d.categories_caracteristiques = "\n".join(f["categories"])
+		d.entete = f["entete"]
+		d.format_fiche = f["id"]
+	else:
+		d.format_manuel = f["id"]
 
 
-def appliquer(d, identifiant, appliquer=0, modifie_le=None):
+def appliquer(d, identifiant, appliquer=0, modifie_le=None, type_document=S.TYPES[0]):
 	"""Le demandeur fournit le dossier chargé sous verrou pour une écriture."""
 	import frappe
 	from . import entetes
@@ -162,7 +179,7 @@ def appliquer(d, identifiant, appliquer=0, modifie_le=None):
 	if type(appliquer) is not int or appliquer not in (0, 1):
 		raise ValueError("Choisissez 0 pour l’aperçu ou 1 pour enregistrer.")
 	d.check_permission("write" if d.name else "create")
-	f = lire(identifiant)
+	f = du_type(lire(identifiant), type_document)
 	if dernier(f["nom"])["id"] != f["id"] or not f["actif"]:
 		raise ValueError("Sélectionnez la dernière version active du format.")
 	entetes.instantane(f["entete"])
@@ -171,8 +188,9 @@ def appliquer(d, identifiant, appliquer=0, modifie_le=None):
 	if d.name and (appliquer or modifie_le) and str(d.modified) != modifie_le:
 		raise frappe.TimestampMismatchError("Dossier modifié. Reprenez l’aperçu avec modifie_le à jour.")
 	changements = ecarts(d, f)
-	if f["id"] != d.get("format_fiche"):
-		changements["format_fiche"] = {"actuel": d.get("format_fiche"), "attendu": f["id"]}
+	cle = "format_" + M.TYPES[type_document]
+	if f["id"] != d.get(cle):
+		changements[cle] = {"actuel": d.get(cle), "attendu": f["id"]}
 	if appliquer and (changements or not d.name):
 		affecter(d, f)
 		if d.name:
@@ -182,7 +200,8 @@ def appliquer(d, identifiant, appliquer=0, modifie_le=None):
 	return {"applique": bool(appliquer), "dossier": d.name, "article_parent": d.article,
 		"modifie_le": str(d.modified) if d.name else None, "format": reference(f["id"]),
 		"changements": changements, "regles": f["regles"], "variantes": len(d.variantes),
-		"note": "La mère et les variantes suivront à leur actualisation. L’en-tête et les catégories sont partagés avec le manuel. Les consignes et les versions existantes sont conservées."}
+		"note": "Seuls le plan et la mise en page du manuel changent." if type_document == S.TYPES[1] else
+			"La mère et les variantes suivront à leur actualisation. L’en-tête et les catégories sont partagés avec le manuel. Les consignes et les versions existantes sont conservées."}
 
 
 def conformite(f, contenu, ctx, pages, langue="fr", rtl=False, *, verifier_pages=True):
@@ -191,7 +210,7 @@ def conformite(f, contenu, ctx, pages, langue="fr", rtl=False, *, verifier_pages
 
 	ecarts = []
 	sections = contenu.get("sections", [])
-	if f["plan"]:
+	if f["plan"] and langue == "fr":
 		ecarts.extend(PL.points(sections, f["plan"]))
 		if PL.ordonner(sections, f["plan"])[0] != sections:
 			ecarts.append("Respectez les titres et l’ordre des rubriques du format.")
@@ -200,7 +219,7 @@ def conformite(f, contenu, ctx, pages, langue="fr", rtl=False, *, verifier_pages
 			titre = section.get("titre", "")
 			if PL.sous_titres(section.get("texte")) != sous.get(PL.cle(titre), []):
 				ecarts.append(f"Vérifiez les sous-rubriques et leur ordre dans « {titre} ».")
-	lignes = contenu.get("caracteristiques", [])
+	lignes = contenu.get("caracteristiques", []) if f["type_document"] == S.TYPES[0] and langue == "fr" else []
 	for categorie in dict.fromkeys(c.get("categorie") for c in lignes):
 		if categorie and not S.categorie_admise(categorie, f["categories"]):
 			ecarts.append(f"Catégorie hors format « {categorie} ».")
@@ -215,7 +234,7 @@ def conformite(f, contenu, ctx, pages, langue="fr", rtl=False, *, verifier_pages
 		ecarts.append("Le modèle composé diffère de celui du format.")
 	if mise != attendue:
 		ecarts.append("La mise en page s’écarte du format.")
-	if (ctx.get("entete") or {}).get("nom", "") != f["entete"]:
+	if f["type_document"] == S.TYPES[0] and (ctx.get("entete") or {}).get("nom", "") != f["entete"]:
 		ecarts.append("L’en-tête diffère de celui du format.")
 	if verifier_pages and pages is None:
 		ecarts.append("Nombre de pages à vérifier sur l’aperçu ou le PDF.")
@@ -237,7 +256,7 @@ def anciennes(nom, debut=0):
 	vues, dossiers = set(), {}
 	lignes, position, curseur = [], 0, 0
 	while True:
-		lot = frappe.get_list(C.DOCUMENT, filters={"type_document": S.TYPES[0]},
+		lot = frappe.get_list(C.DOCUMENT, filters={"type_document": f["type_document"]},
 			fields=["name", "dossier", "variante", "statut", "langue", "contexte_json"],
 			order_by="numero desc, creation desc, name desc", limit_start=curseur, limit_page_length=50)
 		for v in lot:
@@ -247,7 +266,7 @@ def anciennes(nom, debut=0):
 			vues.add(cle)
 			if v.statut == "Validé":
 				vues.add(cle + ("Validé",))
-			ref = json.loads(v.contexte_json).get("format_fiche")
+			ref = json.loads(v.contexte_json).get("format_" + M.TYPES[f["type_document"]])
 			if not ref or ref["nom"] != f["nom"] or ref["version"] >= f["version"]:
 				continue
 			try:
@@ -268,14 +287,17 @@ def anciennes(nom, debut=0):
 		curseur += len(lot)
 
 
-def catalogue(inactifs=False):
+def catalogue(inactifs=False, type_document=S.TYPES[0]):
 	"""Sélectionner la dernière révision avant de filtrer les inactifs."""
 	import frappe
 
-	lignes = frappe.get_list(DOCTYPE, fields=["name", "nom", "description", "modele", "actif"],
+	S.verifier_type(type_document)
+	lignes = frappe.get_list(DOCTYPE, fields=["name", "nom", "description", "modele", "actif", "type_document"],
 		order_by="nom asc, version_format desc", limit_page_length=0)
 	retenus = {}
 	for ligne in lignes:
+		if (ligne.get("type_document") or S.TYPES[0]) != type_document:
+			continue
 		retenus.setdefault(ligne.nom, {**reference(ligne.name), "description": ligne.description or "",
 			"modele": ligne.modele or "", "actif": ligne.actif})
 	return [f for f in retenus.values() if inactifs or f["actif"]]
@@ -284,7 +306,7 @@ def catalogue(inactifs=False):
 def similaires(valeurs):
 	"""Même modèle et même structure, à un détail éditorial ou de présentation près."""
 	proches = []
-	for resume in catalogue(inactifs=True):
+	for resume in catalogue(inactifs=True, type_document=valeurs["type_document"]):
 		if resume["modele"] != valeurs["modele"]:
 			continue
 		f = lire(resume["id"])
@@ -298,7 +320,7 @@ def similaires(valeurs):
 	return proches
 
 
-def enregistrer(valeurs, precedente=None, document=None, appliquer=0, distinct_de=None):
+def enregistrer(valeurs, precedente=None, document=None, appliquer=0, distinct_de=None, type_document=S.TYPES[0]):
 	from . import redaction
 
 	if any(x is not None and (not isinstance(x, str) or not x) for x in (precedente, document, distinct_de)):
@@ -307,24 +329,29 @@ def enregistrer(valeurs, precedente=None, document=None, appliquer=0, distinct_d
 		raise ValueError("Indiquez les valeurs du format et appliquer à 0 ou 1.")
 	if precedente and document:
 		raise ValueError("Modifiez une version ou partez d’une fiche validée.")
+	S.verifier_type(type_document)
+	if "type_document" in valeurs:
+		du_type(valeurs, type_document)
 	base = {}
 	if precedente:
-		f = lire(precedente)
+		f = du_type(lire(precedente), type_document)
 		if valeurs.get("nom", f["nom"]) != f["nom"]:
 			raise ValueError("Le nom est commun à toutes les versions.")
 		base = {k: f[k] for k in CHAMPS}
 	elif document:
-		exemple = redaction.exemple(document)
+		exemple = redaction.exemple(document, type_document)
 		base = {"mise_en_page": exemple["presentation"]["base_reutilisable"],
 			"modele": "une_page" if exemple["format_fiche"] == "une_page" else "",
 			"entete": exemple["presentation"]["entete"], "plan": exemple["plan"],
 			"categories": exemple["categories"]}
+		if type_document == S.TYPES[1]:
+			base.update(entete="", categories=[])
 		if exemple.get("format_applique"):
 			base["regles"] = lire(exemple["format_applique"]["id"])["regles"]
 	if "mise_en_page" in valeurs and "modele" not in valeurs and isinstance(valeurs["mise_en_page"], dict):
 		if "modele" in valeurs["mise_en_page"]:
 			base.pop("modele", None)
-	proposition = normaliser({**base, **valeurs})
+	proposition = normaliser({**base, **valeurs, "type_document": type_document})
 	proches = [] if precedente else similaires(proposition)
 	if proches and (any(not p["differences"] for p in proches) or distinct_de not in {p["id"] for p in proches}):
 		return {"applique": False, "proches": proches, "format": proposition,
@@ -332,7 +359,7 @@ def enregistrer(valeurs, precedente=None, document=None, appliquer=0, distinct_d
 	return version_suivante(proposition, precedente, bool(appliquer))
 
 
-def consulter(identifiant=None, anciennes_versions=0, inactifs=0, debut=0):
+def consulter(identifiant=None, anciennes_versions=0, inactifs=0, debut=0, type_document=S.TYPES[0]):
 	if any(type(x) is not int or x not in (0, 1) for x in (anciennes_versions, inactifs)):
 		raise ValueError("Les options doivent valoir 0 ou 1.")
 	if type(debut) is not int or debut < 0:
@@ -340,15 +367,15 @@ def consulter(identifiant=None, anciennes_versions=0, inactifs=0, debut=0):
 	if identifiant is None:
 		if anciennes_versions:
 			raise ValueError("Précisez le format dont vous souhaitez vérifier les fiches.")
-		liste = catalogue(bool(inactifs))
+		liste = catalogue(bool(inactifs), type_document)
 		return {"formats": liste[debut:debut + 50], "debut_suivant": debut + 50 if len(liste) > debut + 50 else None}
-	f = lire(identifiant)
+	f = du_type(lire(identifiant), type_document)
 	if anciennes_versions:
 		return anciennes(f["nom"], debut)
 	return {"format": f, "derniere": dernier(f["nom"])["id"]}
 
 
-def appliquer_au_code(code, identifiant, enregistrer=0, modifie_le=None):
+def appliquer_au_code(code, identifiant, enregistrer=0, modifie_le=None, type_document=S.TYPES[0]):
 	from . import redaction, service
 
 	d, _ = redaction.ouvrir(code)
@@ -356,4 +383,4 @@ def appliquer_au_code(code, identifiant, enregistrer=0, modifie_le=None):
 		d = service.dossier(d.name, "write", True)
 	if not d.name and modifie_le:
 		raise ValueError("Dossier introuvable. Reprenez l’aperçu.")
-	return appliquer(d, identifiant, enregistrer, modifie_le)
+	return appliquer(d, identifiant, enregistrer, modifie_le, type_document)

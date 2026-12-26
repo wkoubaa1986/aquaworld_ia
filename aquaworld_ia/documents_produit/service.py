@@ -191,7 +191,7 @@ def changements_contexte(avant, actuel):
 		"images": "photos ou légendes", "consignes": "consignes de rédaction", "plan": "plan des rubriques",
 		"entete": "en-tête", "mise_en_page": "mise en page", "marque_document": "marque",
 		"connaissances_generales": "connaissances générales", "logo": "logo", "logo_hash": "logo",
-		"logo_marque_avec_entete": "logo avec en-tête", "format_fiche": "format de fiche"}
+		"logo_marque_avec_entete": "logo avec en-tête", "format_fiche": "format de fiche", "format_manuel": "format de manuel"}
 	modifies = [libelle for cle, libelle in libelles.items() if avant.get(cle) != actuel.get(cle)]
 	return ", ".join(dict.fromkeys(modifies)) or "contexte du dossier modifié"
 

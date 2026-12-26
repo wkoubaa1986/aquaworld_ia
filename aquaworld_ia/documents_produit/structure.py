@@ -38,6 +38,12 @@ MAX_CATEGORIES = 20
 ANCIENS_LIBELLES = {"illustrations": ("Photos et illustrations",), "variantes": ("Variantes couvertes",)}
 
 
+def verifier_type(type_document):
+	if type_document not in TYPES:
+		raise ValueError("Choisissez Fiche technique ou Manuel d'utilisation.")
+	return type_document
+
+
 def empreinte(value):
 	return hashlib.sha256(
 		json.dumps(value, ensure_ascii=False, sort_keys=True, default=str).encode()

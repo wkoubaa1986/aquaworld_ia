@@ -21,7 +21,7 @@ from aquaworld_ia.documents_produit.contexte import DOSSIER, DOCUMENT
 
 CHAMPS = ("article", "titre", "entete", "marque_document", "logo_marque_avec_entete", "consignes",
 	"consignes_variantes", "variante_modele", "connaissances_generales", "categories_caracteristiques",
-	"mises_en_page", "plans", "format_fiche", "etat_traitement", "progression", "message_traitement")
+	"mises_en_page", "plans", "format_fiche", "format_manuel", "etat_traitement", "progression", "message_traitement")
 TABLES = {"variantes": ("article",), "sources": ("fichier", "pages", "article"), "images": ("image", "legende", "article")}
 VERSION = ("name", "dossier", "type_document", "titre", "langue", "libelle_langue", "rtl", "numero", "statut",
 	"source_fr", "variante", "version_mere", "empreinte_variante", "contenu_json", "contexte_json", "empreinte_context",

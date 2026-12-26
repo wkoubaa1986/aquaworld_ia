@@ -5,6 +5,7 @@
  "engine": "InnoDB",
  "field_order": [
   "nom",
+  "type_document",
   "version_format",
   "actif",
   "description",
@@ -20,6 +21,15 @@
    "fieldname": "nom",
    "label": "Nom",
    "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "type_document",
+   "label": "Type de document",
+   "fieldtype": "Select",
+   "options": "Fiche technique\nManuel d'utilisation",
+   "default": "Fiche technique",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -106,7 +116,7 @@
   }
  ],
  "creation": "2026-12-26 11:27:00.000000",
- "modified": "2026-12-26 11:27:00.000000",
+ "modified": "2026-12-26 12:22:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "sort_field": "creation",
