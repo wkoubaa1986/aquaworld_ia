@@ -233,3 +233,35 @@ class TestEcran(unittest.TestCase):
 			ecrire.assert_not_called()
 			actions._executer("appliquer_format", carte["params"])
 			ecrire.assert_called_once_with("D", identifiant, 1, "hier")
+
+
+class TestDepart(unittest.TestCase):
+	def test_patch_rejouable_sans_reecriture_ni_rattachement(self):
+		from aquaworld_ia.patches import formats_fiche as patch_formats
+
+		bibliotheque = {}
+
+		def ajouter(valeurs, appliquer):
+			self.assertTrue(appliquer)
+			self.assertNotIn(valeurs["nom"], bibliotheque)
+			bibliotheque[valeurs["nom"]] = F.normaliser(valeurs)
+
+		base = {"mises_en_page": {"fiche": {"modele": "une_page", "qr_url": "https://exemple.invalid/a",
+			"photo_grande": "/files/a.jpg", "couleur": "#CAB123"}}, "entete": "Officiel",
+			"format_fiche": "Autre · v1"}
+		with patch.object(patch_formats.service, "presentation_base", return_value=base), \
+				patch.object(patch_formats.service, "categories_caracteristiques", return_value=["Exemple"]), \
+				patch.object(F, "dernier", side_effect=bibliotheque.get), patch.object(F, "version_suivante", side_effect=ajouter), \
+				patch.object(F, "affecter", side_effect=AssertionError), patch.object(frappe, "db", Mock()):
+			patch_formats.execute()
+			bibliotheque["Fiche détaillée"]["description"] = "Adaptée"
+			patch_formats.execute()
+			self.assertEqual(frappe.db.mock_calls, [])
+		self.assertEqual(set(bibliotheque), {"Fiche détaillée", "Fiche 1 page"})
+		self.assertEqual(bibliotheque["Fiche détaillée"]["description"], "Adaptée")
+		for modele, nom in M.MODELES.items():
+			f = bibliotheque[nom]
+			self.assertEqual(f["mise_en_page"], M.normaliser({"modele": modele, "couleur": "#CAB123"}))
+			self.assertEqual(f["entete"], "Officiel")
+			self.assertEqual(f["categories"], ["Exemple"])
+			self.assertTrue(f["regles"])

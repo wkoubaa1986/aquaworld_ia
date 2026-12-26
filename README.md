@@ -783,6 +783,10 @@ Les versions déjà enregistrées restent disponibles.
 
 ### Choisir un format de fiche
 
+La bibliothèque démarre avec **Fiche détaillée** et **Fiche 1 page**. Lors de la migration, elle reprend
+les réglages de présentation communs, l’en-tête et les catégories du site. Relancer le patch conserve les formats
+déjà présents, y compris les versions modifiées ou désactivées.
+
 Dans **Présenter**, choisissez un **Format de fiche**, puis **Comparer et appliquer…**. Enregistrez vos
 modifications en cours avant de comparer. Lisez les différences avant de confirmer. L’assistant peut aussi
 préparer ce changement pour confirmation. Cette opération est gratuite et ne lance aucune rédaction.
