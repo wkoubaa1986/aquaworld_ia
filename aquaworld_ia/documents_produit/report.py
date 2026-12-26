@@ -142,7 +142,7 @@ def _ordre(d):
 
 
 def _empreinte(ctx):
-	return S.empreinte({k: v for k, v in ctx.items() if k not in ("preuves", "correction_humaine")})
+	return S.empreinte(S.contexte_version(ctx))
 
 
 def _version(v, bases, noms, urls):

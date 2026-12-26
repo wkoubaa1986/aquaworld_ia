@@ -44,6 +44,11 @@ def empreinte(value):
 	).hexdigest()
 
 
+def contexte_version(ctx):
+	"""Les preuves et la trace d’auteur n’entrent ni dans l’empreinte ni dans une dérivation."""
+	return {k: v for k, v in ctx.items() if k not in ("preuves", "correction_humaine", "redaction_agent")}
+
+
 def texte(value, limite=12000):
 	if not isinstance(value, str):
 		raise ValueError("Le contenu doit être du texte.")

@@ -804,6 +804,13 @@ de base habituelle s’applique. Aucun dossier existant ne reçoit automatiqueme
 
 ### Préparer une fiche avec le MCP Articles
 
+L’agent peut rédiger lui-même la première fiche française et ses corrections avec
+`enregistrer_fiches(code, contenu)`. L’aperçu indique la version précédente et le contenu normalisé.
+Pour enregistrer un brouillon, passer `appliquer=1` et, en cas de correction, `precedente` avec le nom
+de la version relue. Un renvoi identique réutilise la version. Le dossier peut être créé avec la première fiche.
+L’auteur et le compte sont conservés sans changer le calcul d’actualisation. La rédaction automatique par lot
+protège cette fiche comme une correction humaine. L’enregistrement est réservé au circuit direct des fiches.
+
 Consultez `formats_fiche()` puis `formats_fiche(identifiant=…)`. Avec `anciennes_versions=1`, retrouvez
 les dernières fiches et les dernières validées encore sur une révision antérieure, par produit, variante et langue.
 Pour créer un format, donnez à `enregistrer_format_fiche` des `valeurs` dont le nom, avec éventuellement le

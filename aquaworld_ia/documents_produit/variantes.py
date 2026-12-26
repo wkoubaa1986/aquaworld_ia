@@ -96,7 +96,7 @@ def contexte_variante(ctx_mere, info, photos, mere, empreinte_specifiques, retir
 	`retirees` : les lignes du tableau du produit écartées pour cette variante, gardées pour une actualisation
 	sans appel IA (clé absente quand il n'y en a pas). `logo` (`logo_de_galerie`) : le logo de la marque suit les
 	photos de la variante, en dernier — il prend la dernière case de la mosaïque, comme sur la fiche du produit."""
-	ctx = copy.deepcopy({k: v for k, v in ctx_mere.items() if k not in ("preuves", "correction_humaine")})
+	ctx = copy.deepcopy(S.contexte_version(ctx_mere))
 	ctx["variantes"] = [copy.deepcopy(info)]
 	ctx["images"] = [{"image": p["image"], "nom": p["nom"], "hash": p["empreinte"], "pages": "",
 		"legende": p["legende"], "article": ""} for p in photos]

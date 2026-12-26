@@ -642,7 +642,7 @@ def nouvelle_version(parent, genre, contenu, ctx, langue="fr", libelle="Françai
 			"empreinte_variante": empreinte_variante or None,
 			"contenu_json": json.dumps(contenu, ensure_ascii=False),
 			"contexte_json": json.dumps(ctx, ensure_ascii=False),
-			"empreinte_context": S.empreinte({k: val for k, val in ctx.items() if k not in ("preuves", "correction_humaine")}),
+			"empreinte_context": S.empreinte(S.contexte_version(ctx)),
 		}
 	)
 	v.flags.document_produit_interne = True
