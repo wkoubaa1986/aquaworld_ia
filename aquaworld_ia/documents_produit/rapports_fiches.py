@@ -27,9 +27,14 @@ def occupe(d):
 		and (now_datetime() - get_datetime(d.debut_traitement)).total_seconds() < 3900)
 
 
+def cle_demande(outil, arguments):
+	"""La sélection demandée distingue deux simulations ayant les mêmes aperçus."""
+	return S.empreinte([outil, arguments])
+
+
 def ouvrir(d, outil, arguments, cibles, *, differe, **options):
 	"""Le demandeur détient le verrou du dossier. Les cibles sont figées avant la mise en file."""
-	cle = S.empreinte([outil, arguments, cibles])
+	cle = cle_demande(outil, arguments)
 	avant = dernier(dossier=d.name, cle=cle)
 	if occupe(d):
 		if avant and avant.get("token") == d.token_traitement:

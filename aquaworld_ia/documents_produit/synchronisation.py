@@ -216,9 +216,8 @@ def _preparer(d, p, v, mere, choix, cache):
 
 
 def selection(d, variantes):
-	cochees = [r.article for r in d.variantes]
 	if variantes is None or variantes == []:
-		variantes = cochees
+		return [r.article for r in d.variantes]
 	if (not isinstance(variantes, list) or not all(isinstance(a, str) and a for a in variantes)
 			or len(set(variantes)) != len(variantes) or len(variantes) > 250):
 		raise ValueError("Indiquez une liste de références distinctes du dossier.")

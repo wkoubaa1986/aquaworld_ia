@@ -107,7 +107,7 @@ def traiter(d, document, empreinte, type_document=V.GENRE, *, rapport=None, lot=
 		raise ValueError("Choisissez une version du type demandé dans ce dossier.")
 	if rapport is not None and v.langue != "fr":
 		raise ValueError("Choisissez une fiche française.")
-	if v.langue == "fr":
+	if v.langue == "fr" and (v.variante or rapport is not None):
 		C.article_lisible(v.variante or d.article).check_permission("write")
 	if rapport is not None:
 		rapport.update(code=v.variante or d.article, pdf=v.pdf, version=v.numero)

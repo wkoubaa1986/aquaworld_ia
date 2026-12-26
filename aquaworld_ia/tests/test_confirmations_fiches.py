@@ -2,7 +2,7 @@ import copy
 import datetime
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import frappe
 
@@ -265,4 +265,5 @@ class TestConfirmations(unittest.TestCase):
 				ConfirmationFicheProduit.on_trash(self.preuve)
 			frappe.db.delete.assert_not_called()
 			DossierProduit.after_delete(frappe._dict(name="D"))
-			frappe.db.delete.assert_called_once_with(F.TABLE, {"dossier": "D"})
+			self.assertEqual(frappe.db.delete.call_args_list, [
+				call(F.TABLE, {"dossier": "D"}), call("Rapport Lot Fiches", {"dossier": "D"})])

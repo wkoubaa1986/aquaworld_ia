@@ -88,6 +88,12 @@ class Synchroniser(unittest.TestCase):
 			with self.assertRaisesRegex(ValueError, "traitement"):
 				L.synchroniser_variantes("M", appliquer=1)
 
+	def test_dossier_entier_au_dela_de_la_limite_des_listes_explicites(self):
+		d = frappe._dict(variantes=[frappe._dict(article=str(i)) for i in range(251)])
+		self.assertEqual(len(L.Y.selection(d, [])), 251)
+		with self.assertRaises(ValueError):
+			L.Y.selection(d, [v.article for v in d.variantes])
+
 
 class File(unittest.TestCase):
 	def setUp(self):
@@ -195,6 +201,14 @@ class File(unittest.TestCase):
 			with self.assertRaisesRegex(ValueError, "Jeton"):
 				L.valider_fiches_lot(**dict(r["suite"]["arguments"], **changement))
 
+	def test_simulations_equivalentes_par_code_et_par_liste(self):
+		gamme = self.executer(L.valider_fiches_lot(code="M", toutes=1))
+		liste = self.executer(L.valider_fiches_lot(code="M", variantes=["B", "A", "C"]))
+		self.assertEqual(gamme["jeton_lot"], liste["jeton_lot"])
+		for sim, statut in ((gamme, "validé"), (liste, "déjà validé")):
+			rapport = self.executer(L.valider_fiches_lot(**sim["suite"]["arguments"]))
+			self.assertEqual(rapport["totaux"], {statut: 3})
+
 	def test_mere_non_validee_points_et_derniere_version(self):
 		import json
 
@@ -287,6 +301,16 @@ class File(unittest.TestCase):
 			L.executer(self.d.name, lot, "auteur", lot)
 			self.assertEqual(self.rapports[lot]["etat"], "En attente" if remplace else "Échec")
 		self.a.latex.compiler.assert_not_called()
+
+	def test_file_longue_continue_le_meme_rapport(self):
+		lancement = L.valider_fiches_lot(code="M", toutes=1)
+		lot = lancement["lot"]
+		with patch.object(L, "monotonic", side_effect=[0, 1, 2750]):
+			L.executer(self.d.name, self.d.token_traitement, "auteur", lot)
+		self.assertEqual(len(self.rapports[lot]["documents"]), 1)
+		self.assertEqual(self.rapports[lot]["etat"], "En attente")
+		self.assertEqual(self.executer(lancement)["totaux"], {"admissible": 3})
+		self.assertEqual(self.a.latex.compiler.call_count, 3)
 
 	def test_45_variantes_simulation_application_et_rejeu(self):
 		for i in range(42):

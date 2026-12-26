@@ -4,6 +4,7 @@ from collections import Counter
 from html import escape
 import json
 import re
+from time import monotonic
 
 import frappe
 from frappe.utils import now_datetime
@@ -67,8 +68,10 @@ def actualiser_fiche(code=None, document=None, domaines=None, appliquer=0):
 
 
 def en_attente(r):
+	synthese = totaliser(r["documents"])
+	synthese["pret_a_valider"] = False
 	return guider(dict(lot=r["lot"], dossier=r["dossier"], etat=r["etat"], progression=r["progression"],
-		total=len(r["cibles"]), applique=bool(r["arguments"]["appliquer"]), **totaliser(r["documents"])),
+		total=len(r["cibles"]), applique=bool(r["arguments"]["appliquer"]), **synthese),
 		appel("suivre_lot_fiches", lot=r["lot"]))
 
 
@@ -170,20 +173,27 @@ def executer(name, token, utilisateur, lot):
 		return
 	try:
 		frappe.only_for(("Assistant Articles", "Item Manager", "System Manager"))
+		# La file longue limite chaque tâche à une heure. Garder du temps pour finir
+		# une compilation, puis continuer le même rapport avec un nouveau jeton natif.
+		limite = monotonic() + 2700
 		if r["outil"] == SYNC:
-			while len(r["documents"]) < len(r["cibles"]):
+			while len(r["documents"]) < len(r["cibles"]) and monotonic() < limite:
 				i = len(r["documents"])
 				d = R.verrou(r)
 				frappe.has_permission(C.DOCUMENT, "create", throw=True)
 				_synchroniser(d, r, r["cibles"][i:i + SEUIL_SYNC])
 				R.enregistrer(r)
 		elif r["outil"] == PDF:
-			_regenerer(r)
+			_regenerer(r, limite)
 		elif r["outil"] == VALIDER:
-			_valider(r)
+			_valider(r, limite)
 		else:
 			raise ValueError("Outil de lot inconnu.")
-		R.verrou(r)
+		d = R.verrou(r)
+		if len(r["documents"]) < len(r["cibles"]):
+			r["token"] = service.programmer(d, "aquaworld_ia.documents_produit.lots_fiches.executer", lot=lot)
+			R.enregistrer(r, "En attente")
+			return
 		R.enregistrer(r, "Terminé")
 	except Exception as exc:
 		frappe.db.rollback()
@@ -248,8 +258,8 @@ def _cibles(d, args, avec_mere=False):
 	for a in codes:
 		fiche = fiches.get(a) if a in selection else None
 		resultat.append(dict(code=a, document=fiche.name if fiche else None))
-	if not resultat or len(resultat) > 250:
-		raise ValueError("Sélectionnez de 1 à 250 fiches dans le dossier.")
+	if not resultat:
+		raise ValueError("Sélectionnez des fiches dans le dossier.")
 	return resultat
 
 
@@ -263,7 +273,8 @@ def valider_fiches_lot(code=None, variantes=None, toutes=0, documents=None, appl
 	if appliquer:
 		if not isinstance(jeton_lot, str) or not re.fullmatch("[0-9a-f]{64}", jeton_lot):
 			raise ValueError("Simulez valider_fiches_lot puis reprenez son jeton_lot.")
-		sim = R.dernier(dossier=d.name, jeton_lot=jeton_lot)
+		cle = R.cle_demande(VALIDER, dict(args, appliquer=0))
+		sim = R.dernier(dossier=d.name, jeton_lot=jeton_lot, cle=cle)
 		if (not sim or sim["outil"] != VALIDER or sim["etat"] != "Terminé"
 				or sim["arguments"] != dict(args, appliquer=0) or jeton(sim["documents"]) != jeton_lot):
 			raise ValueError("Jeton de lot inconnu pour cette sélection. Refaites la simulation.")
@@ -288,11 +299,13 @@ def _refus(ligne, exc, d):
 	ligne.update(statut="refusé", admissible=False, raison=raison, issue=issue)
 
 
-def _valider(r):
+def _valider(r, limite):
 	appliquer = r["arguments"]["appliquer"]
 	precedent = R.dernier(name=r["reprise_de"], dossier=r["dossier"]) if r.get("reprise_de") else None
 	faits = {l["document"]: l for l in precedent["documents"]} if precedent else {}
 	for i in range(len(r["documents"]), len(r["cibles"])):
+		if monotonic() >= limite:
+			return
 		d = R.verrou(r)
 		cible = r["cibles"][i]
 		attendu = r["attendus"][i] if appliquer else {}
@@ -351,13 +364,15 @@ def regenerer_pdf_lot(code=None, variantes=None, toutes=0, documents=None, appli
 	return en_attente(R.ouvrir(d, PDF, dict(args, appliquer=appliquer), cibles, differe=True))
 
 
-def _regenerer(r):
+def _regenerer(r, limite):
 	from concurrent.futures import ThreadPoolExecutor
 	from . import pdf_agent
 
 	appliquer = r["arguments"]["appliquer"]
 	with ThreadPoolExecutor(max_workers=pdf_agent.PARALLELE) as pool:
 		while len(r["documents"]) < len(r["cibles"]):
+			if monotonic() >= limite:
+				return
 			i = len(r["documents"])
 			cibles = r["cibles"][i:i + pdf_agent.PARALLELE]
 			travaux = pdf_agent.preparer_lot(R.verrou(r), cibles, pool)
@@ -440,5 +455,7 @@ def suivre_lot_fiches(lot=None, code=None, *, suivi=None):
 	if etat == "Échec":
 		resultat["erreur"] = r.get("erreur")
 		resultat = guider(resultat, appel(r["outil"], **r["arguments"]))
-	resultat["etat"] = etat
-	return resultat
+	if etat != "Terminé":
+		resultat["pret_a_valider"] = False
+	suite = resultat.pop("suite")
+	return dict(resultat, etat=etat, suite=suite)
