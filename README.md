@@ -811,6 +811,14 @@ de la version relue. Un renvoi identique réutilise la version. Le dossier peut 
 L’auteur et le compte sont conservés sans changer le calcul d’actualisation. La rédaction automatique par lot
 protège cette fiche comme une correction humaine. L’enregistrement est réservé au circuit direct des fiches.
 
+Pour les variantes, donner le code parent et `variantes` par paquets de 1 à 50. Chaque entrée contient
+`code`, éventuellement `precedente`, et soit `contenu` complet, soit `specificites` avec les seuls changements.
+Par exemple, `{"code":"F-B","specificites":{"resume":"Filtre bleu","specificites":"Cuve bleue"}}`.
+Les rubriques adaptées et les caractéristiques reprennent les noms de la mère. Les autres sont héritées.
+La variante choisie comme modèle est protégée. Lire les photos avec `voir_media_fiche` avant la rédaction.
+Les erreurs sont indiquées par variante. Les PDF des brouillons enregistrés partent en file après l’écriture.
+Retrouver les versions dans `suivre_documents_produit`. Renvoyer le même lot réessaie les PDF manquants.
+
 Consultez `formats_fiche()` puis `formats_fiche(identifiant=…)`. Avec `anciennes_versions=1`, retrouvez
 les dernières fiches et les dernières validées encore sur une révision antérieure, par produit, variante et langue.
 Pour créer un format, donnez à `enregistrer_format_fiche` des `valeurs` dont le nom, avec éventuellement le

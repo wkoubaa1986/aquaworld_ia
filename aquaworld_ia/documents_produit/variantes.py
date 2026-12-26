@@ -135,7 +135,7 @@ def _source_caracteristique(source, article):
 	return source if any(a.casefold() in source.casefold() for a in admises) else ""
 
 
-def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), caracteristiques=(), categories=(), modele=None):
+def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), caracteristiques=(), categories=(), modele=None, *, agent=False):
 	"""La réponse de l'IA -> {resume, sections, caracteristiques, retirees, points_a_verifier, points_resolus},
 	portée = la variante. `points_resolus` porte NOTE_CONNAISSANCES quand un ajout vient des connaissances générales.
 	`attributs` : les noms des attributs de la variante, déjà affichés dans le bloc de référence.
@@ -159,6 +159,8 @@ def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), c
 		spec = {**spec, "texte": "\n".join("• " + x.strip().lstrip("•-– ") for x in lignes if isinstance(x, str) and x.strip())}
 	if isinstance(spec, dict) and str(spec.get("texte") or "").strip():
 		source = _nettoyer_source(spec.get("source") or "Article " + article, article, photos) or "Article " + article
+		if agent and spec.get("source"):
+			source = S.texte(spec["source"], 600)
 		# Titre imposé : le même sur toutes les fiches (l'IA en changeait d'une variante à l'autre).
 		sections.append({"titre": TITRE_SPECIFICITES, "texte": S.texte(str(spec["texte"])), "article": article, "source": source})
 	# Une rubrique renommée doit encore désigner explicitement le titre de la mère.
@@ -175,6 +177,8 @@ def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), c
 		if not mere or not texte or (not renommee and texte == (mere.get("texte") or "").strip()):
 			continue
 		source = mere.get("source") or ""
+		if agent and r.get("source"):
+			source = S.texte(r["source"], 600)
 		if SOURCE_CONNAISSANCES.casefold() in str(r.get("source") or "").casefold() and SOURCE_CONNAISSANCES.casefold() not in source.casefold():
 			source = (source + " ; " if source else "") + SOURCE_CONNAISSANCES
 		sections.append({"titre": mere["titre"], "texte": S.texte(texte), "article": article, "source": S.texte(source, 600)})
@@ -188,11 +192,14 @@ def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), c
 		# l'essai du 12/11/2026 rendait « Marquage : CE (Photo P1) », une conformité affirmée d'après une image
 		# partagée entre variantes. Le modèle peut demander une ligne qui répète un attribut.
 		source = _source_caracteristique(c.get("source"), article)
-		if not source or str(c["nom"]).strip().casefold() in deja_affiches:
+		if agent:
+			# Garder une source inconnue pour que le serveur puisse la signaler.
+			source = S.texte(c.get("source") or "", 600)
+		if (not source and not agent) or str(c["nom"]).strip().casefold() in deja_affiches:
 			continue
 		ligne = {"nom": S.texte(str(c["nom"]), 600), "valeur": S.texte(str(S.scalaire_ia(c["valeur"])), 1500),
 			"unite": S.texte(str(S.scalaire_ia(c.get("unite")) or ""), 600), "source": source, "article": article}
-		categorie = S.categorie_admise(S.scalaire_ia(c.get("categorie")), list(categories))
+		categorie = c.get("categorie") if agent else S.categorie_admise(S.scalaire_ia(c.get("categorie")), list(categories))
 		if categorie:
 			ligne["categorie"] = categorie
 		lignes.append(ligne)
@@ -819,6 +826,26 @@ def lire_photos(d, articles, forcer, progression):
 	return message
 
 
+def preparer_fiche(d, p, a, ctx_mere, contenu_mere, spec, complet=None, initiales=None, corrections=None):
+	"""Même dérivation, présentation et filiation pour la rédaction du site et le client MCP."""
+	from . import service
+
+	ligne, mere = p["lignes"][a], p["mere"]
+	ctx = contexte_variante(ctx_mere, ligne["info"], ligne["photos"], mere.name, ligne["empreinte_specifiques"],
+		(spec or {}).get("retirees") or (), p["logo_galerie"])
+	ctx["fiche_variante"].update(ligne["redaction"], mere_validee=mere.statut == "Validé")
+	if initiales:
+		ctx["fiche_variante"]["legendes_ia"] = initiales
+	if corrections:
+		spec = {**spec, "legendes": {**(initiales or {}), **corrections}}
+	ctx = service.presentation_actuelle(ctx, d, GENRE, a)
+	if spec is None:
+		contenu = S.normaliser(complet, ctx)
+	else:
+		contenu = deriver(contenu_mere, ctx, spec, mere.statut == "Validé", mere.numero)
+	return ctx, contenu, dict(variante=a, version_mere=mere.name, empreinte_variante=ligne["empreinte"])
+
+
 def creer_fiches(d, articles, forcer, progression):
 	"""Action « variantes » : crée ou actualise la fiche de chaque variante, puis son PDF de relecture.
 
@@ -855,6 +882,8 @@ def creer_fiches(d, articles, forcer, progression):
 	_lues, illisibles = O.lire_manquantes(d, photos, d.titre, progression, debut=3, fin=30)
 
 	p = plan(d, articles)
+	if not p["mere"] or p["mere"].name != mere.name:
+		raise ValueError("La fiche du produit a changé. Relancez le lot.")
 	fiches = dernieres_fiches(d.name)
 	from . import formats
 
@@ -894,20 +923,10 @@ def creer_fiches(d, articles, forcer, progression):
 	prets = [a for a in a_faire if a in specs]
 	for i, a in enumerate(prets):
 		progression(f"Fiche et PDF : {i + 1} / {len(prets)} — {a}", 70 + int(28 * i / max(1, len(prets))))
-		ligne = p["lignes"][a]
 		try:
-			ctx = contexte_variante(ctx_mere, ligne["info"], ligne["photos"], mere.name, ligne["empreinte_specifiques"],
-				specs[a].get("retirees") or (), p["logo_galerie"])
-			ctx["fiche_variante"].update(ligne["redaction"], mere_validee=mere.statut == "Validé")
-			initiales = legendes_initiales.get(a, specs[a].get("legendes"))
-			if initiales:
-				ctx["fiche_variante"]["legendes_ia"] = initiales
-			if legendes_corrigees.get(a):
-				specs[a]["legendes"] = {**(initiales or {}), **legendes_corrigees[a]}
-			ctx = API.presentation_actuelle(ctx, d, GENRE, a)
-			contenu = deriver(contenu_mere, ctx, specs[a], mere.statut == "Validé", mere.numero)
-			v = API.nouvelle_version(d.name, GENRE, contenu, ctx, variante=a, version_mere=mere.name,
-				empreinte_variante=ligne["empreinte"])
+			ctx, contenu, liens = preparer_fiche(d, p, a, ctx_mere, contenu_mere, specs[a],
+				initiales=legendes_initiales.get(a, specs[a].get("legendes")), corrections=legendes_corrigees.get(a))
+			v = API.nouvelle_version(d.name, GENRE, contenu, ctx, **liens)
 			frappe.db.commit()
 			creees += 1
 		except Exception as e:

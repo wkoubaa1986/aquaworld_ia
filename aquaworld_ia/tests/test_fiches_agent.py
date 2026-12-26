@@ -68,3 +68,59 @@ class TestFichesAgent(unittest.TestCase):
 		with self.assertRaises(frappe.PermissionError):
 			agent.enregistrer("M", self.contenu, appliquer=1)
 		self.assertFalse(self.docs)
+
+	def preparer_lot(self, codes=("V1", "V2")):
+		infos = {a: {"name": a, "item_name": "Filtre", "attributs": []} for a in codes}
+		self.ctx["variantes"] = list(infos.values())
+		self.d.variantes = [frappe._dict(article=a) for a in codes]
+		agent.enregistrer("M", self.contenu, appliquer=1)
+		m = self.docs["DOC-1"]
+		m.statut = "Validé"
+		V.mere_courante.return_value = m
+		frappe.db.get_value.return_value = m.contenu_json
+		for module, nom, objet in (
+			(V, "dernieres_fiches", Mock(return_value={})), (V, "logo_du_dossier", Mock(return_value=None)),
+			(V.O, "photos_articles", lambda articles: {a: [] for a in articles}), (V.O, "charger", lambda photos: {}),
+			(agent.C, "article_lisible", lambda a: a), (agent.C, "info_article", infos.__getitem__),
+			(service, "categories_caracteristiques", lambda d: []),
+			(service, "presentation_actuelle", lambda ctx, *args: ctx), (frappe, "enqueue", Mock()),
+		):
+			self.enterContext(patch.object(module, nom, objet))
+
+	def test_lot_deux_modes_echec_isole_et_rejeu(self):
+		self.preparer_lot()
+		lot = [{"code": "V1", "specificites": {"specificites": "Cuve bleue", "caracteristiques": [
+			{"nom": "Débit", "valeur": "20", "source": "S1 p.2"}]}}, {"code": "Hors", "specificites": {}},
+			{"code": "V2", "contenu": {"titre": "Autre", "sections": []}}]
+		apercu = agent.enregistrer("M", variantes=lot)
+		self.assertIn("erreur", apercu["variantes"][1])
+		self.assertEqual(len(self.docs), 1)
+		frappe.enqueue.assert_not_called()
+		r = agent.enregistrer("M", variantes=lot, appliquer=1)
+		self.assertEqual(r["pdf_demandes"], ["DOC-2", "DOC-3"])
+		frappe.enqueue.assert_called_once()
+		self.assertTrue(frappe.enqueue.call_args.kwargs["enqueue_after_commit"])
+		frappe.db.rollback.assert_called_once_with(save_point="variante_agent")
+		frappe.db.commit.assert_not_called()
+		f = json.loads(self.docs["DOC-2"].contenu_json)
+		self.assertEqual([s["texte"] for s in f["sections"]], ["Cuve bleue", "Eau"])
+		self.assertEqual(f["caracteristiques"][0]["source"], "S1 p.2")
+		self.assertEqual(json.loads(self.docs["DOC-3"].contenu_json)["sections"], [])
+		plan = V.plan(self.d)
+		for v in list(self.docs.values())[1:]:
+			self.assertEqual(v.empreinte_variante, plan["lignes"][v.variante]["empreinte"])
+			self.assertEqual(v.version_mere, "DOC-1")
+			V.dernieres_fiches.return_value[v.variante] = v
+		self.docs["DOC-2"].pdf = "déjà fait"
+		self.assertEqual(agent.enregistrer("M", variantes=lot, appliquer=1)["pdf_demandes"], ["DOC-3"])
+		self.assertEqual(len(self.docs), 3)
+
+	def test_modele_epargne_et_codes_distincts(self):
+		self.preparer_lot()
+		lot = [{"code": "V1", "specificites": {}}]
+		with patch.object(V, "lire_modele", return_value=frappe._dict(name="F", variante="V1")):
+			r = agent.enregistrer("M", variantes=lot, appliquer=1)
+			self.assertIn("protégée", r["variantes"][0]["erreur"])
+		with self.assertRaises(ValueError):
+			agent.enregistrer("M", variantes=lot * 2)
+		frappe.enqueue.assert_not_called()
