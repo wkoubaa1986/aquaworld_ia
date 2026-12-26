@@ -42,11 +42,32 @@ def _correspondance(nature, ligne, index, citation):
 	return candidats[0] if len(candidats) == 1 else nom
 
 
-def reprendre(contenu, ctx, origine, m0, m1):
+def reference_mere(ref, origine, dossier, cache):
+	"""Un ancien nom désigne la lignée, jamais le contenu de l’ancienne version."""
+	import frappe
+	from . import service
+
+	if ref == V.SOURCE_PRODUIT or (origine and ref == origine):
+		return True
+	if not dossier or not ref.startswith("DOC-P-"):
+		return False
+	cle = ("reference_mere", dossier, ref)
+	if cle not in cache:
+		try:
+			m = service.document(ref)
+			cache[cle] = (m.dossier == dossier and not m.variante and m.langue == "fr"
+				and m.type_document == V.GENRE and m.name == ref)
+		except (frappe.DoesNotExistError, frappe.PermissionError):
+			cache[cle] = False
+	return cache[cle]
+
+
+def reprendre(contenu, ctx, origine, m0, m1, *, dossier=None, cache=None):
 	"""Réintroduire les ajouts et adaptations à l'identique, même pour les anciens brouillons sans portée.
 	Les retraits sont déduits des absences dans la variante, jamais du seul ordre des lignes.
 	"""
 	a, parent = ctx["variante"], ctx["article"]["name"]
+	cache = {} if cache is None else cache
 	avant, apres = communes(m0, a, parent), communes(m1, a, parent)
 	spec = V.reprendre_specificites(contenu, a)
 	# Dériver d'abord les lignes communes brutes. La fusion ci-dessous conserve aussi les tableaux,
@@ -73,6 +94,10 @@ def reprendre(contenu, ctx, origine, m0, m1):
 					changements.append(dict(nature=nature, avant=row, apres=None))
 				continue
 			ligne = dict(row, article=a)
+			refs = [r.strip() for r in (row.get("source") or "").split(";")]
+			stables = [V.SOURCE_PRODUIT if r.startswith("DOC-P-") and reference_mere(r, origine, dossier, cache) else r for r in refs]
+			if refs != stables:
+				ligne["source"] = " ; ".join(dict.fromkeys(stables))
 			compte["adaptees" if candidats else "ajoutees"] += 1
 			if k in nouveaux or candidats:
 				propres[k].append(ligne)

@@ -417,7 +417,7 @@ def _heritage(contenu, ctx, dossier, cache):
 				and F.description(nature, row) == F.description(nature, r)
 				and row.get("source") == r.get("source")), None)
 			if not copie:
-				if not any(heritage.identique(nature, row, r) for _, r in lignes):
+				if row.get("article") == article or not any(heritage.identique(nature, row, r) for _, r in lignes):
 					propres[endroit] = [r for _, r in lignes]
 				continue
 			i, originale = copie
@@ -428,8 +428,32 @@ def _heritage(contenu, ctx, dossier, cache):
 	return reprises, propres, justifications
 
 
+def _sources_propres(row, nature, originales, ctx, dossier, cache, codes):
+	"""La référence porte sur la rubrique de la mère validée applicable à cette variante."""
+	from . import heritage
+
+	nom = ctx["fiche_variante"]["mere"]
+	refs = {ref.strip() for ref in row.get("source", "").split(";")}
+	cles = [ref for ref in refs if heritage.reference_mere(ref, nom, dossier, cache)]
+	if not cles:
+		return {}
+	texte = "\n".join(r[F.NOMS[nature]] + "\n" + V.NUMERO_DE_LISTE.sub("", F.description(nature, r))
+		for r in originales)
+	p = _donnee(ctx["variante"], texte, codes=codes)
+	# Le libellé reste connu après suppression de la ligne, mais ne justifie alors rien.
+	p["lisible"] = True
+	# Une définition ou une certification de composant ne doit pas changer d’objet.
+	p["mentions"] = {m.upper() for r in originales if heritage.identique(nature, row, r)
+		for m in mentions(F.description(nature, r))}
+	return dict.fromkeys(cles, p)
+
+
 def _preuve_propre(row, nature, originales, ctx, preuves, confirmations, codes):
 	"""Une valeur modifiée doit être présente dans l'article cité ou confirmée pour cette variante."""
+	from . import heritage
+
+	if any(heritage.identique(nature, row, r) for r in originales):
+		return True
 	a, parent = ctx["variante"], ctx["article"]["name"]
 	refs = {ref.strip() for ref in row.get("source", "").split(";")}
 	for ref in refs:
@@ -497,12 +521,15 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 		row = F.ligne(contenu, endroit)
 		portee, identifiants = reprises.get(endroit, (portee, codes))
 		portees[endroit] = portee
-		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], preuves,
-			row, confirmations, identifiants)
-		ouverts.extend(erreurs)
+		applicables = preuves
 		if endroit in propres:
 			nature = endroit.split(".")[0]
 			originales = propres[endroit]
+			applicables = {**preuves, **_sources_propres(row, nature, originales, ctx, dossier, cache, codes)}
+		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], applicables,
+			row, confirmations, identifiants)
+		ouverts.extend(erreurs)
+		if endroit in propres:
 			if not _preuve_propre(row, nature, originales, ctx, preuves, confirmations, codes):
 				if originales:
 					ouverts.append(constat("contradiction_mere", endroit, row[F.NOMS[nature]],

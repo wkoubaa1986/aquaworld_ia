@@ -187,7 +187,7 @@ def _preparer(d, p, v, mere, choix, cache):
 				ctx[k] = deepcopy(actuel[k])
 		fiche.update(mere=mere.name, mere_validee=True, commune=ligne["redaction"]["commune"])
 		if m.name != mere.name or "commune" in modifies:
-			nouveau, rapport = heritage.reprendre(nouveau, ctx, m.name, m0, m1)
+			nouveau, rapport = heritage.reprendre(nouveau, ctx, m.name, m0, m1, dossier=d.name, cache=cache)
 			r.update(rapport)
 		nouveau["points_a_verifier"] = [t for t in nouveau["points_a_verifier"] if t != V.point_mere(m.numero)]
 	if "photos" in choix:
