@@ -930,6 +930,10 @@ proposés dans `suite`. Pour les manuels et les traductions, garder la validatio
    `confirmer_fiche`. Relire `apercu_fiche(document, modele="actuel")` et appeler
    `valider_fiches(document, empreinte)` pour la mère. Une modification de présentation crée aussi un
    brouillon à valider avant la synchronisation.
+   Si une variante répond `mere_non_validee` à cause d’une mère plus récente, laissez ses lignes en place.
+   Ouvrez le diagnostic de la mère proposé dans `suite`, traitez ses blocages, validez-la puis synchronisez.
+   Les outils de lot indiquent la version et les contrôles de la mère dans `mere_en_attente`. Même avec
+   `appliquer=1`, aucune variante de l’ancienne mère n’est synchronisée ou validée pendant cette attente.
 4. Essayer `synchroniser_variantes(code="AP-M", variantes=[], appliquer=0)`. La liste vide prend les
    références cochées. On peut préciser des codes et limiter `domaines` à `rattachement`, `commune`,
    `specificites`, `photos`, `legendes` ou `mise_en_page`. Exemple de résultat

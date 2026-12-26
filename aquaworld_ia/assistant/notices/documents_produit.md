@@ -22,7 +22,8 @@ Règles utiles
 - Sous chaque rubrique, **Ajouter une image ou un graphe** et **Ajouter un tableau**.
 - Le plan fixe les rubriques. Les consignes figées de la mère et les **Consignes des variantes** actuelles comptent, chiffres inclus. Préciser les options.
 - **Variante modèle** (fiche française validée) guide la forme, jamais les valeurs. Sans modèle, les légendes viennent des photos. Changer le modèle ou les consignes des variantes fait réécrire les autres variantes.
-- **Créer / actualiser les fiches** protège le modèle. Synchroniser la mère validée conserve adaptations, ajouts et retraits. Relire les écarts.
+- **Créer / actualiser les fiches** protège le modèle. Synchroniser garde adaptations, ajouts et retraits.
+- mere_non_validee, laisser les lignes de la variante en place. Valider la mère puis synchroniser.
 - Ligne identique, preuves héritées. Pour contradiction_mere, citer l’article, confirmer pour la variante ou reprendre la ligne commune.
 - Fiche du produit renvoie à la mère validée. Justifier les chiffres ajoutés à la rubrique commune. Relire Connaissances générales, sans preuve de chiffre ni de conformité.
 - Un seul traitement à la fois par dossier : commandes bloquées entre-temps.
