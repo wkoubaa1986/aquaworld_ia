@@ -99,7 +99,7 @@ def _sans_message():
 def _fichier_lisible(url):
 	if not isinstance(url, str) or not url.startswith(("/files/", "/private/files/")):
 		frappe.throw(_("Ajoutez le fichier dans les pièces jointes de l’article ou du dossier."))
-	noms = frappe.get_all("File", filters={"file_url": url}, pluck="name")
+	noms = frappe.get_all("File", filters={"file_url": url}, pluck="name", order_by="name asc")
 	for name in noms:
 		doc = frappe.get_doc("File", name)
 		if _droit_de_lecture(doc):
@@ -109,8 +109,20 @@ def _fichier_lisible(url):
 	frappe.throw(_("Vous ne pouvez pas lire ce fichier."), frappe.PermissionError)
 
 
+def hash_fichier(f):
+	"""Même format que File et le cache des observations, sur les octets réellement servis.
+	Deux lignes de même URL peuvent porter des content_hash contradictoires.
+	"""
+	from frappe.utils.file_manager import get_content_hash
+
+	return get_content_hash(_octets(f))
+
+
 def octets(url):
-	f = fichier_lisible(url)
+	return _octets(fichier_lisible(url))
+
+
+def _octets(f):
 	b = f.get_content()
 	b = b.encode() if isinstance(b, str) else b
 	if len(b) > MAX_OCTETS:
@@ -194,7 +206,7 @@ def contexte(doc, inclure_entete=True, tolerer_logo_absent=False):
 				{
 					champ: f.file_url,
 					"nom": f.file_name,
-					"hash": f.content_hash,
+					"hash": hash_fichier(f),
 					"pages": r.get("pages") or "",
 					"legende": r.get("legende") or "",
 					"article": r.article or "",
@@ -214,7 +226,7 @@ def images_contexte(doc):
 	resultat = []
 	for r in doc.images:
 		f = fichier_lisible(r.image)
-		resultat.append({"image": f.file_url, "nom": f.file_name, "hash": f.content_hash,
+		resultat.append({"image": f.file_url, "nom": f.file_name, "hash": hash_fichier(f),
 			"pages": "", "legende": r.legende or "", "article": r.article or ""})
 	return resultat
 

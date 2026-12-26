@@ -170,8 +170,6 @@ def photos_articles(articles):
 	"""{article: [{image, nom, empreinte, principale}]} : l'image de la fiche article d'abord, puis ses pièces jointes
 	image dans l'ordre d'ajout. Seuls les fichiers que l'utilisateur peut lire ; les articles sont déjà contrôlés
 	par l'appelant (dossier)."""
-	import hashlib
-
 	import frappe
 
 	from aquaworld_ia.documents_produit import contexte as C
@@ -192,11 +190,7 @@ def photos_articles(articles):
 			if isinstance(url, str) and PurePosixPath(url.lower()).suffix in EXTENSIONS:
 				try:
 					f = C.fichier_lisible(url, silencieux=True)
-					contenu_hash = f.content_hash
-					if not contenu_hash:
-						b = f.get_content()
-						contenu_hash = hashlib.md5(b.encode() if isinstance(b, str) else b).hexdigest()
-					fichiers[url] = {"image": f.file_url, "nom": f.file_name, "empreinte": contenu_hash}
+					fichiers[url] = {"image": f.file_url, "nom": f.file_name, "empreinte": C.hash_fichier(f)}
 				except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError, OSError):
 					pass
 		return fichiers[url]

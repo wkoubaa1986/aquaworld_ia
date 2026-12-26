@@ -29,8 +29,8 @@ def logo(name, tolerer_absent=False):
 		url = lire(name).image
 		if url and url.startswith(("/files/", "/private/files/")):
 			f = C.fichier_lisible(url, silencieux=tolerer_absent)
-			resultat.update(logo=f.file_url, logo_hash=f.content_hash)
-	except (frappe.PermissionError, frappe.DoesNotExistError):
+			resultat.update(logo=f.file_url, logo_hash=C.hash_fichier(f))
+	except (frappe.PermissionError, frappe.DoesNotExistError, OSError):
 		if not tolerer_absent:
 			raise
 	return resultat
