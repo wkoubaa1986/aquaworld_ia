@@ -8,24 +8,25 @@ from frappe.utils import get_datetime, now_datetime
 from . import constats, contexte as C, redaction, service, structure as S, traitement, variantes as V
 
 
-def _version(d, ctx, contenu, derniere, precedente, appliquer, **liens):
+def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=None, cache=None, **liens):
 	contenu = S.normaliser(contenu, ctx)
 	for rubrique in contenu["sections"]:
 		if rubrique.get("image"):
 			C.fichier_lisible(rubrique["image"])
-	ouverts = constats.verifier(contenu, ctx, d.get("consignes_variantes"))
-	trace = {"auteur": "agent", "compte": frappe.session.user}
+	bilan = constats.examiner(contenu, ctx, d.get("consignes_variantes"), justifications=justifications, cache=cache)
+	retenues = [{k: p[k] for k in ("endroit", "valeur", "source")} | {"raison": p["justification"]} for p in bilan["leves"]]
+	trace = {"auteur": "agent", "compte": frappe.session.user, "justifications": retenues, **bilan}
 	ctx = dict(ctx, redaction_agent=trace)
 	if not liens.get("variante"):
 		ctx["correction_humaine"] = True
 	avant = service.document(derniere.name) if derniere else None
 	identique = bool(avant and avant.empreinte_context == S.empreinte(S.contexte_version(ctx))
 		and json.loads(avant.contenu_json) == contenu
-		and json.loads(avant.contexte_json).get("redaction_agent")
+		and (json.loads(avant.contexte_json).get("redaction_agent") or {}).get("justifications") == retenues
 		and (avant.variante or "") == (liens.get("variante") or "")
 		and (avant.empreinte_variante or "") == (liens.get("empreinte_variante") or ""))
 	resultat = dict(applique=bool(appliquer), dossier=d.name, precedente=avant.name if avant else None,
-		constats=ouverts, identique=identique, code=liens.get("variante") or d.article)
+		identique=identique, code=liens.get("variante") or d.article, **bilan)
 	if not appliquer:
 		return dict(resultat, contenu=contenu)
 	if identique:
@@ -42,8 +43,9 @@ def _version(d, ctx, contenu, derniere, precedente, appliquer, **liens):
 	return dict(resultat, document=v.name, numero=v.numero, statut=v.statut, pdf_pret=bool(v.pdf))
 
 
-def enregistrer(code, contenu=None, precedente=None, appliquer=0, variantes=None):
-	if (contenu is None) == (variantes is None) or (variantes is not None and precedente is not None):
+def enregistrer(code, contenu=None, precedente=None, appliquer=0, variantes=None, justifications=None):
+	if ((contenu is None) == (variantes is None)
+			or (variantes is not None and (precedente is not None or justifications is not None))):
 		raise ValueError("Donnez le contenu du produit ou une liste de variantes, chacune avec sa propre version.")
 	if type(appliquer) is not int or appliquer not in (0, 1):
 		raise ValueError("appliquer doit valoir 0 ou 1.")
@@ -62,7 +64,7 @@ def enregistrer(code, contenu=None, precedente=None, appliquer=0, variantes=None
 	if variantes is not None:
 		return _lot(d, variantes, appliquer)
 	mere = V.mere_courante(d.name) if d.name else None
-	return _version(d, redaction.contexte_fiche(d), contenu, mere, precedente, appliquer)
+	return _version(d, redaction.contexte_fiche(d), contenu, mere, precedente, appliquer, justifications)
 
 
 def _specificites(d, demande, ligne, contenu_mere, categories):
@@ -85,7 +87,7 @@ def _specificites(d, demande, ligne, contenu_mere, categories):
 	return spec
 
 
-def _variante(d, demande, p, mere, fiches, categories, appliquer):
+def _variante(d, demande, p, mere, fiches, categories, appliquer, cache):
 	a = demande["code"]
 	if not isinstance(a, str) or a not in p["lignes"]:
 		raise ValueError("Sélectionnez une variante active de ce dossier.")
@@ -99,7 +101,8 @@ def _variante(d, demande, p, mere, fiches, categories, appliquer):
 		raise ValueError("Recréez la fiche du produit en y incluant cette variante.")
 	spec = _specificites(d, demande, ligne, contenu_mere, categories) if "specificites" in demande else None
 	ctx, contenu, liens = V.preparer_fiche(d, p, a, ctx_mere, contenu_mere, spec, complet=demande.get("contenu"))
-	return _version(d, ctx, contenu, fiches.get(a), demande.get("precedente"), appliquer, **liens)
+	return _version(d, ctx, contenu, fiches.get(a), demande.get("precedente"), appliquer,
+		demande.get("justifications"), cache, **liens)
 
 
 def _lot(d, variantes, appliquer):
@@ -118,12 +121,12 @@ def _lot(d, variantes, appliquer):
 	mere = (json.loads(m.contexte_json), json.loads(m.contenu_json))
 	fiches = V.dernieres_fiches(d.name)
 	categories = service.categories_caracteristiques(d)
-	resultats = []
+	resultats, cache = [], {}
 	for demande in variantes:
 		if appliquer:
 			frappe.db.savepoint("variante_agent")
 		try:
-			r = _variante(d, demande, p, mere, fiches, categories, appliquer)
+			r = _variante(d, demande, p, mere, fiches, categories, appliquer, cache)
 			# Le contenu commun complet se lit par version. Garder la réponse du lot compacte.
 			r.pop("contenu", None)
 		except Exception as exc:

@@ -670,6 +670,13 @@ def corriger(name, contenu):
 			C.fichier_lisible(s["image"])   # image de rubrique : un fichier lisible par l'utilisateur, sinon refus
 	if S.empreinte(contenu) == S.empreinte(ancien):
 		return {"name": v.name}
+	if ctx.get("redaction_agent") and v.langue == "fr":
+		from . import constats
+
+		trace = ctx["redaction_agent"]
+		d = dossier(v.dossier, "write")
+		trace.update(constats.examiner(contenu, ctx, d.get("consignes_variantes"),
+			justifications=trace.get("justifications")), corrige_par=frappe.session.user)
 	if v.type_document == S.TYPES[0] and v.langue == "fr" and not v.get("variante"):
 		ctx["correction_humaine"] = True
 	nouv = nouvelle_version(

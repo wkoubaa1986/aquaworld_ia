@@ -129,3 +129,25 @@ class TestFichesAgent(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			agent.enregistrer("M", variantes=lot * 2)
 		frappe.enqueue.assert_not_called()
+
+	def test_verdict_hors_contenu_et_validation_recalculee(self):
+		from aquaworld_ia.documents_produit import constats, latex
+		import pymupdf
+
+		donnees = dict(self.contenu, resume="Débit 765 L", points_a_verifier=[], redaction_agent={"constats": []})
+		agent.enregistrer("M", donnees, appliquer=1)
+		v = self.docs["DOC-1"]
+		self.assertNotIn("redaction_agent", json.loads(v.contenu_json))
+		ctx = json.loads(v.contexte_json)
+		self.assertEqual(ctx["redaction_agent"]["constats"][0]["valeur"], "765")
+		ctx["redaction_agent"]["constats"] = []
+		v.contexte_json = json.dumps(ctx)
+		self.assertTrue(constats.recalculer(v)["constats"])
+		with pymupdf.open() as pdf:
+			pdf.new_page()
+			composition = ("", pdf.tobytes(), b"")
+		with patch.object(latex, "composer", return_value=composition), patch.object(latex, "save_file") as sauver:
+			with self.assertRaisesRegex(ValueError, "Constats ouverts"):
+				latex.generer_pdf(v, valider=True)
+			sauver.assert_not_called()
+		self.assertEqual(v.statut, "Brouillon")

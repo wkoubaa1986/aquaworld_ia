@@ -99,7 +99,9 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 		if langue == "fr":
 			from . import constats
 
-			compositions[-1]["constats"] = constats.verifier(c, presentation, d.get("consignes_variantes"), nombre)
+			trace = presentation.get("redaction_agent") or {}
+			compositions[-1].update(constats.examiner(c, presentation, d.get("consignes_variantes"), nombre,
+				trace.get("justifications")))
 		if f:
 			compositions[-1]["conformite"] = formats.conformite(f, c, presentation, nombre, langue, rtl)
 		pdf_par_modele.append((demande, pdf))

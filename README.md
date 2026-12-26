@@ -818,6 +818,17 @@ Vérifier le plan et le format du dossier, puis le nombre de pages réel dans l�
 Une donnée de variante vaut pour cette variante seule. Le modèle et les règles de présentation
 ne justifient aucun chiffre. Une consigne ne prouve aucune certification.
 
+Indiquer dans `source` la référence exacte, par exemple `Article F-B`, `S1 p.3`, `Consignes` ou
+`Consignes variantes`. Séparer plusieurs sources par un point-virgule. Utiliser uniquement des consignes
+données par l’entreprise. Ne pas écrire soi-même une consigne pour justifier une hypothèse.
+Pour lever un constat chiffré sans changer le texte, joindre `justifications` à la fiche ou à la variante,
+par exemple `[{"endroit":"resume","valeur":"45","source":"S1 p.3","raison":"Puissance moteur"}]`.
+Le serveur vérifie la portée et cherche la valeur dans la source citée. Il conserve les levées motivées
+dans le contexte de la version, séparément des points modifiables. Une page sans texte ne peut pas justifier
+un chiffre. Demander à l’entreprise une confirmation écrite de la valeur avec sa page puis citer cette consigne.
+Les constats sont recalculés à la relecture et à la validation. Vider les points ne suffit pas.
+Ces contrôles de présence ne vérifient ni le sens des phrases ni la correspondance des unités.
+
 Pour les variantes, donner le code parent et `variantes` par paquets de 1 à 50. Chaque entrée contient
 `code`, éventuellement `precedente`, et soit `contenu` complet, soit `specificites` avec les seuls changements.
 Par exemple, `{"code":"F-B","specificites":{"resume":"Filtre bleu","specificites":"Cuve bleue"}}`.

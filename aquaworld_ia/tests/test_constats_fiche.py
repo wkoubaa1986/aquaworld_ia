@@ -50,3 +50,45 @@ class TestConstats(unittest.TestCase):
 			self.assertFalse(K.verifier(c, self.ctx))
 			self.assertEqual(K.verifier(c, self.ctx, pages=2)[0]["code"], "format")
 			self.assertTrue(self.verifier(caracteristiques=[dict(nom="Filtre", categorie="Hors", source="Article M")]))
+
+	def test_justification_document_et_page_reellement_relus(self):
+		import pymupdf
+
+		self.ctx["sources"] = [{"fichier": "doc", "pages": "2-3", "article": ""}]
+		with pymupdf.open() as pdf:
+			pdf.new_page().insert_text((20, 40), "500 L")
+			pdf.new_page().insert_text((20, 40), "Pression 16 bar")
+			pdf.new_page()
+			octets = pdf.tobytes()
+		c = S.normaliser(dict(titre="Filtre", sections=[self.ligne], resume="16 bar"), self.ctx)
+		j = dict(endroit="resume", valeur="16", source="S1 p.2", raison="Pression nominale")
+		with patch("aquaworld_ia.documents_produit.contexte.octets", return_value=octets) as lire:
+			cache = {}
+			for _ in range(2):
+				r = K.examiner(c, self.ctx, justifications=[j], cache=cache)
+				self.assertFalse(r["constats"])
+				self.assertEqual(r["leves"][0]["justification"], j["raison"])
+			lire.assert_called_once()
+			for source in ("Article A", "S1 p.1", "S1 p.3", "S1 p.4", "S1 p.20", "S1 p.2 + 16"):
+				self.assertTrue(K.examiner(c, self.ctx, justifications=[dict(j, source=source)])["constats"])
+			self.ctx["sources"][0]["article"] = "A"
+			self.assertTrue(K.examiner(c, self.ctx, justifications=[j])["constats"])
+			self.ctx["sources"][0]["article"] = ""
+			for page in (1, 2, 3):
+				c["sections"][0].update(source=f"S1 p.{page}", texte="16 bar")
+				resultat = K.verifier(c, self.ctx)
+				self.assertEqual([p["code"] for p in resultat if p["endroit"] == "sections.0"],
+					{1: ["source_inconnue", "nombre_absent"], 2: [], 3: ["source_scannee", "nombre_absent"]}[page])
+				if page == 3:
+					self.assertIn("16 de S1 p.3", resultat[-1]["solution"])
+
+	def test_justification_par_consigne_et_fausse_resolution(self):
+		c = S.normaliser(dict(titre="Filtre", sections=[dict(self.ligne, texte="120 L CE")],
+			points_a_verifier=[], points_resolus=["120 confirmé"], constats=[]), self.ctx)
+		j = dict(endroit="sections.0", valeur="120", source="Consignes", raison="Volume communiqué")
+		self.assertEqual(len(K.verifier(c, self.ctx)), 2)
+		for mauvaise in (dict(j, source="Article M"), dict(j, valeur="12"), dict(j, endroit="resume")):
+			self.assertFalse(K.examiner(c, self.ctx, justifications=[mauvaise])["leves"])
+		r = K.examiner(c, self.ctx, justifications=[j, dict(j, valeur="CE")])
+		self.assertEqual([p["code"] for p in r["constats"]], ["conformite_absente"])
+		self.assertEqual([p["valeur"] for p in r["leves"]], ["120"])

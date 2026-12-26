@@ -1319,6 +1319,14 @@ def generer_pdf(doc, valider=False):
 	if valider and contenu["points_a_verifier"]:
 		raise ValueError("Résolvez les points à vérifier avant de valider le document.")
 	tex, pdf, archive = composer(contenu, ctx, doc.langue, doc.rtl, doc.numero, valider or doc.statut == "Validé")
+	if valider and ctx.get("redaction_agent") and doc.langue == "fr":
+		import pymupdf
+		from . import constats
+
+		with pymupdf.open(stream=pdf, filetype="pdf") as lu:
+			ouverts = constats.recalculer(doc, len(lu))["constats"]
+		if ouverts:
+			raise ValueError("Constats ouverts sur cette fiche. " + ouverts[0]["raison"] + " " + ouverts[0]["solution"])
 	prefixe = doc.name + "-" + doc.langue
 	urls = {}
 	for champ, suffixe, b in (

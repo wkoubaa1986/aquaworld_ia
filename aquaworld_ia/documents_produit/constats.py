@@ -3,7 +3,9 @@
 import re
 import unicodedata
 
-from . import formats, plan as PL, une_page, variantes as V
+import frappe
+
+from . import formats, plan as PL, structure as S, une_page, variantes as V
 
 PAGE = re.compile(r"S([1-9][0-9]{0,2}) p\.([1-9][0-9]{0,5})")
 CONFORMITE = re.compile(r"(?<!\w)(CE(?!\w)|(?i:NSF|ISO|RoHS|WQA|FDA)(?![a-zA-Z]))")
@@ -61,7 +63,7 @@ def _champs(contenu, ctx):
 
 
 def _donnee(portee, texte, consigne=False):
-	return {"portee": portee, "texte": texte, "nombres": nombres(texte),
+	return {"portee": portee, "lisible": bool(texte), "nombres": nombres(texte),
 		"mentions": set() if consigne else {m.upper() for m in mentions(texte)}}
 
 
@@ -99,6 +101,9 @@ def _sources(endroit, source, portee, parent, preuves):
 		elif not portee_admise(p["portee"], parent, portee):
 			erreurs.append(constat("portee_source", endroit, cle, f"Cette source ne justifie que {p['portee']}.",
 				"Corrigez la portée ou choisissez une source applicable à cet article."))
+		elif not p["lisible"]:
+			erreurs.append(constat("source_scannee", endroit, cle, "Page sans texte relisible par le serveur.",
+				f"Demandez à l’entreprise de confirmer par écrit la valeur et la page {cle} dans les consignes, puis citez Consignes."))
 		else:
 			valides.append(p)
 	return valides, erreurs
@@ -128,24 +133,126 @@ def _presentation(contenu, ctx, pages):
 			"Validez d’abord la fiche du produit puis actualisez la variante.")
 
 
+def _pages(ctx, references, cache):
+	"""Texte natif des seules pages citées. Cache borné à l’appel, partagé entre variantes."""
+	import pymupdf
+	from . import contexte as C
+
+	resultat = {}
+	for i, src in enumerate(ctx.get("sources", []), 1):
+		cles = {ref: int(m[2]) - 1 for ref in references if (m := PAGE.fullmatch(ref)) and int(m[1]) == i}
+		if not cles:
+			continue
+		fichier = src["fichier"]
+		cle = (fichier, src.get("pages"), src.get("hash"), src.get("article"))
+		absentes = {ref: n for ref, n in cles.items() if (cle, ref) not in cache}
+		if absentes:
+			try:
+				b = C.octets(fichier)
+				with pymupdf.open(stream=b, filetype="pdf") as pdf:
+					selection = C.pages_selection(src.get("pages"), len(pdf))
+					for ref, n in absentes.items():
+						if n in selection:
+							texte = pdf[n].get_text("text", sort=True).strip()
+							cache[cle, ref] = _donnee(src.get("article") or ctx["article"]["name"], texte)
+			except (ValueError, RuntimeError, OSError, frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError):
+				# Jamais de preuve par défaut en cas de fichier inaccessible, illisible ou hors sélection.
+				pass
+			for ref in absentes:
+				cache.setdefault((cle, ref), None)
+		for ref in cles:
+			if cache[cle, ref]:
+				resultat[ref] = cache[cle, ref]
+	return resultat
+
+
+def _justifications(liste):
+	if not isinstance(liste, list) or len(liste) > 250:
+		raise ValueError("Donnez jusqu’à 250 justifications par fiche.")
+	resultat = {}
+	for j in liste:
+		if not isinstance(j, dict) or set(j) != {"endroit", "valeur", "source", "raison"}:
+			raise ValueError("Chaque justification demande endroit, valeur, source et raison.")
+		j = {k: S.texte(v, 600) for k, v in j.items()}
+		if not all(j.values()):
+			raise ValueError("Renseignez tous les champs de la justification.")
+		resultat[j["endroit"], j["valeur"]] = j
+	return resultat
+
+
+def _bilan(ouverts, justifications, preuves, portees, parent):
+	restants, leves = [], []
+	for point in ouverts:
+		valeur = point["valeur"]
+		endroit = point["endroit"]
+		j = justifications.get((endroit, valeur))
+		p = preuves.get(j["source"]) if j else None
+		if p and portee_admise(p["portee"], parent, portees.get(endroit)):
+			if ((point["code"] == "nombre_absent" and S.nombre(valeur) in p["nombres"])
+					or (point["code"] == "conformite_absente" and valeur.upper() in p["mentions"])):
+				leves.append(dict(point, source=j["source"], justification=j["raison"]))
+				continue
+		restants.append(point)
+	return dict(constats=restants, leves=leves)
+
+
+def recalculer(v, pages=None):
+	"""Entrée commune à la relecture et à la validation. Relire le dossier, jamais les verdicts de la version."""
+	import json
+	from . import redaction, service
+
+	if v.type_document != V.GENRE or v.langue != "fr":
+		raise ValueError("Choisissez une fiche technique française.")
+	d = service.dossier(v.dossier)
+	ctx = redaction.contexte_fiche(d)
+	trace = json.loads(v.contexte_json).get("redaction_agent") or {}
+	if v.variante:
+		if v.variante not in {r.article for r in d.variantes}:
+			raise ValueError("La variante ne figure plus dans le dossier.")
+		p = V.plan(d, [v.variante])
+		ligne, mere = p["lignes"][v.variante], p["mere"]
+		if not mere or ligne["empreinte"] != v.empreinte_variante:
+			raise ValueError("Actualisez la variante à partir de la fiche du produit en cours.")
+		ctx = V.contexte_variante(ctx, ligne["info"], ligne["photos"], mere.name, ligne["empreinte_specifiques"],
+			logo=p["logo_galerie"])
+		ctx["fiche_variante"]["mere_validee"] = mere.statut == "Validé"
+		ctx = service.presentation_actuelle(ctx, d, V.GENRE, v.variante)
+	elif S.empreinte(ctx) != v.empreinte_context:
+		raise ValueError("Actualisez la fiche du produit avant validation. Les données du dossier ont changé.")
+	contenu = S.normaliser(json.loads(v.contenu_json), ctx)
+	return examiner(contenu, ctx, d.get("consignes_variantes"), pages, trace.get("justifications"))
+
+
 def verifier(contenu, ctx, consignes_variantes="", pages=None):
+	return examiner(contenu, ctx, consignes_variantes, pages)["constats"]
+
+
+def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=None, cache=None):
 	from . import illustrations as I
 
 	preuves = donnees(ctx, consignes_variantes)
+	justifications = _justifications([] if justifications is None else justifications)
+	champs = list(_champs(contenu, ctx))
+	portees = {endroit: portee for endroit, _, portee, _ in champs}
+	refs = {ref.strip() for _, _, _, source in champs for ref in (source or "").split(";")}
+	refs.update(j["source"] for j in justifications.values())
+	preuves.update(_pages(ctx, refs, cache if cache is not None else {}))
 	ouverts = list(_presentation(contenu, ctx, pages))
-	for endroit, texte, portee, source in _champs(contenu, ctx):
+	for endroit, texte, portee, source in champs:
 		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], preuves)
 		ouverts.extend(erreurs)
 		connus = set().union(*(p["nombres"] for p in sources))
 		for n in nombres_absents([unicodedata.normalize("NFKC", texte).replace("−", "-")], connus):
+			scan = next((e["valeur"] for e in erreurs if e["code"] == "source_scannee"), None)
+			solution = f"Demandez à l’entreprise de confirmer {I.formater(n)} de {scan} dans les consignes écrites." if scan else CITER
 			ouverts.append(constat("nombre_absent", endroit, I.formater(n),
-				"Nombre absent des données applicables à cet endroit.", CITER))
+				"Nombre absent des données applicables à cet endroit.", solution))
 		for m in sorted(mentions(texte)):
 			if not any(m.upper() in p["mentions"] for p in sources):
 				ouverts.append(constat("conformite_absente", endroit, m,
 					"Mention de conformité sans preuve applicable.",
 					"Retirez-la ou citez un article ou une page avec texte qui l’atteste. Une consigne ne suffit pas."))
-	return ouverts
+	return _bilan(ouverts, justifications, preuves, portees, ctx["article"]["name"])
 
 
 def points_sources(contenu, ctx):
