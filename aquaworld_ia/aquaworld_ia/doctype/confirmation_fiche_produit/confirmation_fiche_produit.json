@@ -7,6 +7,10 @@
  "field_order": [
   "dossier",
   "libelle",
+  "genre",
+  "sigle",
+  "objet",
+  "composant",
   "nature",
   "intitule",
   "texte",
@@ -36,6 +40,34 @@
    "label": "Libellé cité",
    "read_only": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "genre",
+   "fieldtype": "Select",
+   "label": "Genre",
+   "options": "information\nconformité",
+   "default": "information",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "sigle",
+   "fieldtype": "Data",
+   "label": "Sigle",
+   "read_only": 1
+  },
+  {
+   "fieldname": "objet",
+   "fieldtype": "Select",
+   "label": "Objet",
+   "options": "\nProduit complet\nComposant\nDéfinition du sigle",
+   "read_only": 1
+  },
+  {
+   "fieldname": "composant",
+   "fieldtype": "Data",
+   "label": "Composant",
+   "read_only": 1
   },
   {
    "fieldname": "nature",
@@ -127,7 +159,7 @@
  "sort_field": "creation",
  "sort_order": "DESC",
  "creation": "2026-12-26 16:55:00.000000",
- "modified": "2026-12-26 16:55:00.000000",
+ "modified": "2026-12-26 17:14:00.000000",
  "owner": "Administrator",
  "modified_by": "Administrator"
 }

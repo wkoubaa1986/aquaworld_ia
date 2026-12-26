@@ -191,3 +191,65 @@ class TestConfirmations(unittest.TestCase):
 		self.assertEqual(F.enregistrer.call_count, 2)
 		service.corriger.assert_called_once()
 		frappe.db.commit.assert_not_called()
+
+	def test_enregistrement_conformite_et_objet_explicite(self):
+		self.v.statut = "Brouillon"
+		row = dict(titre="Filtration", texte="Pré-filtre NSF et CE", source="Article M")
+		c = S.normaliser(dict(titre="Filtre", sections=[row]), self.ctx)
+		d = dict(code="conformite_absente", endroit="sections.0", valeur="NSF", paroles="Le préfiltre.")
+		self.enterContext(patch.object(frappe, "session", frappe._dict(user="auteur")))
+		self.enterContext(patch.object(F, "now_datetime", datetime.datetime.now))
+		def preparer(**champs):
+			return F._preparer(self.v, copy.deepcopy(c), K.verifier(c, self.ctx), [dict(d, **champs)], "écran", [])
+		for champs in ({}, dict(objet="inconnu"), dict(objet="Composant"),
+				dict(objet="Composant", composant="Membrane"), dict(objet="Composant", composant="pré-fil"),
+				dict(objet="Produit complet", sigle="CE"), dict(objet="Produit complet", genre="information")):
+			with self.assertRaises(ValueError):
+				preparer(**champs)
+		lignes, preuves = preparer(objet="Composant", composant="PRE filtre")
+		p, = preuves
+		self.assertEqual((p["genre"], p["composant"], p["sigle"]), ("conformité", "PRE filtre", "NSF"))
+		self.assertIn("NSF", lignes[0]["question"])
+
+	def test_definition_ne_couvre_que_son_sigle_sa_ligne_et_son_texte(self):
+		row = dict(self.row, valeur="50 NSF CE")
+		p = dict(self.preuve, texte="50 NSF CE\nL", genre="conformité", sigle="NSF", objet="Définition du sigle")
+		self.actives.return_value = [p]
+		def examiner(**modif):
+			c = S.normaliser(dict(titre="Filtre", caracteristiques=[dict(row, **modif)]), self.ctx)
+			return {(e["code"], e["valeur"]) for e in K.examiner(c, self.ctx, dossier="D")["constats"]}
+		self.assertEqual(examiner(), {("conformite_absente", "CE"), ("nombre_absent", "50")})
+		self.assertIn(("conformite_absente", "NSF"), examiner(nom="Produit certifié"))
+		self.assertIn(("confirmation_perimee", row["source"]), examiner(valeur="50 NSF CE produit complet"))
+		self.assertIn(("conformite_absente", "NSF"), examiner(valeur="50 NSF CE produit complet"))
+		p["etat"] = F.REMPLACE
+		self.assertIn(("conformite_absente", "NSF"), examiner())
+
+	def test_declaration_heritee_et_variante_isolee(self):
+		p = dict(self.preuve, texte="NSF\nL", genre="conformité", sigle="NSF", objet="Produit complet")
+		self.actives.return_value = [p]
+		def codes(variante):
+			c = S.normaliser(dict(titre="Filtre", caracteristiques=[dict(self.row, valeur="NSF")]), self.ctx)
+			r = K.examiner(c, dict(self.ctx, variante=variante), dossier="D")
+			return {e["code"] for e in r["constats"]}
+		for variante in ("", "A", "B"):
+			self.assertFalse(codes(variante))
+		p["article"] = "A"
+		self.assertFalse(codes("A"))
+		for variante in ("", "B"):
+			self.assertIn("conformite_absente", codes(variante))
+
+	def test_photo_et_legende_ne_prouvent_pas_un_sigle(self):
+		self.ctx.update(images=[dict(legende="CE")], sources=[dict(fichier="photo")])
+		c = S.normaliser(dict(titre="Filtre", sections=[dict(titre="Produit", texte="CE", source="S1 photo")]), self.ctx)
+		self.assertIn("conformite_absente", {p["code"] for p in K.verifier(c, self.ctx) if p["endroit"] == "sections.0"})
+		c["sections"][0]["source"] = "Article M"
+		self.assertIn("conformite_absente", {p["code"] for p in K.verifier(c, self.ctx) if p["endroit"] == "sections.0"})
+
+	def test_pas_de_reprise_comme_conformite_et_manuel_limite_aux_rubriques(self):
+		self.assertEqual(self.preuve["genre"], "information")
+		self.v.update(type_document=S.TYPES[1], statut="Brouillon")
+		c = S.normaliser(dict(titre="Filtre", caracteristiques=[dict(self.row, valeur="CE")],
+			sections=[dict(titre="Filtration", texte="CE", source="Article M")]), self.ctx)
+		points = F.propositions(self.v, c, K.verifier(c, self.ctx))
+		self.assertEqual([p["endroit"] for p in points], ["sections.0"])

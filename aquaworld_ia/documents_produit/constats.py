@@ -182,7 +182,11 @@ def _sources(endroit, source, portee, parent, preuves, row, confirmations):
 				if ancienne(preuve):
 					erreurs.append(constat("confirmation_ancienne", endroit, cle,
 						"Confirmation de plus de douze mois.", "Vérifiez que la donnée est toujours valable."))
-				valides.append(_donnee(portee, preuve["intitule"] + "\n" + (preuve["texte"] or ""), consigne=True))
+				if preuve.get("genre") == F.CONFORMITE:
+					# Une déclaration ne vaut que pour son sigle. Ni les autres mentions ni les chiffres.
+					valides.append(dict(portee=portee, nombres=set(), mentions={preuve["sigle"].upper()}))
+				else:
+					valides.append(_donnee(portee, preuve["intitule"] + "\n" + (preuve["texte"] or ""), consigne=True))
 			else:
 				erreurs.append(constat("confirmation_perimee", endroit, cle,
 					"La confirmation portait sur « " + (preuve["texte"] or preuve["intitule"])[:300] + " ».",
@@ -382,7 +386,7 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 			if not any(m.upper() in p["mentions"] for p in sources):
 				ouverts.append(constat("conformite_absente", endroit, m,
 					"Mention de conformité sans preuve applicable.",
-					"Retirez-la ou citez un article ou une page avec texte qui l’atteste. Une consigne ne suffit pas."))
+					"Citez un article ou une page qui l’atteste, demandez une déclaration précise à l’entreprise ou retirez la mention."))
 	return _bilan(ouverts, justifications, preuves, portees, ctx["article"]["name"])
 
 

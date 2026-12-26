@@ -873,7 +873,12 @@ Pour une source inconnue, un nombre absent ou une confirmation périmée dans un
 caractéristique, **Confirmer cette ligne** affiche le texte et sa portée. Vérifiez toute la ligne et
 indiquez la justification. Une nouvelle version cite la confirmation. Le dossier garde le texte, la portée,
 votre nom, la date et les confirmations remplacées. Un changement de valeur exige une nouvelle preuve.
-Une confirmation ne prouve aucune certification.
+Pour une mention de conformité sans preuve, confirmez séparément chaque sigle. Indiquez si la déclaration
+de l’entreprise concerne le produit complet, un composant nommé dans le texte ou la seule définition du sigle.
+Aucun certificat PDF n’est exigé. Une définition ne couvre que sa propre ligne. Une confirmation ordinaire,
+une consigne, une image ou sa légende ne justifient aucune conformité. La déclaration reste liée au texte et
+à la portée de la ligne. Les variantes héritent d’une ligne commune inchangée et de sa référence. Une réponse
+propre à une variante reste limitée à celle-ci. Le journal ne rajoute rien au PDF.
 
 Toute personne disposant du droit d’écriture du dossier peut confirmer à l’écran.
 Les comptes techniques sont exclus de ce bouton. Les références manuelles

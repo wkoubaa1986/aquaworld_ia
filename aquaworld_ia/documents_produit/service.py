@@ -623,10 +623,10 @@ def confirmations_dossier(name):
 
 
 @frappe.whitelist(methods=["POST"])
-def confirmer_ligne(name, endroit, code, valeur, justification):
+def confirmer_ligne(name, endroit, code, valeur, justification, objet="", composant=""):
 	from . import confirmations
 
-	return confirmations.confirmer(name, endroit, code, valeur, justification)
+	return confirmations.confirmer(name, endroit, code, valeur, justification, objet, composant)
 
 
 def lien_variante(v):

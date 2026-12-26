@@ -967,6 +967,7 @@ class DocumentsProduit {
       return `<div style="overflow-wrap:anywhere;border-top:1px solid var(--border-color);padding:10px 0">
         <b>${dpEsc(p.intitule)} · ${dpEsc(p.article||'Toute la gamme')} · ${dpEsc(p.etat)}</b>
         <div>${dpEsc(p.document_produit)} · ${dpEsc(p.endroit)} · ${origine} · ${dpEsc(p.confirme_par)} · ${dpEsc(p.confirme_le)}</div>
+        ${p.genre==='conformité'?`<div>${dpEsc(p.sigle)} · ${dpEsc(p.objet)} ${dpEsc(p.composant||'')}</div>`:''}
         <div style="white-space:pre-wrap">${dpEsc(p.texte)}</div>
         <div style="white-space:pre-wrap"><b>Justification</b> · ${dpEsc(p.justification)}</div></div>`;
     }).join('');
@@ -975,14 +976,19 @@ class DocumentsProduit {
     const version=this.current.doc.name,p=this.current.confirmables[i];
     const pret=()=>this.current?.doc.name===version&&!this.unsaved()&&!this.busy()&&!this.saving;
     if(!pret())return frappe.msgprint('Enregistrez puis relisez la version avant de confirmer.');
+    const conformite=p.code==='conformite_absente';
     const dialogue=new frappe.ui.Dialog({title:'Confirmer cette ligne',fields:[
-      {fieldtype:'HTML',fieldname:'ligne',options:`<b>${dpEsc(p.titre)} · ${dpEsc(p.article||'Toute la gamme')}</b><p style="white-space:pre-wrap">${dpEsc(p.texte)}</p><p>Votre nom et la date seront enregistrés. Cette confirmation ne prouve aucune certification.</p>`},
+      {fieldtype:'HTML',fieldname:'ligne',options:`<b>${dpEsc(p.titre)} · ${dpEsc(p.article||'Toute la gamme')}</b><p style="white-space:pre-wrap">${dpEsc(p.texte)}</p><p>Votre nom et la date seront enregistrés. ${conformite?'Précisez la portée de '+dpEsc(p.valeur)+'.':'Cette information ne prouve aucune certification.'}</p>`},
+      ...(conformite?[
+        {fieldtype:'Select',fieldname:'objet',label:'Objet de la déclaration',options:['','Produit complet','Composant','Définition du sigle'],reqd:1},
+        {fieldtype:'Data',fieldname:'composant',label:'Composant nommé dans le texte',depends_on:"eval:doc.objet=='Composant'",mandatory_depends_on:"eval:doc.objet=='Composant'"}]:[]),
       {fieldtype:'Small Text',fieldname:'justification',label:'Justification',reqd:1}],
-      primary_action_label:'Confirmer cette ligne',primary_action:async({justification})=>{
+      primary_action_label:'Confirmer cette ligne',primary_action:async({justification,objet,composant})=>{
         if(!pret())return frappe.msgprint('Relisez la version enregistrée avant de confirmer.');
         this.saving=true;this.updateBar();
         try{
-          const r=await dpCall('confirmer_ligne',{name:version,endroit:p.endroit,code:p.code,valeur:p.valeur,justification});
+          const r=await dpCall('confirmer_ligne',{name:version,endroit:p.endroit,code:p.code,valeur:p.valeur,justification,
+            ...(conformite?{objet,composant:objet==='Composant'?composant:''}:{})});
           dialogue.hide();
           if(this.current?.doc.name!==version||this.unsaved())return frappe.msgprint('Confirmation enregistrée. Rechargez la version avant de poursuivre.');
           this.selectedVersions[this.cleVersions()]=r.name;

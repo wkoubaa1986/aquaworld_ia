@@ -13,7 +13,9 @@ TABLE = "Confirmation Fiche Produit"
 TECHNIQUES = {"guest", "articles.chatgpt@aquaworld.local", "assistant.chatgpt@aquaworld.local"}
 ACTIF, REMPLACE = "En vigueur", "Remplacée"
 INCONNU = "inconnu (avant le suivi)"
-CONFIRMABLES = {"nombre_absent", "source_inconnue", "confirmation_perimee"}
+CONFORMITE = "conformité"
+OBJETS = ("Produit complet", "Composant", "Définition du sigle")
+CONFIRMABLES = {"nombre_absent", "source_inconnue", "confirmation_perimee", "conformite_absente"}
 NOMS = {"sections": "titre", "caracteristiques": "nom"}
 _DATE = r"\d{2}/\d{2}/\d{4}"
 HISTORIQUE = re.compile(
@@ -46,22 +48,27 @@ def description(nature, row):
 
 def preuve(v, endroit, row, libelle, auteur, date, justification, origine):
 	nature = endroit.split(".")[0]
-	return dict(dossier=v.dossier, libelle=libelle, nature=nature, intitule=row[NOMS[nature]],
+	return dict(dossier=v.dossier, libelle=libelle, genre="information", nature=nature, intitule=row[NOMS[nature]],
 		texte=description(nature, row), article=v.variante or row.get("article") or "",
 		confirme_par=auteur, confirme_le=str(date), origine=origine, document_produit=v.name,
 		endroit=endroit, justification=justification, etat=ACTIF,
 		cle_reprise=S.empreinte([v.dossier, v.name, endroit, libelle, origine]))
 
 
-def cle(p):
+def ligne_cle(p):
 	return p["nature"], plan.cle(p["intitule"]), p.get("article") or ""
+
+
+def cle(p):
+	# Les déclarations de plusieurs sigles et la justification des chiffres coexistent sur une ligne.
+	return (*ligne_cle(p), p.get("genre") or "information", (p.get("sigle") or "").upper())
 
 
 def actives(dossier):
 	# Accès après contrôle du dossier par service.dossier. Aucune identité ni justification dans le contexte.
 	return frappe.get_all(TABLE, filters={"dossier": dossier, "etat": ACTIF},
 		fields=["name", "nature", "intitule", "article", "libelle", "texte", "confirme_le", "origine",
-			"document_produit", "cle_reprise"],
+			"document_produit", "cle_reprise", "genre", "sigle", "objet", "composant"],
 		order_by="creation desc")
 
 
@@ -87,7 +94,7 @@ def trouver(preuves, row, nature, libelle, parent, cible):
 		return None
 	for article in dict.fromkeys((cible, parent, "")):
 		for p in preuves:
-			if p.get("etat", ACTIF) == ACTIF and p["libelle"] == libelle and cle(p) == (nature, nom, article):
+			if p.get("etat", ACTIF) == ACTIF and p["libelle"] == libelle and ligne_cle(p) == (nature, nom, article):
 				return p
 
 
@@ -111,7 +118,7 @@ def historique(dossier):
 		return []
 	return frappe.get_all(TABLE, filters={"dossier": dossier, "document_produit": ["in", versions]},
 		fields=["document_produit", "endroit", "intitule", "texte", "article", "confirme_par", "confirme_le",
-			"origine", "justification", "etat"], order_by="creation desc")
+			"origine", "justification", "etat", "genre", "sigle", "objet", "composant"], order_by="creation desc")
 
 
 def note_validation(v):
@@ -161,15 +168,45 @@ def propositions(v, contenu, constats):
 
 
 def question(p):
-	return f'La fiche dit « {p["titre"]} — {p["texte"]} ». Confirmez-vous cette ligne pour {p["article"] or "toute la gamme"} ?'
+	debut = f'La fiche dit « {p["titre"]} — {p["texte"]} ».'
+	portee = p["article"] or "toute la gamme"
+	if p["code"] == "conformite_absente":
+		return (f'{debut} Confirmez-vous la mention {p["valeur"]} pour {portee} ? '
+			"Concerne-t-elle le produit complet, un composant (lequel ?) ou seulement la définition du sigle ?")
+	return f"{debut} Confirmez-vous cette ligne pour {portee} ?"
 
 
 def _demande(d):
-	if not isinstance(d, dict) or set(d) != {"endroit", "code", "valeur", "paroles"}:
+	requis = {"endroit", "code", "valeur", "paroles"}
+	if not isinstance(d, dict) or not requis <= d.keys() or d.keys() - requis - {"genre", "sigle", "objet", "composant"}:
 		raise ValueError("Chaque confirmation demande endroit, code, valeur et paroles.")
 	if not all(isinstance(val, str) for val in d.values()) or not S.texte(d["paroles"], 2000):
 		raise ValueError("Citez dans paroles la réponse de la personne à cette ligne.")
 	return d
+
+
+def _declaration(d, p):
+	from . import constats
+
+	if p["code"] != "conformite_absente":
+		if d.get("genre", "information") != "information" or any(d.get(k) for k in ("sigle", "objet", "composant")):
+			raise ValueError("Seule une mention de conformité ouverte peut recevoir une déclaration.")
+		return dict(genre="information")
+	sigle = p["valeur"]
+	if (d.get("genre", CONFORMITE) != CONFORMITE or d.get("sigle", sigle).upper() != sigle.upper()
+			or not constats.CONFORMITE.fullmatch(sigle)):
+		raise ValueError("Reprenez exactement le sigle du constat de conformité.")
+	objet = d.get("objet")
+	if objet not in OBJETS:
+		raise ValueError("Précisez l’objet de la déclaration de conformité.")
+	composant = S.texte(d.get("composant", ""), 140)
+	if objet == "Composant":
+		nom = plan.cle(composant)
+		if not nom or f" {nom} " not in " " + plan.cle(p["titre"] + " " + p["texte"]) + " ":
+			raise ValueError("Nommez un composant qui figure dans le texte de la ligne.")
+	elif composant:
+		raise ValueError("Précisez un composant uniquement pour l’objet Composant.")
+	return dict(genre=CONFORMITE, sigle=sigle, objet=objet, composant=composant)
 
 
 def _cle_demande(d, document):
@@ -179,13 +216,16 @@ def _cle_demande(d, document):
 def _rejeu(demandes, v, derniere, actives):
 	# Un appel perdu peut désigner le brouillon précédent. Ne jamais en profiter pour écrire sur le suivant.
 	contenu = json.loads(derniere.contenu_json)
+	par_cle = {p["cle_reprise"]: p for p in actives
+		if p["origine"] == "agent MCP" and p.get("document_produit") == v.name}
 	for d in demandes:
+		p = par_cle.get(_cle_demande(d, v.name))
 		row = ligne(contenu, d["endroit"])
-		if not row or not any(a["origine"] == "agent MCP" and a.get("document_produit") == v.name
-				and a.get("cle_reprise") == _cle_demande(d, v.name)
-				and a["libelle"] in [ref.strip() for ref in row["source"].split(";")]
-				and cle(a) == (d["endroit"].split(".")[0], plan.cle(row[NOMS[a["nature"]]]),
-					derniere.variante or row.get("article") or "") and couvre(a, row) for a in actives):
+		if not p or not row or p["libelle"] not in [ref.strip() for ref in row["source"].split(";")]:
+			return False
+		nature = d["endroit"].split(".")[0]
+		portee = derniere.variante or row.get("article") or ""
+		if ligne_cle(p) != (nature, plan.cle(row[NOMS[nature]]), portee) or not couvre(p, row):
 			return False
 	return True
 
@@ -205,18 +245,28 @@ def _preparer(v, contenu, ouverts, demandes, origine, actives):
 		if p["article"]:
 			C.article_lisible(p["article"])
 		libelle = "Confirmation de l’entreprise du " + date.strftime("%d/%m/%Y à %H:%M:%S")
+		declaration = _declaration(d, p)
+		if declaration["genre"] == CONFORMITE:
+			libelle += " · " + declaration["sigle"]
 		preuve_ligne = preuve(v, endroit, row, libelle, frappe.session.user, date, d["paroles"], origine)
+		preuve_ligne.update(declaration)
 		preuve_ligne["cle_reprise"] = _cle_demande(d, v.name)
 		if cle(preuve_ligne) in preuves:
-			raise ValueError("Donnez une seule confirmation par ligne et par portée.")
+			raise ValueError("Donnez une seule confirmation par ligne, sigle et portée.")
 		preuves[cle(preuve_ligne)] = preuve_ligne
 		# Ne remplacer que la référence devenue invalide. Conserver les preuves documentaires.
-		ecartes = {e["valeur"] for e in ouverts if e["endroit"] == endroit
-			and e["code"] in ("source_inconnue", "confirmation_perimee")}
-		ecartes.update(a["libelle"] for a in actives if cle(a) == cle(preuve_ligne))
+		ecartes = {a["libelle"] for a in actives if cle(a) == cle(preuve_ligne)}
+		if declaration["genre"] == CONFORMITE:
+			# Une variante peut renouveler sa propre mention héritée devenue périmée.
+			ecartes.update(a["libelle"] for a in actives if a.get("genre") == CONFORMITE
+				and a["sigle"].upper() == declaration["sigle"].upper() and a["nature"] == preuve_ligne["nature"]
+				and plan.cle(a["intitule"]) == plan.cle(p["titre"]) and not couvre(a, row))
+		else:
+			ecartes.update(e["valeur"] for e in ouverts if e["endroit"] == endroit
+				and e["code"] in ("source_inconnue", "confirmation_perimee"))
 		refs = [s.strip() for s in row["source"].split(";") if s.strip() and s.strip() not in ecartes]
 		row["source"] = S.texte(" ; ".join([*refs, libelle]), 600)
-		lignes.append(dict(p, libelle_endroit=diagnostic.situer(p, contenu)["libelle_endroit"],
+		lignes.append(dict(p, **declaration, libelle_endroit=diagnostic.situer(p, contenu)["libelle_endroit"],
 			portee=p["article"] or "Toute la gamme", libelle=libelle, question=question(p)))
 	return lignes, preuves.values()
 
@@ -272,10 +322,11 @@ def _traiter(name, demandes, appliquer, origine, genre=None):
 	return _resultat(service.document(nouveau["name"]), lignes)
 
 
-def confirmer(name, endroit, code, valeur, justification):
+def confirmer(name, endroit, code, valeur, justification, objet="", composant=""):
 	if not S.texte(justification, 2000):
 		raise ValueError("Indiquez pourquoi vous confirmez cette ligne.")
-	return _traiter(name, [dict(endroit=endroit, code=code, valeur=valeur, paroles=justification)], 1, "écran")
+	d = dict(endroit=endroit, code=code, valeur=valeur, paroles=justification, objet=objet, composant=composant)
+	return _traiter(name, [_demande(d)], 1, "écran")
 
 
 def confirmer_fiche(document, confirmations, appliquer=0, type_document=S.TYPES[0]):
