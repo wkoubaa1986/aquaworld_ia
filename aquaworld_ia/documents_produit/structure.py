@@ -132,6 +132,7 @@ def ranger_caracteristiques(lignes, liste=()):
 	return [l for _r, _i, l in sorted(((rang(l), i, l) for i, l in enumerate(lignes)), key=lambda x: x[:2])]
 
 
+PAGE_SOURCE = re.compile(r"S([1-9][0-9]{0,2}) p\.([1-9][0-9]{0,5})")
 IMAGE_RUBRIQUE = re.compile(r"/(?:private/)?files/[^\s\"'<>]+")
 POSITIONS_IMAGE = ("droite", "gauche", "dessous", "dessus")
 POSITIONS_TABLEAU = ("dessous", "dessus", "droite", "gauche")
@@ -262,7 +263,7 @@ def rubrique(s, portee):
 	if image and spec:
 		raise ValueError("Une rubrique porte une image ou un graphe, pas les deux.")
 	if image:
-		if not IMAGE_RUBRIQUE.fullmatch(image):
+		if not IMAGE_RUBRIQUE.fullmatch(image) and not PAGE_SOURCE.fullmatch(image):
 			raise ValueError("L’image d’une rubrique doit être un fichier de l’outil.")
 		out["image"] = image
 	elif spec:
@@ -335,6 +336,12 @@ def normaliser(data, contexte):
 		if not isinstance(data.get(cle, []), list) or len(data.get(cle, [])) > limite:
 			raise ValueError("Liste documentaire invalide : " + cle)
 	for s in data.get("sections", []):
+		# Figer la photo par son URL dès la normalisation, même si la galerie est réordonnée ensuite.
+		if isinstance(s, dict) and (photo := re.fullmatch(r"I([1-9][0-9]?)", str(s.get("image")))):
+			index = int(photo[1]) - 1
+			if index >= len(contexte.get("images", [])):
+				raise ValueError("Photo absente du dossier.")
+			s = dict(s, image=contexte["images"][index]["image"])
 		out["sections"].append(rubrique(s, portee))
 		if contexte.get("variante") and s.get("origine"):
 			out["sections"][-1]["origine"] = texte(s["origine"], 200)

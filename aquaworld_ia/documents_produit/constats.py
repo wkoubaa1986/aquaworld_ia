@@ -7,7 +7,7 @@ import frappe
 
 from . import formats, plan as PL, structure as S, une_page, variantes as V
 
-PAGE = re.compile(r"S([1-9][0-9]{0,2}) p\.([1-9][0-9]{0,5})")
+PAGE = S.PAGE_SOURCE
 CONFORMITE = re.compile(r"(?<!\w)(CE(?!\w)|(?i:NSF|ISO|RoHS|WQA|FDA)(?![a-zA-Z]))")
 CITER = "Corrigez la valeur ou citez l’article, une page avec texte ou une consigne écrite qui la confirme."
 
@@ -63,7 +63,7 @@ def _champs(contenu, ctx):
 
 
 def _donnee(portee, texte, consigne=False):
-	return {"portee": portee, "lisible": bool(texte), "nombres": nombres(texte),
+	return {"portee": portee, "texte": texte, "lisible": bool(texte.strip()), "nombres": nombres(texte),
 		"mentions": set() if consigne else {m.upper() for m in mentions(texte)}}
 
 
@@ -121,11 +121,12 @@ def _presentation(contenu, ctx, pages):
 		if PL.ordonner(sections, plan)[0] != sections:
 			yield constat("ordre_plan", "sections", PL.resume(plan), "Titres ou ordre du plan modifiés.",
 				"Reprenez les titres exacts dans l’ordre prévu.")
-	if ctx.get("format_fiche"):
-		nom = ctx["format_fiche"]["id"]
+	cle = "format_manuel" if ctx.get("format_manuel") else "format_fiche"
+	if ctx.get(cle):
+		nom = ctx[cle]["id"]
 		f = formats.lire(nom)
 		for ecart in formats.conformite(f, contenu, ctx, pages, verifier_pages=pages is not None)["ecarts"]:
-			yield constat("format", "format_fiche", nom, ecart, "Consultez formats_fiche et corrigez cet écart.")
+			yield constat("format", cle, nom, ecart, "Consultez formats_fiche et corrigez cet écart.")
 	elif pages is not None and une_page.compose(ctx.get("mise_en_page"), "fr", False) and pages != 1:
 		yield constat("pages", "mise_en_page", pages, "Le modèle impose une seule page.", "Raccourcissez la fiche.")
 	if ctx.get("variante") and (ctx.get("fiche_variante") or {}).get("mere_validee") is False:
@@ -205,10 +206,11 @@ def recalculer(v, pages=None):
 	import json
 	from . import redaction, service
 
-	if v.type_document != V.GENRE or v.langue != "fr":
-		raise ValueError("Choisissez une fiche technique française.")
+	genre = S.verifier_type(v.type_document)
+	if v.langue != "fr" or (genre == S.TYPES[1] and v.variante):
+		raise ValueError("Choisissez une version française du produit.")
 	d = service.dossier(v.dossier)
-	ctx = redaction.contexte_fiche(d)
+	ctx = redaction.contexte_document(d, genre)
 	trace = json.loads(v.contexte_json).get("redaction_agent") or {}
 	if v.variante:
 		if v.variante not in {r.article for r in d.variantes}:
@@ -222,16 +224,19 @@ def recalculer(v, pages=None):
 		ctx["fiche_variante"]["mere_validee"] = mere.statut == "Validé"
 		ctx = service.presentation_actuelle(ctx, d, V.GENRE, v.variante)
 	elif S.empreinte(ctx) != v.empreinte_context:
-		raise ValueError("Actualisez la fiche du produit avant validation. Les données du dossier ont changé.")
+		raise ValueError("Actualisez le document avant validation. Les données du dossier ont changé.")
 	contenu = S.normaliser(json.loads(v.contenu_json), ctx)
-	return examiner(contenu, ctx, d.get("consignes_variantes"), pages, trace.get("justifications"))
+	if genre == S.TYPES[1]:
+		service.verifier_images(contenu, ctx, manuel=True)
+	return examiner(contenu, ctx, d.get("consignes_variantes"), pages, trace.get("justifications"), type_document=genre)
 
 
 def verifier(contenu, ctx, consignes_variantes="", pages=None):
 	return examiner(contenu, ctx, consignes_variantes, pages)["constats"]
 
 
-def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=None, cache=None):
+def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=None, cache=None,
+		type_document=V.GENRE):
 	from . import illustrations as I
 
 	preuves = donnees(ctx, consignes_variantes)
@@ -242,6 +247,10 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 	refs.update(j["source"] for j in justifications.values())
 	preuves.update(_pages(ctx, refs, cache if cache is not None else {}))
 	ouverts = list(_presentation(contenu, ctx, pages))
+	if S.verifier_type(type_document) == S.TYPES[1]:
+		from . import manuel_agent
+
+		ouverts.extend(manuel_agent.controles(contenu, ctx, preuves))
 	for endroit, texte, portee, source in champs:
 		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], preuves)
 		ouverts.extend(erreurs)

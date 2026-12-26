@@ -1,4 +1,4 @@
-"""Brouillons français rédigés par le client MCP, sans appel de génération du site."""
+"""Brouillons rédigés par le client MCP, sans appel de génération du site."""
 
 import json
 from functools import partial
@@ -9,16 +9,16 @@ from frappe.utils import get_datetime, now_datetime
 from . import constats, contexte as C, gamme_agent, pdf_agent, redaction, service, structure as S, traitement, variantes as V
 
 
-def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=None, cache=None, **liens):
+def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=None, cache=None,
+		type_document=V.GENRE, **liens):
 	contenu = S.normaliser(contenu, ctx)
-	for rubrique in contenu["sections"]:
-		if rubrique.get("image"):
-			C.fichier_lisible(rubrique["image"])
-	bilan = constats.examiner(contenu, ctx, d.get("consignes_variantes"), justifications=justifications, cache=cache)
+	service.verifier_images(contenu, ctx, manuel=type_document == S.TYPES[1])
+	bilan = constats.examiner(contenu, ctx, d.get("consignes_variantes"), justifications=justifications,
+		cache=cache, type_document=type_document)
 	retenues = [{k: p[k] for k in ("endroit", "valeur", "source")} | {"raison": p["justification"]} for p in bilan["leves"]]
 	trace = {"auteur": "agent", "compte": frappe.session.user, "justifications": retenues, **bilan}
 	ctx = dict(ctx, redaction_agent=trace)
-	if not liens.get("variante"):
+	if type_document == V.GENRE and not liens.get("variante"):
 		ctx["correction_humaine"] = True
 	avant = service.document(derniere.name) if derniere else None
 	identique = bool(avant and avant.empreinte_context == S.empreinte(S.contexte_version(ctx))
@@ -26,7 +26,7 @@ def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=No
 		and (json.loads(avant.contexte_json).get("redaction_agent") or {}).get("justifications") == retenues
 		and (avant.variante or "") == (liens.get("variante") or "")
 		and (avant.empreinte_variante or "") == (liens.get("empreinte_variante") or ""))
-	resultat = dict(applique=bool(appliquer), dossier=d.name, precedente=avant.name if avant else None,
+	resultat = dict(applique=bool(appliquer), type_document=type_document, dossier=d.name, precedente=avant.name if avant else None,
 		identique=identique, code=liens.get("variante") or d.article, **bilan)
 	if not appliquer:
 		return dict(resultat, contenu=contenu)
@@ -47,11 +47,15 @@ def _inserer(d, contenu, ctx, liens, resultat):
 	if not d.name:
 		d.insert()
 		resultat["dossier"] = d.name
-	v = service.nouvelle_version(d.name, V.GENRE, contenu, ctx, **liens)
+	v = service.nouvelle_version(d.name, resultat["type_document"], contenu, ctx, **liens)
 	return dict(resultat, document=v.name, numero=v.numero, statut=v.statut, pdf_pret=bool(v.pdf))
 
 
-def enregistrer(code, contenu=None, precedente=None, appliquer=0, variantes=None, justifications=None):
+def enregistrer(code, contenu=None, precedente=None, appliquer=0, variantes=None, justifications=None,
+		type_document=V.GENRE):
+	genre = S.verifier_type(type_document)
+	if genre == S.TYPES[1] and variantes is not None:
+		raise ValueError("Un seul manuel pour la gamme. Précisez article dans les rubriques propres à un modèle.")
 	if ((contenu is None) == (variantes is None)
 			or (variantes is not None and (precedente is not None or justifications is not None))):
 		raise ValueError("Donnez le contenu du produit ou une liste de variantes, chacune avec sa propre version.")
@@ -73,8 +77,9 @@ def enregistrer(code, contenu=None, precedente=None, appliquer=0, variantes=None
 			frappe.has_permission(C.DOSSIER, "create", throw=True)
 	if variantes is not None:
 		return _lot(d, variantes, appliquer)
-	mere = V.mere_courante(d.name) if d.name else None
-	return _version(d, redaction.contexte_fiche(d), contenu, mere, precedente, appliquer, justifications)
+	mere = redaction.derniere(d, genre)
+	return _version(d, redaction.contexte_document(d, genre), contenu, mere, precedente, appliquer,
+		justifications, type_document=genre)
 
 
 def _verrou_partage(d):

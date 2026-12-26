@@ -667,9 +667,7 @@ def corriger(name, contenu):
 					and r["texte"] == s["texte"] and r.get("origine")]
 				if len(matches) == 1:
 					s["origine"] = matches[0]["origine"]
-	for s in contenu["sections"]:
-		if s.get("image"):
-			C.fichier_lisible(s["image"])   # image de rubrique : un fichier lisible par l'utilisateur, sinon refus
+	verifier_images(contenu, ctx, manuel=bool(ctx.get("redaction_agent")) and v.type_document == S.TYPES[1])
 	if S.empreinte(contenu) == S.empreinte(ancien):
 		return {"name": v.name}
 	if ctx.get("redaction_agent") and v.langue == "fr":
@@ -678,7 +676,7 @@ def corriger(name, contenu):
 		trace = ctx["redaction_agent"]
 		d = dossier(v.dossier, "write")
 		trace.update(constats.examiner(contenu, ctx, d.get("consignes_variantes"),
-			justifications=trace.get("justifications")), corrige_par=frappe.session.user)
+			justifications=trace.get("justifications"), type_document=v.type_document), corrige_par=frappe.session.user)
 	if v.type_document == S.TYPES[0] and v.langue == "fr" and not v.get("variante"):
 		ctx["correction_humaine"] = True
 	nouv = nouvelle_version(
@@ -856,6 +854,21 @@ def contenu_apercu(v, d, contenu=None):
 	return S.normaliser(legendes(data, json.loads(v.contexte_json), ctx), ctx), ctx
 
 
+def verifier_images(contenu, ctx, manuel=False):
+	from . import manuel_agent
+
+	for s in contenu["sections"]:
+		image = s.get("image")
+		if not image:
+			continue
+		if S.PAGE_SOURCE.fullmatch(image):
+			manuel_agent.page(ctx, image)
+		else:
+			if manuel and not any(i["image"] == image for i in ctx["images"]):
+				raise ValueError("Choisissez une photo du dossier ou une page de source sélectionnée.")
+			C.fichier_lisible(image)
+
+
 def composer_apercu(c, ctx, langue, rtl, numero, valide, mise_en_page=None):
 	"""Composition commune à l’écran et aux images MCP, sans modifier la présentation de départ."""
 	from aquaworld_ia.documents_produit.latex import composer
@@ -867,9 +880,7 @@ def composer_apercu(c, ctx, langue, rtl, numero, valide, mise_en_page=None):
 			from aquaworld_ia.documents_produit.variantes import mise_en_page_variante
 
 			ctx = mise_en_page_variante(ctx)   # même galerie que dans le PDF de la fiche de variante
-	for s in c["sections"]:
-		if s.get("image"):
-			C.fichier_lisible(s["image"])
+	verifier_images(c, ctx)
 	return ctx, composer(c, ctx, langue, rtl, numero, valide)
 
 

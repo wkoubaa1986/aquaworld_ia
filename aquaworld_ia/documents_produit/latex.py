@@ -1299,7 +1299,11 @@ def preparer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, date=
 	for i, s in enumerate(contenu.get("sections", [])):
 		if s.get("image"):
 			name = f"images/section-{i}.png"
-			fichiers[name] = photo_png(C.octets(s["image"]))
+			from . import manuel_agent
+
+			image = s["image"]
+			fichiers[name] = (manuel_agent.page(ctx, image, rendre=True)
+				if S.PAGE_SOURCE.fullmatch(image) else photo_png(C.octets(image)))
 			assets["sections"][i] = name
 	url_qr = M.qr_valide(M.normaliser(ctx.get("mise_en_page")))
 	if url_qr:

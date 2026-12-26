@@ -12,6 +12,11 @@ from . import apercu, constats, contexte as C, latex, redaction, service, struct
 
 
 def _derniere(d, v):
+	if v.type_document == S.TYPES[1]:
+		derniere = redaction.derniere(d, v.type_document)
+		if v.variante or not derniere or derniere.name != v.name:
+			raise ValueError("Relisez le dernier manuel de la gamme et son aperçu.")
+		return
 	mere = V.mere_courante(d.name)
 	if not mere or (not v.variante and mere.name != v.name):
 		raise ValueError("Relisez la dernière fiche du produit et son aperçu.")
@@ -32,12 +37,10 @@ def _derniere(d, v):
 def _composer(d, v, empreinte):
 	contenu, ctx = service.contenu_apercu(v, d)
 	if contenu["points_a_verifier"]:
-		raise ValueError("Résolvez les points à vérifier avant de valider la fiche.")
+		raise ValueError("Résolvez les points à vérifier avant de valider le document.")
 	if contenu != json.loads(v.contenu_json) or ctx != json.loads(v.contexte_json):
-		raise ValueError("La présentation a changé. Actualisez la fiche puis relisez son aperçu.")
-	for rubrique in contenu["sections"]:
-		if rubrique.get("image"):
-			C.fichier_lisible(rubrique["image"])
+		raise ValueError("La présentation a changé. Actualisez le document puis relisez son aperçu.")
+	service.verifier_images(contenu, ctx, manuel=v.type_document == S.TYPES[1])
 	# Même source que dans apercu_fiche, y compris les octets des images. Seul le PDF final est compilé.
 	args = (contenu, ctx, v.langue, v.rtl, v.numero)
 	tex, fichiers = latex.preparer(*args, valide=False)
@@ -55,7 +58,7 @@ def _composer(d, v, empreinte):
 	return final, pdf, archive
 
 
-def valider(document, empreinte):
+def valider(document, empreinte, type_document=V.GENRE):
 	if (not isinstance(document, str) or not document.strip() or not isinstance(empreinte, str)
 			or not re.fullmatch("[0-9a-f]{64}", empreinte)):
 		raise ValueError("Indiquez le document et l’empreinte de son aperçu actuel.")
@@ -66,9 +69,9 @@ def valider(document, empreinte):
 		raise ValueError("Un traitement est en cours. Attendez la fin puis relisez la fiche.")
 	frappe.db.get_value(C.DOCUMENT, document, "name", for_update=True)
 	v = service.document(document, "write")
-	if (v.dossier != d.name or v.type_document != V.GENRE or v.langue != "fr"
+	if (v.dossier != d.name or v.type_document != S.verifier_type(type_document) or v.langue != "fr"
 			or v.statut not in ("Brouillon", "Validé")):
-		raise ValueError("Choisissez une fiche technique française de ce dossier.")
+		raise ValueError("Choisissez une version française du type demandé dans ce dossier.")
 	_derniere(d, v)
 	composition = _composer(d, v, empreinte)
 	resultat = dict(document=v.name, code=v.variante or d.article, dossier=d.name, statut="Validé", empreinte=empreinte)

@@ -11,8 +11,10 @@ import pymupdf
 from . import contexte as C, formats, medias, mise_en_page as M, redaction, service, structure as S, une_page as UP, variantes as V
 
 
-def _nouvelle(d, article):
-	ctx = redaction.contexte_fiche(d)
+def _nouvelle(d, article, genre):
+	ctx = redaction.contexte_document(d, genre)
+	if genre == S.TYPES[1] and article.variant_of:
+		raise ValueError("Un seul manuel pour la gamme. Donnez le code du produit parent.")
 	variante = article.name if article.variant_of else ""
 	if variante:
 		mere = V.mere_courante(d.name) if d.name else None
@@ -24,14 +26,14 @@ def _nouvelle(d, article):
 	numero = 1
 	if d.name:
 		precedents = frappe.get_list(C.DOCUMENT, filters={"dossier": d.name, "langue": "fr",
-			"type_document": V.GENRE, "variante": variante or ["is", "not set"]},
+			"type_document": genre, "variante": variante or ["is", "not set"]},
 			pluck="numero", order_by="numero desc", limit_page_length=1)
 		if precedents:
 			numero += precedents[0]
 	return ctx, numero
 
 
-def _preparer(document, code, contenu):
+def _preparer(document, code, contenu, genre):
 	if bool(document) == bool(code):
 		raise ValueError("Indiquez soit une version, soit un code avec le contenu complet.")
 	if contenu is not None and not isinstance(contenu, dict):
@@ -40,8 +42,8 @@ def _preparer(document, code, contenu):
 		if not isinstance(document, str) or not document.strip():
 			raise ValueError("Identifiant de version invalide.")
 		v = service.document(document)
-		if v.type_document != V.GENRE:
-			raise ValueError("Choisissez une fiche technique.")
+		if v.type_document != genre or (genre == S.TYPES[1] and v.variante):
+			raise ValueError("Choisissez une version du type demandé.")
 		d = service.dossier(v.dossier)
 		if v.variante:
 			C.article_lisible(v.variante)
@@ -50,9 +52,9 @@ def _preparer(document, code, contenu):
 		c, ctx = service.contenu_apercu(v, d, contenu)
 		return d, c, ctx, v.langue, v.rtl, v.numero, v.statut == "Validé" and contenu is None
 	if contenu is None:
-		raise ValueError("Fournissez le contenu de la première fiche.")
+		raise ValueError("Fournissez le contenu de la première version.")
 	d, a = redaction.ouvrir(code)
-	ctx, numero = _nouvelle(d, a)
+	ctx, numero = _nouvelle(d, a, genre)
 	return d, S.normaliser(contenu, ctx), ctx, "fr", False, numero, False
 
 
@@ -66,28 +68,38 @@ def empreinte_apercu(contenu, ctx, tex, archive):
 def empreinte_sources(contenu, ctx, tex, fichiers):
 	images = {nom: hashlib.sha256(octets).hexdigest() for nom, octets in fichiers.items()}
 	return S.empreinte({"contenu": contenu, "presentation": M.normaliser(ctx.get("mise_en_page")),
-		**({"format_fiche": ctx["format_fiche"]} if ctx.get("format_fiche") else {}),
+		**{k: ctx[k] for k in ("format_fiche", "format_manuel") if ctx.get(k)},
 		"article": ctx["article"]["name"], "variante": ctx.get("variante"), "tex": tex, "images": images})
 
 
-def _pages(pdf_par_modele, debut):
+def _pages(pdf_par_modele, debut, genre):
 	for demande, donnees in pdf_par_modele:
 		with pymupdf.open(stream=donnees, filetype="pdf") as pdf:
 			for i in range(debut, len(pdf)):
-				yield f"{M.MODELES[demande]} p.{i + 1}", medias.page_image(pdf[i])
+				yield f"{genre if genre == S.TYPES[1] else M.MODELES[demande]} p.{i + 1}", medias.page_image(pdf[i])
 			debut = max(0, debut - len(pdf))
 
 
-def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debut=0, empreinte_attendue=None):
+def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debut=0, empreinte_attendue=None,
+		type_document=V.GENRE):
+	genre = S.verifier_type(type_document)
+	if genre == S.TYPES[1]:
+		if modele == UP.CLE:
+			raise ValueError("Le manuel ne propose pas de modèle 1 page.")
+		if modele == "les_deux":
+			modele = "actuel"
 	if modele not in ("les_deux", "detaillee", UP.CLE, "actuel"):
 		raise ValueError("Modèle de fiche inconnu.")
 	if type(debut) is not int or debut < 0:
 		raise ValueError("Position d’image invalide.")
-	d, c, ctx, langue, rtl, numero, valide = _preparer(document, code, contenu)
-	disposition = M.pour_document(d, V.GENRE)
+	d, c, ctx, langue, rtl, numero, valide = _preparer(document, code, contenu, genre)
+	disposition = M.pour_document(d, genre)
+	if genre == S.TYPES[1]:
+		service.verifier_images(c, ctx, manuel=True)
 	actuel = disposition.get("modele", "")
 	choix = {"les_deux": ["", UP.CLE], "detaillee": [""], UP.CLE: [UP.CLE], "actuel": [actuel]}
-	f = formats.lire(d.get("format_fiche")) if d.get("format_fiche") else None
+	identifiant = d.get("format_" + M.TYPES[genre])
+	f = formats.du_type(formats.lire(identifiant), genre) if identifiant else None
 	pdf_par_modele, compositions = [], []
 	for demande in choix[modele]:
 		presentation, (tex, pdf, archive) = service.composer_apercu(
@@ -105,7 +117,7 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 
 			trace = presentation.get("redaction_agent") or {}
 			compositions[-1].update(constats.examiner(c, presentation, d.get("consignes_variantes"), nombre,
-				trace.get("justifications")))
+				trace.get("justifications"), type_document=genre))
 		if f:
 			compositions[-1]["conformite"] = formats.conformite(f, c, presentation, nombre, langue, rtl)
 		pdf_par_modele.append((demande, pdf))
@@ -115,7 +127,7 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 	lot = S.empreinte(compositions)
 	if empreinte_attendue is not None and lot != empreinte_attendue:
 		raise ValueError("La fiche a changé. Reprendre l’aperçu à la première page.")
-	infos = dict(document=document, code=ctx.get("variante") or ctx["article"]["name"], langue=langue,
+	infos = dict(type_document=genre, document=document, code=ctx.get("variante") or ctx["article"]["name"], langue=langue,
 		numero=numero, modele_dossier=actuel, compositions=compositions, empreinte_lot=lot,
 		empreinte=next((x["empreinte"] for x in compositions if x["demande"] == actuel), None))
-	return infos, _pages(pdf_par_modele, debut), total
+	return infos, _pages(pdf_par_modele, debut, genre), total
