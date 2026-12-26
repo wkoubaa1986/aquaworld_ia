@@ -69,7 +69,7 @@ class TestManuel(unittest.TestCase):
 		self.s.update(source="Consignes", texte="Ouvrir la vanne.")
 		self.assertIn("securite", self.codes())
 		for texte in ("Isoler le courant.", "Ne pas couper le courant.", "Doser le chlore.", "Maintenir la pression.",
-				"Nettoyer la cartouche.", "Raccorder la prise."):
+				"Nettoyer la cartouche.", "Raccorder la prise.", "## Ne jamais fermer la vanne."):
 			self.s.update(titre="Suite", texte=texte)
 			self.assertIn("securite", self.codes())
 		self.s.update(texte="Test de 12 W.")
@@ -77,6 +77,13 @@ class TestManuel(unittest.TestCase):
 		self.assertIn("mesure", self.codes())
 		self.c["resume"] = "Danger électrique."
 		self.assertIn("consigne_sans_source", self.codes())
+
+	def test_unite_et_modele_du_meme_nom(self):
+		self.ctx["variantes"] = [{"name": "V", "item_name": "Bleu", "attributs": []}]
+		self.ctx["consignes"] = self.s["texte"] = "La tension est de 230 V."
+		self.assertFalse(self.codes())
+		self.s.update(texte="Modèle V avec tension de 230 V.")
+		self.assertIn("portee_etape", self.codes())
 
 	def test_gamme_et_images(self):
 		self.ctx["variantes"] = [{"name": "BLEU", "item_name": "Bleu", "attributs": []}]

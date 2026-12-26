@@ -54,6 +54,8 @@ def _portee(s, ctx):
 	texte = " ".join((s["titre"], s["texte"], s.get("image_legende", "")))
 	if ctx["variantes"] and cible == parent and LIMITE.search(plan.cle(texte)):
 		return True
+	# Une unité dans une mesure n'est pas le code d'un modèle (ex. variante V et tension de 230 V).
+	texte = MESURE.sub(" ", texte)
 	for v in ctx["variantes"]:
 		code = v["name"]
 		if code != cible and re.search(r"(?<![\w-])" + re.escape(code) + r"(?![\w-])", texte, re.I):
@@ -94,8 +96,10 @@ def controles(contenu, ctx, preuves):
 		sensible = RISQUE.search(plan.cle(s["titre"]))
 		for t in [s["texte"], s.get("image_legende", ""), *(" ".join(l) for l in s.get("tableau", []))]:
 			for phrase in re.split(r"(?<=[.!?])\s+|\n+", t):
-				if not phrase.strip() or plan.sous_titre(phrase) is not None:
+				titre = plan.sous_titre(phrase)
+				if not phrase.strip() or (titre and not RISQUE.search(plan.cle(titre))):
 					continue
+				phrase = titre or phrase
 				cle = _nettoyer(phrase)
 				trouvees = [ref for ref, extraits in phrases.items() if cle and cle in extraits]
 				if any(S.PAGE_SOURCE.fullmatch(ref) or ref == "Consignes" for ref in trouvees):
