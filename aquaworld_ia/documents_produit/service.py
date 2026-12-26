@@ -198,7 +198,7 @@ def changements_contexte(avant, actuel):
 
 def actualisations(d, versions, contextes):
 	"""Ne renvoyer que le diagnostic, sans charger les preuves de chaque version dans le navigateur."""
-	from aquaworld_ia.documents_produit import variantes as V
+	from . import actualisation, variantes as V
 
 	empreintes = {genre: S.empreinte(ctx) for genre, ctx in contextes.items()}
 	references = {}
@@ -215,7 +215,7 @@ def actualisations(d, versions, contextes):
 		else:
 			perimee = v.empreinte_context != empreintes[v.type_document]
 		traduction = v.langue != "fr" and v.source_fr != references.get((v.type_document, v.variante or ""))
-		v["a_actualiser"] = perimee or traduction
+		v.update(a_actualiser=perimee or traduction, domaines_modifies=[], actualisation="À jour", appel_ia=False)
 		v.pop("empreinte_variante", None)
 		if traduction:
 			v.update(raison_actualisation="Nouvelle version française", actualisation="Retraduire avec l’IA", appel_ia=True)
@@ -225,7 +225,7 @@ def actualisations(d, versions, contextes):
 	noms = list(perimees)
 	for i in range(0, len(noms), 50):
 		for r in frappe.get_list(C.DOCUMENT, filters={"name": ["in", noms[i:i + 50]]},
-				fields=["name", "contexte_json"], limit_page_length=50):
+				fields=["name", "contexte_json", "contenu_json"], limit_page_length=50):
 			v = perimees[r.name]
 			avant = json.loads(r.contexte_json)
 			if not v.variante and domaines.a_jour(frappe._dict(empreinte_context=v.empreinte_context,
@@ -238,7 +238,10 @@ def actualisations(d, versions, contextes):
 				raison = changements_contexte(avant, contextes[v.type_document])
 				action, ia = "Réécriture du document par l’IA", True
 				if v.type_document == V.GENRE and v.langue == "fr":
-					action = "Réécriture de la fiche mère par l’IA dans un lot"
+					bilan = actualisation.diagnostic(avant, contextes[v.type_document], json.loads(r.contenu_json or "{}"))
+					if bilan["domaines_modifies"]:
+						v.update(bilan, raison_actualisation=raison)
+						continue
 			v.update(raison_actualisation=raison, actualisation=action, appel_ia=ia)
 
 
@@ -735,6 +738,7 @@ def presentation_actuelle(ctx, d, genre, variante=None):
 
 	snapshot = instantane(d.get("entete"))
 	nouveau_ctx = contexte_avec_entete(ctx, snapshot)
+	nouveau_ctx.pop("format_fiche" if genre == S.TYPES[0] else "format_manuel", None)
 	nouveau_ctx = M.appliquer(nouveau_ctx, d, genre)
 	if variante:
 		from aquaworld_ia.documents_produit.variantes import mise_en_page_variante
@@ -756,10 +760,10 @@ def presentation_actuelle(ctx, d, genre, variante=None):
 	return nouveau_ctx if domaines.modifications(ctx, nouveau_ctx) else ctx
 
 
-def appliquer_entete(v, d):
+def appliquer_entete(v, d, *, contexte_prepare=None):
 	"""Un changement de présentation crée une version, sans nouvelle rédaction IA."""
 	ctx = json.loads(v.contexte_json)
-	nouveau_ctx = _contexte_presentation(v, d)
+	nouveau_ctx = contexte_prepare if contexte_prepare is not None else _contexte_presentation(v, d)
 	if ctx == nouveau_ctx:
 		return v
 	from aquaworld_ia.documents_produit.photos import legendes
