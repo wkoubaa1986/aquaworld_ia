@@ -167,7 +167,7 @@ def etat_pour_la_methode(d) -> dict:
 def voir_dossier(dossier: str) -> dict:
 	"""Le bilan d'un dossier : ce qui est préparé, les dernières versions, les fiches par variante, le coût."""
 	from aquaworld_ia.documents_produit import contexte as C
-	from aquaworld_ia.documents_produit import service
+	from aquaworld_ia.documents_produit import formats, service
 
 	d = service.dossier(_court(dossier))
 	versions = frappe.get_all(
@@ -180,6 +180,8 @@ def voir_dossier(dossier: str) -> dict:
 			dernieres.setdefault((v.type_document, v.langue), v)
 	bilan = {
 		"dossier": d.name, "article": d.article, "produit": d.titre,
+		"format_applique": formats.diagnostic(d),
+		"formats_disponibles": [f["id"] for f in formats.catalogue()] if frappe.has_permission(formats.DOCTYPE, "read") else [],
 		"marque_du_document": d.marque_document or "celle de l’article",
 		"preparation": {
 			"variantes_cochees": len(d.variantes or []), "documents_sources": len(d.sources or []),

@@ -330,3 +330,30 @@ def enregistrer(valeurs, precedente=None, document=None, appliquer=0, distinct_d
 		return {"applique": False, "proches": proches, "format": proposition,
 			"note": "Réutilisez le format indiqué. Pour une différence volontaire, précisez son identifiant dans distinct_de."}
 	return version_suivante(proposition, precedente, bool(appliquer))
+
+
+def consulter(identifiant=None, anciennes_versions=0, inactifs=0, debut=0):
+	if any(type(x) is not int or x not in (0, 1) for x in (anciennes_versions, inactifs)):
+		raise ValueError("Les options doivent valoir 0 ou 1.")
+	if type(debut) is not int or debut < 0:
+		raise ValueError("Début invalide.")
+	if identifiant is None:
+		if anciennes_versions:
+			raise ValueError("Précisez le format dont vous souhaitez vérifier les fiches.")
+		liste = catalogue(bool(inactifs))
+		return {"formats": liste[debut:debut + 50], "debut_suivant": debut + 50 if len(liste) > debut + 50 else None}
+	f = lire(identifiant)
+	if anciennes_versions:
+		return anciennes(f["nom"], debut)
+	return {"format": f, "derniere": dernier(f["nom"])["id"]}
+
+
+def appliquer_au_code(code, identifiant, enregistrer=0, modifie_le=None):
+	from . import redaction, service
+
+	d, _ = redaction.ouvrir(code)
+	if d.name and enregistrer:
+		d = service.dossier(d.name, "write", True)
+	if not d.name and modifie_le:
+		raise ValueError("Dossier introuvable. Reprenez l’aperçu.")
+	return appliquer(d, identifiant, enregistrer, modifie_le)

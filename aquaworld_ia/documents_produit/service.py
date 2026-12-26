@@ -240,6 +240,7 @@ def actualisations(d, versions, contextes):
 
 @frappe.whitelist()
 def charger(name):
+	from . import formats
 	from aquaworld_ia.documents_produit import marques
 	from aquaworld_ia.documents_produit.couts import bilan
 	from aquaworld_ia.documents_produit.entetes import disponibles, instantane
@@ -318,6 +319,8 @@ def charger(name):
 				)
 	return {
 		"dossier": d.as_dict(),
+		"formats": formats.catalogue() if frappe.has_permission(formats.DOCTYPE, "read") else [],
+		"format_applique": formats.diagnostic(d),
 		"contexte": ctx,
 		"variantes": C.variantes_disponibles(d.article),
 		"documents": versions,
@@ -505,6 +508,16 @@ def enregistrer(name, data, modified=None):
 			d.set(table, [{k: r.get(k) for k in champs} for r in data[table]])
 	d.save()
 	return {"modified": d.modified}
+
+
+@frappe.whitelist(methods=["POST"])
+def appliquer_format(name, identifiant, appliquer=0, modifie_le=None):
+	from . import formats
+
+	if appliquer not in (0, 1, "0", "1"):
+		frappe.throw(_("Choisissez l’aperçu ou l’application du format."))
+	d = dossier(name, "write", verrou=bool(int(appliquer)))
+	return _lisible(lambda: formats.appliquer(d, identifiant, int(appliquer), modifie_le))
 
 
 @frappe.whitelist()

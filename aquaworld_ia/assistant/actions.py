@@ -25,6 +25,7 @@ GRATUIT = "Sans coût : aucun appel à l’IA."
 
 #: action -> espace, libellé du bouton de confirmation, payant ou non.
 ACTIONS = {
+	"appliquer_format": {"espace": "documents_produit", "payant": False},
 	"creer_dossier": {"espace": "documents_produit", "payant": False},
 	"rediger_fiche": {"espace": "documents_produit", "payant": True, "lancer": "fiche"},
 	"rediger_manuel": {"espace": "documents_produit", "payant": True, "lancer": "manuel"},
@@ -124,6 +125,18 @@ def _verifier(action: str, p: dict) -> dict:
 		d = _dossier_libre(p.get("nom"))
 		lignes = [["Dossier", "%s — %s" % (d.name, _court(d.titre, 70))]]
 		params = {"nom": d.name}
+		if action == "appliquer_format":
+			from aquaworld_ia.documents_produit import formats
+
+			r = formats.appliquer(d, p.get("format_fiche"))
+			if not r["changements"]:
+				raise Refus("Ce format est déjà appliqué.")
+			params.update(identifiant=r["format"]["id"], modifie_le=r["modifie_le"])
+			libelles = {"format_fiche": "format", "mise_en_page": "mise en page", "entete": "en-tête",
+				"categories": "catégories", "plan": "plan"}
+			lignes.extend([["Réglages remplacés", ", ".join(libelles[k] for k in r["changements"])],
+				["Effet", r["note"]]])
+			return {"titre": "Appliquer le format " + params["identifiant"], "lignes": lignes, "params": params}
 		if action in ("rediger_fiche", "rediger_manuel", "rediger_les_deux"):
 			_plafond_libre()
 			return _carte_redaction(action, d, p, lignes, params)
@@ -760,6 +773,12 @@ def _executer(action: str, p: dict) -> dict:
 		nom = service.creer(p["article"])["name"]
 		return {"message": "Le dossier %s est créé. Commencez par l’étape Préparer." % nom,
 		        "ouvrir": {"cible": "dossier", "nom": nom, "etape": "preparer"}}
+	if action == "appliquer_format":
+		from aquaworld_ia.documents_produit import service
+
+		service.appliquer_format(p["nom"], p["identifiant"], 1, p["modifie_le"])
+		return {"message": "Format appliqué au dossier. Les versions existantes sont conservées.",
+			"ouvrir": {"cible": "dossier", "nom": p["nom"], "etape": "presenter"}}
 	if ACTIONS[action].get("sur_la_fiche"):
 		return _executer_sur_la_fiche(action, p)
 	if "lancer" in ACTIONS[action]:

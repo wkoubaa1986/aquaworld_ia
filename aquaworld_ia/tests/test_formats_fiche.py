@@ -209,3 +209,27 @@ class TestBibliotheque(unittest.TestCase):
 		self.assertEqual(d.variantes, [{"article": "250"}])
 		self.assertEqual(d.format_fiche, self.f["id"])
 		self.assertEqual(json.loads(d.mises_en_page)["fiche"]["modele"], "une_page")
+
+
+class TestEcran(unittest.TestCase):
+	def test_catalogue_filtre_apres_revision(self):
+		lignes = [frappe._dict(name="A · v2", nom="A", actif=0), frappe._dict(name="A · v1", nom="A", actif=1),
+			frappe._dict(name="B · v1", nom="B", actif=1)]
+		with patch.object(frappe, "get_list", return_value=lignes):
+			self.assertEqual([x["nom"] for x in F.consulter()["formats"]], ["B"])
+			self.assertEqual(F.consulter(inactifs=1)["formats"][0]["id"], "A · v2")
+
+	def test_assistant_necrit_quapres_confirmation(self):
+		from aquaworld_ia.assistant import actions
+		from aquaworld_ia.documents_produit import service
+
+		d = frappe._dict(name="D", titre="A", modified="hier")
+		identifiant = "F · v1"
+		r = {"changements": {"plan": {}}, "modifie_le": "hier", "format": {"id": identifiant}, "note": "Note"}
+		with patch.object(actions, "_dossier_libre", return_value=d), patch.object(F, "appliquer", return_value=r) as voir, \
+				patch.object(service, "appliquer_format") as ecrire:
+			carte = actions._verifier("appliquer_format", {"nom": "D", "format_fiche": identifiant})
+			voir.assert_called_once_with(d, identifiant)
+			ecrire.assert_not_called()
+			actions._executer("appliquer_format", carte["params"])
+			ecrire.assert_called_once_with("D", identifiant, 1, "hier")

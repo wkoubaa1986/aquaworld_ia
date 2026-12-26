@@ -51,6 +51,7 @@ FONCTIONS = {
 		"service.enregistrer_editeur_entete": "expliquee",
 		"service.detail_cout": "lue",
 		"service.enregistrer": "expliquee",
+		"service.appliquer_format": "action",
 		"service.copier_presentation": "expliquee",
 		"service.definir_presentation_base": "expliquee",
 		"service.plan_depuis_version": "interne",

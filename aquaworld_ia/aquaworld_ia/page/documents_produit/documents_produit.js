@@ -388,10 +388,48 @@ class DocumentsProduit {
     z.closest('.dp-card').addClass('dp-live-on');
     this.planifierPages('layout',300);
   }
+  formatFicheHtml() {
+    const formats=this.data.formats||[],f=this.data.format_applique;
+    if(!formats.length&&!f)return '';
+    const labels={mise_en_page:'mise en page',plan:'plan',categories:'catégories',entete:'en-tête'};
+    const ecarts=Object.keys(f?.ecarts||{}).map(k=>labels[k]).join(', ');
+    return `<div class="dp-card"><h3>Format de fiche</h3>
+      <p>${f?dpEsc(f.id):'Aucun format appliqué'}${f&&!f.actif?' · inactif':f?.ancienne_version?' · version disponible '+dpEsc(f.derniere):''}
+      ${ecarts?'<br>Réglages enregistrés différents du format · '+dpEsc(ecarts):''}</p>
+      ${formats.length&&this.data.peut_ecrire?`<div class="dp-actions">
+        <select class="form-control dp-format-fiche" aria-label="Format de fiche" style="max-width:380px">
+        ${formats.map(x=>`<option value="${dpEsc(x.id)}" ${f?.derniere===x.id?'selected':''}>${dpEsc(x.id)}${x.description?' — '+dpEsc(x.description):''}</option>`).join('')}</select>
+        <button type="button" class="btn btn-default btn-sm dp-appliquer-format">Comparer et appliquer…</button>
+      </div>`:''}</div>`;
+  }
+  async comparerFormat() {
+    if(this.unsaved())return frappe.msgprint('Enregistrez vos modifications avant de comparer les formats.');
+    const args={name:this.name,identifiant:this.root.find('.dp-format-fiche').val(),modifie_le:this.data.dossier.modified};
+    const r=await dpCall('appliquer_format',args);
+    const labels={format_fiche:'Format',mise_en_page:'Mise en page',plan:'Plan',categories:'Catégories',entete:'En-tête'};
+    const texte=(k,v)=>k==='plan'?dpPlanResume(v):k==='categories'?v.join(', '):v||'—';
+    const lignes=Object.entries(r.changements).map(([k,{actuel,attendu}])=>{
+      if(k==='mise_en_page'){
+        const cles=[...new Set([...Object.keys(actuel),...Object.keys(attendu)])];
+        const diff=cles.filter(x=>JSON.stringify(actuel[x])!==JSON.stringify(attendu[x]));
+        const valeur=(m,x)=>x==='modele'?(m[x]==='une_page'?'Fiche 1 page':'Fiche détaillée'):JSON.stringify(m[x])??'par défaut';
+        return '<li>Mise en page<ul>'+diff.map(x=>`<li>${dpEsc(x==='modele'?'Modèle':x)} · ${dpEsc(valeur(actuel,x))} → ${dpEsc(valeur(attendu,x))}</li>`).join('')+'</ul></li>';
+      }
+      return `<li>${labels[k]} · ${dpEsc(texte(k,actuel))} → ${dpEsc(texte(k,attendu))}</li>`;
+    });
+    if(!lignes.length)return frappe.msgprint('Ce format est déjà appliqué.');
+    frappe.confirm(`<b>Appliquer ${dpEsc(r.format.id)} ?</b><ul>${lignes.join('')}</ul>
+        ${r.regles?'<p>'+dpEsc(r.regles)+'</p>':''}<p>${dpEsc(r.note)}</p>`,async()=>{
+      if(this.name!==args.name||this.unsaved())return frappe.msgprint('Le dossier a changé. Reprenez la comparaison.');
+      await dpCall('appliquer_format',{...args,appliquer:1});
+      this.data=await dpCall('charger',{name:this.name});this.rendre();
+      frappe.show_alert({message:'Format appliqué au dossier',indicator:'green'});
+    });
+  }
   definirPresentationBase() {
     // La mise en page et l'en-tête de ce dossier deviennent ceux dont part tout nouveau dossier (demande 16/11/2026) ;
     // rangés dans les Réglages, ils s'y retirent en vidant les deux champs. Les dossiers existants ne changent pas.
-    frappe.confirm('Tout nouveau dossier produit partira de la mise en page de ce dossier (fiche technique et manuel) et de son en-tête. Le QR code et les photos restent propres à chaque produit. Les dossiers existants ne changent pas.<br><br>Continuer ?',async()=>{
+    frappe.confirm('Cette présentation servira de base aux nouveaux dossiers. Si un format est choisi dans les Réglages, il garde la priorité pour la fiche et l’en-tête. Le QR code et les photos restent propres à chaque produit. Les dossiers existants ne changent pas.<br><br>Continuer ?',async()=>{
       if(this.dirty)await this.saveDocument();await this.saveConfig();
       const r=await dpCall('definir_presentation_base',{name:this.name});
       frappe.show_alert({message:`Présentation de base : celle de « ${dpEsc(r.source)} »${r.entete?', en-tête « '+dpEsc(r.entete)+' »':', sans en-tête'}.`,indicator:'green'});
@@ -657,6 +695,7 @@ class DocumentsProduit {
       </section>
 
       <section class="dp-step" data-step="presenter" hidden>
+      ${manuel?'':this.formatFicheHtml()}
       <div class="dp-card dp-brand-card"><h3>Marque et logo <span class="dp-muted dp-shared">commun à la fiche et au manuel</span></h3><div class="dp-actions">
       <select class="form-control dp-brand" aria-label="Marque du document" style="width:320px"><option value="">Marque de l’article${this.data.contexte.article.brand?' : '+dpEsc(this.data.contexte.article.brand):' (non renseignée)'}</option>${(this.data.marques||[]).map(b=>`<option value="${dpEsc(b.name)}" ${b.name===d.marque_document?'selected':''}>${dpEsc(b.name)}</option>`).join('')}${d.marque_document&&!(this.data.marques||[]).some(b=>b.name===d.marque_document)?`<option value="${dpEsc(d.marque_document)}" selected>${dpEsc(d.marque_document)}</option>`:''}</select>
       ${this.data.peut_creer_marque?'<button class="btn btn-default btn-sm dp-new-brand">Créer une marque</button>':''}</div>
@@ -690,6 +729,7 @@ class DocumentsProduit {
     this.renderCosts();
     this.renderStructure();
     this.renderBrand();
+    this.root.find('.dp-appliquer-format').on('click',()=>this.comparerFormat());
     this.root.find('.dp-guide').on('click',()=>this.openGuide());
     this.root.find('[data-goto]').on('click',e=>{this.showStep(e.currentTarget.dataset.goto);window.scrollTo({top:0,behavior:'smooth'});});
     this.root.find('.dp-save-all').on('click',()=>this.enregistrerTout());

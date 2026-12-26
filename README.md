@@ -781,7 +781,40 @@ Si un traitement échoue, le suivi indique la raison ou, à défaut, le type d�
 En cas de `PermissionError`, faites vérifier les droits du compte qui a lancé l’action avant de la relancer.
 Les versions déjà enregistrées restent disponibles.
 
+### Choisir un format de fiche
+
+Dans **Présenter**, choisissez un **Format de fiche**, puis **Comparer et appliquer…**. Enregistrez vos
+modifications en cours avant de comparer. Lisez les différences avant de confirmer. L’assistant peut aussi
+préparer ce changement pour confirmation. Cette opération est gratuite et ne lance aucune rédaction.
+
+Le format fixe le modèle de page, la présentation, le plan des rubriques, les catégories de caractéristiques,
+les règles de rédaction et l’en-tête. Les catégories et l’en-tête sont communs au manuel. Son plan et sa disposition
+restent indépendants. Les consignes du produit et de ses variantes, les sources, les photos et le lien du QR
+sont conservés. Actualisez d’abord la fiche mère, puis ses variantes. La variante modèle reste protégée.
+Les fiches déjà enregistrées gardent leur version du format. Vous pouvez ajuster la présentation du dossier.
+La page signale les écarts enregistrés et les nouvelles versions disponibles.
+
+Un responsable **System Manager** peut choisir dans **Aquaworld IA Réglages** le **Format de fiche des nouveaux
+dossiers**. Le choix reste fixé à la version indiquée jusqu’à son remplacement. Si ce champ est vide, la présentation
+de base habituelle s’applique. Aucun dossier existant ne reçoit automatiquement de format.
+
 ### Préparer une fiche avec le MCP Articles
+
+Consultez `formats_fiche()` puis `formats_fiche(identifiant=…)`. Avec `anciennes_versions=1`, retrouvez
+les dernières fiches et les dernières validées encore sur une révision antérieure, par produit, variante et langue.
+Pour créer un format, donnez à `enregistrer_format_fiche` des `valeurs` dont le nom, avec éventuellement le
+`document` d’une fiche validée pour reprendre sa forme. Pour modifier, donnez plutôt `precedente` et les champs
+à remplacer. Le nom reste stable. La mise en page fournie remplace la précédente. Un format voisin est signalé
+avant toute création. Réutilisez-le ou indiquez son identifiant dans `distinct_de` si la différence est voulue.
+Un doublon exact reste refusé. Un nouveau dessin de page nécessite du code.
+
+Pour choisir un format, utilisez `preparer_dossier_produit` avec le code et `valeurs={"format_fiche": "…"}`
+seul. L’écriture et l’application proposent un aperçu par défaut. Pour enregistrer, passez `appliquer=1` et,
+pour un dossier existant, le `modifie_le` de la comparaison. Les modifications de la bibliothèque nécessitent
+le circuit d’écriture directe des fiches. Elles ne sont pas publiables depuis une copie Articles.
+`dossier_redaction` indique le format appliqué, les règles et les écarts. `apercu_fiche` contrôle les rubriques
+et leur ordre, les catégories, la présentation, le modèle réellement utilisé et le nombre de pages. La fiche
+détaillée accepte plusieurs pages. Le modèle 1 page exige une page unique.
 
 Dans le connecteur Articles, `dossier_redaction(code)` accepte la référence du produit ou d’une variante.
 Il montre les données de l’article, les variantes (50 par page, y compris celles hors sélection), les consignes,

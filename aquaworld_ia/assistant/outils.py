@@ -38,6 +38,7 @@ def _outil(nom: str, description: str, proprietes: dict) -> dict:
 PARAMETRES_D_ACTION = {
 	"documents_produit": {
 		"nom": {"type": ["string", "null"], "description": "Numéro du dossier concerné (DPR-…)."},
+		"format_fiche": {"type": ["string", "null"], "description": "appliquer_format uniquement, identifiant exact dans voir_dossier.formats_disponibles."},
 		"article": {"type": ["string", "null"], "description": "creer_dossier : référence de l’article."},
 		"document": {"type": ["string", "null"],
 		             "description": "Version concernée (DOC-P-…) : PDF, validation, traduction, reecrire_rubrique, repondre_point."},

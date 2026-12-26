@@ -287,7 +287,7 @@ class TestActions(unittest.TestCase):
 			with self.subTest(action=action):
 				self.assertTrue("lancer" in A.ACTIONS[action] or A.ACTIONS[action].get("retouche")
 				                or A.ACTIONS[action].get("sur_la_fiche") or action in (
-					"creer_dossier", "creer_design", "dupliquer_design", "composer_pdf", "proposer_textes"))
+					"appliquer_format", "creer_dossier", "creer_design", "dupliquer_design", "composer_pdf", "proposer_textes"))
 
 
 class TestLimites(unittest.TestCase):
