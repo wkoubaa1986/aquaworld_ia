@@ -117,9 +117,9 @@ def presentation(avant, actuel, choix):
 	return ctx
 
 
-def actualiser_fiche(code=None, document=None, domaines=None, appliquer=0):
-	choix = selection(domaines)
-	d = ouvrir(code, document, appliquer)
+def actualiser_fiche(code=None, document=None, domaines=None, appliquer=0, *, _dossier=None):
+	choix = selection(domaines, (*CHOIX, "donnees"))
+	d = _dossier or ouvrir(code, document, appliquer)
 	mere = V.mere_courante(d.name)
 	if not mere:
 		raise ValueError("Créez d’abord la fiche du produit.")
