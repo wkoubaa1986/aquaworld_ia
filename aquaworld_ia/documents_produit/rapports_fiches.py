@@ -30,16 +30,18 @@ def occupe(d):
 def ouvrir(d, outil, arguments, cibles, *, differe, **options):
 	"""Le demandeur détient le verrou du dossier. Les cibles sont figées avant la mise en file."""
 	cle = S.empreinte([outil, arguments, cibles])
+	avant = dernier(dossier=d.name, cle=cle)
 	if occupe(d):
-		r = dernier(dossier=d.name, cle=cle)
-		if r and r.get("token") == d.token_traitement:
-			return r
+		if avant and avant.get("token") == d.token_traitement:
+			return avant
 		raise ValueError("Un traitement est en cours. Attendez la fin puis relisez le dossier.")
 	doc = frappe.get_doc(dict(doctype=TABLE, dossier=d.name, cle=cle))
 	doc.flags.rapport_interne = True
 	doc.insert(ignore_permissions=True)
 	r = dict(lot=doc.name, cle=cle, dossier=d.name, outil=outil, arguments=arguments, cibles=cibles,
 		documents=[], etat="En attente", progression=0, **options)
+	if avant and arguments["appliquer"]:
+		r["reprise_de"] = avant["lot"]
 	if differe:
 		r["token"] = service.programmer(d, "aquaworld_ia.documents_produit.lots_fiches.executer", lot=doc.name)
 		conserver(r)
@@ -47,10 +49,21 @@ def ouvrir(d, outil, arguments, cibles, *, differe, **options):
 
 
 def verrou(r):
+	if not frappe.db.get_value("User", frappe.session.user, "enabled"):
+		raise frappe.PermissionError()
 	d = service.dossier(r["dossier"], "write", verrou=True)
 	if d.token_traitement != r["token"] or d.etat_traitement not in ("En attente", "En cours"):
 		raise ValueError("Ce traitement a été remplacé.")
 	return d
+
+
+def abandonner(r, exc):
+	"""Libérer uniquement ce jeton, même après révocation des droits sur le dossier."""
+	from . import contexte as C
+
+	token = frappe.db.get_value(C.DOSSIER, r["dossier"], "token_traitement", for_update=True)
+	if token == r["token"] and r["etat"] in ("En attente", "En cours"):
+		enregistrer(r, "Échec", traitement.message_echec(exc, "lot de fiches")[:500])
 
 
 def enregistrer(r, etat="En cours", erreur=None):

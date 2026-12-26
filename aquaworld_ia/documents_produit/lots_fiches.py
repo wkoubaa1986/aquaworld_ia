@@ -48,7 +48,8 @@ def actualiser_fiche(code=None, document=None, domaines=None, appliquer=0):
 		commenter(v, "actualiser_fiche")
 	reste = r["domaines_restants"]
 	points = json.loads(v.contenu_json).get("points_a_verifier", [])
-	r.update(bilan(points, r["constats"], pret=not reste), code=d.article, statut=v.statut)
+	r.update(bilan(points, r["constats"], pret=not reste), code=d.article, statut=v.statut,
+		deja_fait=bool(appliquer and r["identique"]))
 	if not appliquer and not r["identique"]:
 		suite = appel("actualiser_fiche", document=v.name, domaines=sorted(choix), appliquer=1)
 	elif set(reste).difference(D.PRESENTATION):
@@ -67,7 +68,8 @@ def actualiser_fiche(code=None, document=None, domaines=None, appliquer=0):
 
 def en_attente(r):
 	return guider(dict(lot=r["lot"], dossier=r["dossier"], etat=r["etat"], progression=r["progression"],
-		total=len(r["cibles"]), applique=bool(r["arguments"]["appliquer"])), appel("suivre_lot_fiches", lot=r["lot"]))
+		total=len(r["cibles"]), applique=bool(r["arguments"]["appliquer"]), **totaliser(r["documents"])),
+		appel("suivre_lot_fiches", lot=r["lot"]))
 
 
 def totaliser(lignes):
@@ -127,6 +129,7 @@ def _synchroniser(d, r, cibles):
 			and (pret or ligne["classe"] == "a_jour")))
 		ligne["contradictions"] = [c for c in ouverts if c["code"] == "contradiction_mere"]
 		ligne["pdf"] = None if pret else v.pdf
+		ligne["deja_fait"] = bool(args["appliquer"] and ligne["classe"] == "a_jour")
 		ligne["gardees"] = sum(row.get("article") == v.variante
 			for nature in ("sections", "caracteristiques") for row in contenu[nature])
 		if not ligne["pret_a_valider"]:
@@ -163,11 +166,9 @@ def executer(name, token, utilisateur, lot):
 	"""Entrée de la file longue. Les écritures et le rapport avancent dans la même transaction."""
 	frappe.set_user(utilisateur)
 	r = R.dernier(name=lot, dossier=name)
-	if not r or r.get("token") != token:
+	if not r or r.get("token") != token or r["etat"] not in ("En attente", "En cours"):
 		return
 	try:
-		if not frappe.db.get_value("User", utilisateur, "enabled"):
-			raise frappe.PermissionError()
 		frappe.only_for(("Assistant Articles", "Item Manager", "System Manager"))
 		if r["outil"] == SYNC:
 			while len(r["documents"]) < len(r["cibles"]):
@@ -188,8 +189,8 @@ def executer(name, token, utilisateur, lot):
 		frappe.db.rollback()
 		# Ne pas annoncer les résultats annulés ni écraser un traitement plus récent.
 		r = R.dernier(name=lot, dossier=name)
-		R.verrou(r)
-		R.enregistrer(r, "Échec", traitement.message_echec(exc, "lot de fiches")[:500])
+		if r and r.get("token") == token:
+			R.abandonner(r, exc)
 
 
 def _liste(valeur):
@@ -289,6 +290,8 @@ def _refus(ligne, exc, d):
 
 def _valider(r):
 	appliquer = r["arguments"]["appliquer"]
+	precedent = R.dernier(name=r["reprise_de"], dossier=r["dossier"]) if r.get("reprise_de") else None
+	faits = {l["document"]: l for l in precedent["documents"]} if precedent else {}
 	for i in range(len(r["documents"]), len(r["cibles"])):
 		d = R.verrou(r)
 		cible = r["cibles"][i]
@@ -306,15 +309,18 @@ def _valider(r):
 			if appliquer:
 				ligne["finale"] = attendu["finale"]
 			b = validation_agent.traiter(d, cible["document"], attendu.get("empreinte"),
-				rapport=ligne, lot=r["lot"] if appliquer else None)
+				rapport=ligne, lot=r["lot"] if appliquer else None, precedent=faits.get(cible["document"]))
 			ligne.update(admissible=True, pdf=b["pdf"], statut="déjà validé" if b["deja_validee"]
 				else "validé" if appliquer else "admissible")
 		except Exception as exc:
 			frappe.db.rollback(save_point="valider_fiche")
 			_refus(ligne, exc, d)
-		ouverts = ligne.pop("constats", [])
-		synthese = bilan(ligne.get("points_a_verifier", []), ouverts, pret=ligne["admissible"])
-		ligne.update(synthese, alertes=constats.trier(ouverts)[1])
+		if not ligne.get("deja_fait"):
+			ouverts = ligne.pop("constats", [])
+			synthese = bilan(ligne.get("points_a_verifier", []), ouverts, pret=ligne["admissible"])
+			ligne.update(synthese, alertes=constats.trier(ouverts)[1])
+			if ligne.get("points_a_verifier"):
+				ligne["resume"]["point"] = len(ligne["points_a_verifier"])
 		r["documents"].append(ligne)
 		R.enregistrer(r)
 	if not appliquer:
@@ -365,6 +371,7 @@ def _regenerer(r):
 					if appliquer and not identique:
 						commenter(v, PDF, r["lot"])
 					ligne.update(document=v.name, code=v.variante or d.article, pdf=v.pdf, pages=pages,
+						deja_fait=bool(identique and appliquer),
 						identique=identique, statut_fiche=v.statut,
 						statut="inchangé" if identique else "régénéré" if appliquer else "à régénérer")
 					points = json.loads(v.contenu_json).get("points_a_verifier", [])
@@ -419,6 +426,8 @@ def suivre_lot_fiches(lot=None, code=None, *, suivi=None):
 		resultat["documents"] = [{k: l.get(k) for k in ("code", "document", "pdf")} for l in r["documents"]]
 	etat = r["etat"]
 	resultat.update(outil=r["outil"], progression=r["progression"], traites=len(r["documents"]), total=len(r["cibles"]))
+	if "reprise_de" in r:
+		resultat["reprise_de"] = r["reprise_de"]
 	if etat in ("En attente", "En cours"):
 		if d.token_traitement != r.get("token") or not R.occupe(d):
 			etat = "Échec"

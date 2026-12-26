@@ -54,6 +54,7 @@ class Synchroniser(unittest.TestCase):
 		self.enterContext(patch.object(frappe, "session", frappe._dict(user="auteur")))
 		self.enterContext(patch.object(frappe, "get_doc", return_value=Mock(name="R")))
 		self.enterContext(patch.object(L.R, "conserver"))
+		self.enterContext(patch.object(L.R, "dernier", return_value=None))
 		self.enterContext(patch.object(L.constats, "recalculer", return_value={"constats": []}))
 
 	def test_simulation_sans_ecriture_rejeu_et_reprise(self):
@@ -179,6 +180,7 @@ class File(unittest.TestCase):
 		self.assertIn("périmée", rapport["echecs"][0]["raison"])
 		self.assertEqual(self.executer(L.valider_fiches_lot(**args))["totaux"], {"déjà validé": 2, "refusé": 1})
 		self.assertEqual(self.a.latex.enregistrer_pdf.call_count, 2)
+		self.assertEqual(self.a.latex.compiler.call_count, 5)
 		self.assertIn(rapport["lot"], self.t.fiches["C"].add_comment.call_args.kwargs["text"])
 
 	def test_selection_et_jeton(self):
@@ -265,3 +267,40 @@ class File(unittest.TestCase):
 		self.assertNotIn("pdf", b["documents"][0])
 		with self.assertRaises(ValueError):
 			L.suivre_lot_fiches(lot="inconnu")
+
+	def test_reprise_apres_panne_sans_recomposer_les_succes(self):
+		s = self.executer(L.valider_fiches_lot(code="M", toutes=1))
+		args = s["suite"]["arguments"]
+		self.a.latex.compiler.side_effect = [(self.pdf, b""), ValueError("Échec PDF"), (self.pdf, b"")]
+		r = self.executer(L.valider_fiches_lot(**args))
+		self.assertEqual(r["totaux"], {"validé": 2, "refusé": 1})
+		self.a.latex.compiler.reset_mock(side_effect=True)
+		r = self.executer(L.valider_fiches_lot(**args))
+		self.assertEqual(r["totaux"], {"déjà validé": 2, "validé": 1})
+		self.a.latex.compiler.assert_called_once()
+		self.assertEqual(sum(bool(l.get("deja_fait")) for l in r["documents"]), 2)
+
+	def test_compte_desactive_et_travail_remplace(self):
+		for remplace in (False, True):
+			lot = L.valider_fiches_lot(code="M", toutes=1)["lot"]
+			frappe.db.get_value.side_effect = lambda dt, *a, **kw: 0 if dt == "User" else ("autre" if remplace else lot)
+			L.executer(self.d.name, lot, "auteur", lot)
+			self.assertEqual(self.rapports[lot]["etat"], "En attente" if remplace else "Échec")
+		self.a.latex.compiler.assert_not_called()
+
+	def test_45_variantes_simulation_application_et_rejeu(self):
+		for i in range(42):
+			code = f"X-{i}"
+			v = frappe._dict(self.t.fiches["A"], name=f"F-{i}", variante=code, add_comment=Mock())
+			self.t.fiches[code] = self.t.docs[v.name] = v
+			self.d.variantes.append(frappe._dict(article=code))
+		s = self.executer(L.valider_fiches_lot(code="M", toutes=1))
+		self.assertEqual(s["totaux"], {"admissible": 45})
+		self.assertFalse(self.fichiers)
+		for statut in ("validé", "déjà validé"):
+			r = self.executer(L.valider_fiches_lot(**s["suite"]["arguments"]))
+			self.assertEqual(r["totaux"], {statut: 45})
+			self.assertEqual(len(self.fichiers), 45)
+		self.assertEqual(self.a.latex.compiler.call_count, 90)
+		for v in self.t.fiches.values():
+			v.add_comment.assert_called_once()

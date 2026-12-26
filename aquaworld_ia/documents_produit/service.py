@@ -1126,7 +1126,13 @@ def programmer(d, methode, **options):
 	d.token_traitement = token
 	d.debut_traitement = now_datetime()
 	d.utilisateur_traitement = frappe.session.user
-	d.save()
+	if "lot" in options:
+		# La simulation ne réenregistre ni le dossier métier ni ses tables enfants.
+		champs = ("etat_traitement", "progression", "message_traitement", "token_traitement",
+			"debut_traitement", "utilisateur_traitement")
+		frappe.db.set_value(C.DOSSIER, d.name, {k: d.get(k) for k in champs}, update_modified=False)
+	else:
+		d.save()
 	frappe.enqueue(methode, queue="long", timeout=3600, enqueue_after_commit=True,
 		job_id="documents-produit-" + token, name=d.name, token=token, utilisateur=frappe.session.user, **options)
 	return token

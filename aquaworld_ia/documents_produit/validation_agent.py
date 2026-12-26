@@ -96,7 +96,7 @@ def valider(document, empreinte, type_document=V.GENRE):
 	return traiter(d, document, empreinte, type_document)
 
 
-def traiter(d, document, empreinte, type_document=V.GENRE, *, rapport=None, lot=None):
+def traiter(d, document, empreinte, type_document=V.GENRE, *, rapport=None, lot=None, precedent=None):
 	"""Dossier déjà verrouillé. Seule la simulation interne du lot omet l’empreinte."""
 	if empreinte is None and (rapport is None or lot):
 		raise ValueError("L’empreinte de l’aperçu est obligatoire.")
@@ -112,6 +112,11 @@ def traiter(d, document, empreinte, type_document=V.GENRE, *, rapport=None, lot=
 	if rapport is not None:
 		rapport.update(code=v.variante or d.article, pdf=v.pdf, version=v.numero)
 	verifier_derniere(d, v)
+	if (lot and precedent and v.statut == "Validé" and v.pdf and v.pdf == precedent.get("pdf")
+			and precedent.get("statut") in ("validé", "déjà validé")):
+		# Même lot et même version immuable déjà contrôlée. Pas de nouvelle validation.
+		rapport.update(precedent, deja_fait=True)
+		return dict(deja_validee=True, pdf=v.pdf)
 	avertissements = []
 	composition = _composer(d, v, empreinte, avertissements, rapport)
 	if empreinte is None:
