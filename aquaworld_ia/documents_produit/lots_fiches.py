@@ -382,3 +382,54 @@ def _regenerer(r):
 					_refus(ligne, exc, d)
 				r["documents"].append(ligne)
 				R.enregistrer(r)
+
+
+def _relire(d, ligne):
+	"""Les droits de lecture peuvent changer entre le travail et la consultation du rapport."""
+	nom = ligne.get("document")
+	if not nom:
+		return
+	try:
+		v = service.document(nom)
+		if v.dossier != d.name:
+			raise frappe.PermissionError()
+		if v.variante:
+			C.article_lisible(v.variante)
+	except (frappe.DoesNotExistError, frappe.PermissionError):
+		ligne.clear()
+		_refus(ligne, frappe.PermissionError(), d)
+		ligne.update(classe="echec", code=None, erreur=ligne["raison"])
+
+
+def suivre_lot_fiches(lot=None, code=None, *, suivi=None):
+	if (lot is None) == (code is None) or (lot is not None and (not isinstance(lot, str) or not lot.strip())):
+		raise ValueError("Donnez le lot ou le code du produit.")
+	if code is not None:
+		d = actualisation.ouvrir(code, None, 0)
+		r = R.dernier(dossier=d.name)
+	else:
+		r = R.dernier(name=lot)
+	if not r:
+		raise ValueError("Aucun lot accessible pour ce compte.")
+	d = service.dossier(r["dossier"])
+	for ligne in r["documents"]:
+		_relire(d, ligne)
+	resultat = resultat_sync(r) if r["outil"] == SYNC else resultat_documents(r)
+	if r["outil"] == SYNC:
+		resultat["documents"] = [{k: l.get(k) for k in ("code", "document", "pdf")} for l in r["documents"]]
+	etat = r["etat"]
+	resultat.update(outil=r["outil"], progression=r["progression"], traites=len(r["documents"]), total=len(r["cibles"]))
+	if etat in ("En attente", "En cours"):
+		if d.token_traitement != r.get("token") or not R.occupe(d):
+			etat = "Échec"
+			r["erreur"] = "Traitement interrompu ou remplacé. Reprenez le même appel."
+		else:
+			# Utiliser l’état natif seulement pour le traitement auquel appartient le jeton.
+			natif = suivi(d.name) if suivi else service.etat(d.name)
+			resultat.update(progression=natif["progression"], message=natif.get("message_traitement"))
+			resultat = guider(resultat, appel("suivre_lot_fiches", lot=r["lot"]))
+	if etat == "Échec":
+		resultat["erreur"] = r.get("erreur")
+		resultat = guider(resultat, appel(r["outil"], **r["arguments"]))
+	resultat["etat"] = etat
+	return resultat

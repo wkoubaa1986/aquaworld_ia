@@ -244,3 +244,24 @@ class File(unittest.TestCase):
 		self.assertEqual(r["totaux"], {"refusé": 1, "régénéré": 2})
 		self.assertIn("Police absente", r["echecs"][0]["raison"])
 		self.assertEqual(r["bloquants"], 2)
+
+	def test_suivi_actif_archive_et_perte_de_droits(self):
+		lancement = L.valider_fiches_lot(code="M", toutes=1)
+		natif = Mock(return_value=dict(progression=12, message_traitement="En cours"))
+		en_cours = L.suivre_lot_fiches(code="M", suivi=natif)
+		natif.assert_called_once_with("D")
+		self.assertEqual(en_cours["progression"], 12)
+		self.assertEqual(en_cours["suite"], lancement["suite"])
+		self.executer(lancement)
+		ancien = L.suivre_lot_fiches(lot=lancement["lot"])
+		self.assertEqual(ancien["suivant"], L.VALIDER)
+		self.assertEqual(ancien["traites"], 3)
+		L.regenerer_pdf_lot(documents=self.noms)
+		with patch.object(L.C, "article_lisible", side_effect=frappe.PermissionError()):
+			b = L.suivre_lot_fiches(lot=lancement["lot"])
+		self.assertEqual(b["etat"], "Terminé")
+		self.assertEqual(len(b["echecs"]), 3)
+		self.assertFalse(b["succes"])
+		self.assertNotIn("pdf", b["documents"][0])
+		with self.assertRaises(ValueError):
+			L.suivre_lot_fiches(lot="inconnu")
