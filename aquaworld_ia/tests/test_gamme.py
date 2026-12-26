@@ -117,3 +117,16 @@ class TestRedactionGamme(unittest.TestCase):
 		self.assertEqual(user["contexte"]["gamme"]["nombre_variantes"], 12)
 		with self.assertRaises(ValueError):                           # une seule variante : rien à présenter
 			T.reecrire(None, "Fiche technique", contexte_simple(), contenu_simple(), {"type": "gamme"}, "")
+
+
+class TestBornes(unittest.TestCase):
+	def test_bornes_mesurables_uniquement(self):
+		def calcul(*valeurs):
+			return G.calcul([dict(attributs=[dict(nom="Axe", valeur=v)]) for v in valeurs])
+		self.assertEqual(calcul("1,5", "10", "9", "10"), {4, 3, 1.5, 10})
+		self.assertEqual(calcul("UV 5 étapes", "Classique 6 Stages", "UV 8 Stages"), {3, 5, 8})
+		self.assertEqual(calcul("10 L", "20 L"), {2, 10, 20})
+		self.assertEqual(calcul("10 kg", "20 L"), {2})
+		self.assertEqual(calcul("AP-9", "AP-14"), {2})
+		self.assertEqual(calcul("Pompe 20 W", "Filtre 30 W"), {2})
+		self.assertEqual(calcul("5"), set())

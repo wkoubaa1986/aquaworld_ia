@@ -32,9 +32,9 @@ class TestConstats(unittest.TestCase):
 	def test_elements_hors_texte(self):
 		self.ctx["images"] = [{"legende": "FDA"}]
 		ligne = dict(self.ligne, tableau=[["Débit"], ["789"]], graphe={"categories": ["A"], "series": [{"valeurs": [0]}]})
-		r = self.verifier(ligne, points_cles=["100 bar"], sous_titre="RoHS", resume="72 W", gamme="2 modèles",
+		r = self.verifier(ligne, points_cles=["100 bar"], sous_titre="RoHS", resume="72 W", gamme="13 modèles",
 			caracteristiques=[{"nom": "Pression", "valeur": "42", "unite": "bar", "source": "Article M"}])
-		self.assertEqual({x[2] for x in r}, {"789", "0", "100", "RoHS", "FDA", "72", "2", "42"})
+		self.assertEqual({x[2] for x in r}, {"789", "0", "100", "RoHS", "FDA", "72", "13", "42"})
 
 	def test_consigne_et_plan(self):
 		self.assertFalse(self.verifier(dict(self.ligne, source="Consignes", texte="120 L")))
@@ -122,3 +122,28 @@ class TestConstats(unittest.TestCase):
 		self.ctx["sources"] = [{"article": "A", "fichier": "photo"}]
 		r = self.verifier(dict(self.ligne, texte="99 W", source="S1 photo", article="A"))
 		self.assertEqual({e[0] for e in r}, {"source_scannee", "nombre_absent"})
+
+	def test_calcul_issu_du_dossier_seulement(self):
+		for a, valeur in zip(self.ctx["variantes"], ("Simple 5 Stages", "UV 8 Stages")):
+			a["attributs"] = [dict(nom="Filtration", valeur=valeur)]
+		self.assertFalse(self.verifier(gamme="2 modèles de 5 à 8 étapes"))
+		self.assertEqual(self.verifier(gamme="6 étapes"), {("nombre_absent", "gamme", "6")})
+		self.assertEqual(self.verifier(resume="8 étapes"), {("nombre_absent", "resume", "8")})
+		self.assertFalse(self.verifier(dict(self.ligne, texte="8 étapes", source="Calcul ERPNext")))
+		self.assertTrue(self.verifier(dict(self.ligne, texte="8 étapes")))
+		self.assertEqual(self.verifier(dict(self.ligne, texte="CE", source="Calcul ERPNext")),
+			{("conformite_absente", "sections.0", "CE")})
+		j = dict(endroit="resume", valeur="8", source="Calcul ERPNext", raison="Présumé")
+		c = S.normaliser(dict(titre="Filtre", sections=[self.ligne], resume="8 W"), self.ctx)
+		self.assertFalse(K.examiner(c, self.ctx, justifications=[j])["leves"])
+
+	def test_references_fichiers_et_rangs_ne_sont_ni_valeurs_ni_preuves(self):
+		for t in ("AP-M-AJ-8-MAUA-SM", "3012-400", "PFC-1812-75G", "ABC123", "PJ_2026-03.pdf",
+				"« Vue de la pompe 2026 03.jpg »", "Étape 3 : rincer", "3.", "31) Laver", "étape n° 4"):
+			with self.subTest(t=t):
+				self.assertFalse(K.nombres(t))
+		self.assertEqual(K.nombres("Étape 3 : 5 étapes à 14 bar.\n2) -6,5 °C et 75GPD. 1/4"), {5, 14, -6.5, 75, 1, 4})
+		self.assertEqual(K.nombres("1 234,5 L, 3.2 G, 125 mm, 24V, 350–500 W"), {1234.5, 3.2, 125, 24, 350, 500})
+		self.ctx["article"]["description"] = "Pompe-001.jpg et AP-M-AJ-8-MAUA-SM"
+		self.assertEqual(self.verifier(dict(self.ligne, texte="Étape 3 : 8 étapes")),
+			{("nombre_absent", "sections.0", "8")})

@@ -5,7 +5,7 @@ import unicodedata
 
 import frappe
 
-from . import confirmations as F, formats, plan as PL, structure as S, une_page, variantes as V
+from . import confirmations as F, formats, gamme, plan as PL, structure as S, une_page, variantes as V
 
 PAGE = S.PAGE_SOURCE
 CONFORMITE = re.compile(r"(?<!\w)(CE(?!\w)|(?i:NSF|ISO|RoHS|WQA|FDA)(?![a-zA-Z]))")
@@ -91,7 +91,8 @@ def portee_admise(article, parent, cible):
 
 def _sources(endroit, source, portee, parent, preuves, row, confirmations):
 	if source is None:
-		return [p for cle, p in preuves.items() if cle.startswith(("Article ", "Consignes")) and p["portee"] in (parent, portee)], []
+		return [p for cle, p in preuves.items() if (cle.startswith(("Article ", "Consignes"))
+			or (endroit == "gamme" and cle == gamme.CALCUL)) and p["portee"] in (parent, portee)], []
 	valides, erreurs = [], []
 	for cle in dict.fromkeys(s.strip() for s in source.split(";")):
 		p = preuves.get(cle)
@@ -206,6 +207,8 @@ def _bilan(ouverts, justifications, preuves, portees, parent):
 		endroit = point["endroit"]
 		j = justifications.get((endroit, valeur))
 		p = preuves.get(j["source"]) if j else None
+		if j and j["source"] == gamme.CALCUL and endroit != "gamme" and endroit.split(".")[0] not in F.NOMS:
+			p = None
 		if p and portee_admise(p["portee"], parent, portees.get(endroit)):
 			if ((point["code"] == "nombre_absent" and S.nombre(valeur) in p["nombres"])
 					or (point["code"] == "conformite_absente" and valeur.upper() in p["mentions"])):
@@ -263,6 +266,16 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 	portees = {endroit: portee for endroit, _, portee, _ in champs}
 	refs = {ref.strip() for _, _, _, source in champs for ref in (source or "").split(";")}
 	refs.update(j["source"] for j in justifications.values())
+	if contenu.get("gamme") or gamme.CALCUL in refs:
+		variantes = ctx["variantes"]
+		if ctx.get("variante") and dossier:
+			# Le contexte d'une fiche individuelle ne conserve qu'une variante.
+			from . import redaction, service
+
+			variantes = redaction.contexte_fiche(service.dossier(dossier))["variantes"]
+		if calcul := gamme.calcul(variantes):
+			preuves[gamme.CALCUL] = dict(portee=ctx["article"]["name"], texte="", lisible=True,
+				nombres=calcul, mentions=set())
 	confirmations = []
 	if dossier and any(F.HISTORIQUE.fullmatch(ref) or ref.startswith("Confirmation de l’entreprise du ") for ref in refs):
 		confirmations = F.actives(dossier)

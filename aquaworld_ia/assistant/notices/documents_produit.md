@@ -42,3 +42,5 @@ Dans Présenter, **Comparer et appliquer…** montre les changements du format. 
 MCP Articles direct si activé, hors session sur article publié. dossier_redaction, voir_media_fiche, formats_fiche, enregistrer_format_fiche, preparer_dossier_produit, enregistrer_fiches, suivre_documents_produit. Un manuel par gamme, format_manuel, article sur les étapes propres à un modèle. Citer la page fournisseur ou une consigne de l’entreprise. Traduire le français validé avec source_fr et langue, conserver les avertissements. Relire apercu_fiche puis valider_fiches avec empreinte et zéro constat, mère avant variantes. Reprise avec reprendre=1. IA du site sur demande expresse (ia_du_site=1).
 
 Dernier brouillon français enregistré, **Confirmer cette ligne** avec justification et historique. Vérifier texte et portée. System Manager ou Confirmation Fiches Produit uniquement. Jamais par un agent ni pour prouver une certification.
+
+La gamme justifie ses décomptes et bornes calculés. Ailleurs, citer Calcul ERPNext sur la ligne. Les références et numéros de liste ou d’étape ne prouvent aucun chiffre.

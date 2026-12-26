@@ -13,7 +13,40 @@ Module PUR.
 
 from __future__ import annotations
 
+import re
+
+from . import structure as S
+
 LIMITE = 3000
+CALCUL = "Calcul ERPNext"
+_ETAPES = re.compile(r"(?<![\w.,/-])(\d+)\s+(?:stages?|[ée]tapes?|[ée]tages?)\b", re.I)
+_NUMERIQUE = re.compile(r"([+-]?\d+(?:[.,]\d+)?)(?:\s+([a-zA-Zµ°%/³²]+))?")
+
+
+def _bornes(valeurs):
+	"""Un seul nombre par valeur, dans une même unité, ou un décompte explicite d'étapes."""
+	textes = [str(v).strip() for v in valeurs]
+	etapes = [_ETAPES.findall(t) for t in textes]
+	if all(len(liste) == 1 for liste in etapes):
+		nombres = [int(liste[0]) for liste in etapes]
+	else:
+		valeurs = [_NUMERIQUE.fullmatch(t) for t in textes]
+		if not all(valeurs) or len({v[2] for v in valeurs}) != 1:
+			return None
+		nombres = [S.nombre(v[1]) for v in valeurs]
+	return [min(nombres), max(nombres)]
+
+
+def calcul(variantes):
+	gamme = axes(variantes)
+	if not gamme:
+		return set()
+	nombres = {gamme["nombre_variantes"]}
+	for axe in gamme["axes"]:
+		nombres.add(axe["nombre"])
+		nombres.update(axe.get("bornes", []))
+	return nombres
+
 
 CONSIGNE = """Quand contexte.gamme est fourni, le produit se décline en plusieurs variantes : rédige aussi « gamme », le texte d'introduction du tableau des variantes (3 à 6 phrases, en un ou deux paragraphes, sans liste à puces ni titre).
 Ce texte dit comment la gamme se décline : les axes de choix (contexte.gamme.axes, un par attribut) et leurs nombres sont comptés par le système — reprends ces nombres tels quels, ne recompte rien ; puis ce que chaque option change pour l'utilisateur, d'après les données fournies ; enfin une phrase qui aide à choisir. Une option dont les données ne disent rien est seulement nommée, sans effet inventé.
@@ -35,6 +68,9 @@ def axes(variantes):
 	marques = list(dict.fromkeys((v.get("marque") or v.get("brand")) for v in variantes if v.get("marque") or v.get("brand")))
 	resultat = {"nombre_variantes": len(variantes),
 		"axes": [{"attribut": nom, "nombre": len(liste), "valeurs": liste} for nom, liste in valeurs.items() if nom and len(liste) >= 2]}
+	for axe in resultat["axes"]:
+		if bornes := _bornes(axe["valeurs"]):
+			axe["bornes"] = bornes
 	if len(marques) >= 2:
 		resultat["marques_commerciales"] = marques
 	return resultat

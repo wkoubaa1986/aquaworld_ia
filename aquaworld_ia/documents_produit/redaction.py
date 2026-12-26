@@ -113,7 +113,7 @@ def dossier_redaction(code, debut=0, limite=None, commun=1, type_document=V.GENR
 		"regles": {M.TYPES[genre]: traitement.regles_redaction(d, genre, ctx),
 			"preuves_agent": "Pour enregistrer_fiches, citez la source d’origine même sur une ligne adaptée. "
 				"Références exactes uniquement, séparées par un point-virgule : Article REF, S1 p.3, Consignes, "
-				"Consignes variantes. Une fiche modèle ou une photo ne prouve aucun chiffre. "
+				"Consignes variantes, Calcul ERPNext (comptes de gamme et bornes des axes). Une fiche modèle ou une photo ne prouve aucun chiffre. "
 				"Une consigne ne prouve aucune certification. Ne créez pas de consigne pour lever un constat."},
 		"schema": S.schema_fiche(),
 	}

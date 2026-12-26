@@ -883,6 +883,13 @@ Vérifier le plan et le format du dossier, puis le nombre de pages réel dans l�
 Une donnée de variante vaut pour cette variante seule. Le modèle et les règles de présentation
 ne justifient aucun chiffre. Une consigne ne prouve aucune certification.
 
+Dans « Gamme et configurations », le serveur accepte le nombre de variantes, le nombre de choix de chaque
+axe et les bornes des attributs numériques calculés par `dossier_redaction.gamme`. Par exemple, il relève
+le minimum et le maximum des étapes dans les configurations. Pour employer ces chiffres dans une rubrique
+ou une caractéristique, citer `Calcul ERPNext`. Une valeur saisie dans le tableau de la fiche ne modifie
+aucun calcul. Les numéros de liste ou d’étape, références et noms de fichiers ne fournissent aucune
+valeur technique. Dans « Étape 3 — prévoir 5 étapes », il faut toujours justifier 5.
+
 Indiquer dans `source` la référence exacte, par exemple `Article F-B`, `S1 p.3`, `Consignes` ou
 `Consignes variantes`. Séparer plusieurs sources par un point-virgule. Utiliser uniquement des consignes
 données par l’entreprise. Ne pas écrire soi-même une consigne pour justifier une hypothèse.

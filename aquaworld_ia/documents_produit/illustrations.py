@@ -20,6 +20,16 @@ from aquaworld_ia.ia import journal
 from aquaworld_ia.ia.chat import chat_json
 
 NOMBRE = re.compile(r"[+-]?\d+(?:[  \xa0]\d{3})*(?:[.,]\d+)?")
+# Retirer les identifiants des affirmations ET des preuves. Ne pas englober 75GPD, 5-10 bar ou 1/4".
+_FICHIER = re.compile(
+	r'(?:«[^«»\n]+|"[^"\n]+|(?<![\w./-])[\w./-]+)\.(?:pdf|jpe?g|png|webp|gif|svg|tiff?|xlsx?|docx?|pptx?|csv|zip|dxf|dwg|step|stp)\b',
+	re.I,
+)
+_REFERENCE = re.compile(
+	r"(?<![\w.-])(?!(?:ISO|NSF)\d)(?:[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)+|[A-Z]+\d+[A-Z0-9]*"
+	r"|\d{4}-\d{2,3}(?:GPD)?)(?![\w-])"
+)
+_RANG = re.compile(r"\b[ée]tape\s+(?:n[°ºo]\s*)?\d{1,3}\b(?=\s*(?:[:.)–—-](?!\d)|$))", re.I | re.M)
 FORMATS = {"carre": "1024x1024", "paysage": "1536x1024", "portrait": "1024x1536"}
 CLES_HORS_PROMPT = ("entete", "mise_en_page", "logo")
 REGLE_NOMBRES = ("Chaque nombre que tu écris est recopié tel quel depuis la rubrique, le document, le contexte ou "
@@ -30,7 +40,11 @@ REGLE_NOMBRES = ("Chaque nombre que tu écris est recopié tel quel depuis la ru
 # ---- nombres connus : pur, testé ----------------------------------------------------------------------------
 
 def _nombres(texte):
-	for m in NOMBRE.findall(str(texte or "")):
+	from .variantes import NUMERO_DE_LISTE
+
+	texte = _FICHIER.sub(" ", str(texte or ""))
+	texte = _RANG.sub(" ", NUMERO_DE_LISTE.sub("", texte))
+	for m in NOMBRE.findall(_REFERENCE.sub(" ", texte)):
 		try:
 			yield S.nombre(m)
 		except ValueError:

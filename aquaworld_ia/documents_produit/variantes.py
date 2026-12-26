@@ -63,7 +63,7 @@ CONSIGNE_MODELE = """La variante_modele est un exemple de forme uniquement, jama
 Pour la forme, cet exemple prime sur les règles de présentation précédentes. Reproduis le découpage, le niveau de détail, les paragraphes ou puces du résumé et des spécificités. Adapte les mêmes rubriques et donne les mêmes lignes du tableau (même un attribut) uniquement quand la configuration cible les justifie. Pour une rubrique renommée, rends origine (titre exact dans fiche_produit) et titre (titre adapté).
 Ajoute au JSON titre (titre court de la variante sans le code, ajouté automatiquement) et legendes (liste de textes dans l'ordre de photos, vide sans photo). Une légende par photo de la variante demandée, huit mots au maximum, sans marque ni chiffre, d'après sa seule observation. Les photos peuvent aussi servir à ces légendes."""
 
-NUMERO_DE_LISTE = re.compile(r"(?m)^[ \t]*\d{1,2}[.)](?=\s)")
+NUMERO_DE_LISTE = re.compile(r"(?m)^[ \t]*\d{1,3}[.)](?=\s|$)")
 # Nombres écrits en lettres dans les données (« trois leviers ») : l'IA peut les rendre en chiffres sans les inventer.
 MENTIONS_CONFORMITE = re.compile(r"(?<![\w-])(CE|NSF|ISO|RoHS|WQA|FDA)(?![\w-])")
 NOMBRES_EN_LETTRES = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8,
