@@ -39,7 +39,7 @@ FONCTIONS = {
 	"documents_produit": {
 		"service.lister": "lue",
 		"service.creer": "action",
-		"service.charger": "lue",
+		"service.charger": "lue",  # diagnostic par domaine, sans écriture
 		"service.photos_disponibles": "interne",
 		"service.info_marque": "interne",
 		"service.creer_marque": "expliquee",
@@ -68,7 +68,7 @@ FONCTIONS = {
 		"service.apercu_placement_logo": "interne",
 		"service.illustrer_page": "expliquee",
 		"service.lancer": "action",
-		"service.fiches_variantes": "lue",
+		"service.fiches_variantes": "lue",  # rattachement, présentation et reprise des lignes communes
 		"service.observations_photos": "interne",
 		"service.enregistrer_observation": "expliquee",
 		"service.telecharger_fiches_variantes": "interne",

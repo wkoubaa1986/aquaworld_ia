@@ -156,8 +156,12 @@ def _reprendre_apres_validation(d, v, p, appliquer, cache):
 		return dict(code=v.variante, applique=bool(appliquer), identique=True, document=v.name, numero=v.numero,
 			statut=v.statut, pdf_pret=bool(v.pdf))
 	contenu, ctx, liens = pret
-	return _version(d, ctx, contenu, v, v.name, appliquer, ctx["redaction_agent"].get("justifications"), cache,
+	resultat = _version(d, ctx, contenu, v, v.name, appliquer, ctx["redaction_agent"].get("justifications"), cache,
 		verrou_variante=True, **liens)
+	infos = {k: rapport[k] for k in ("classe", "lignes", "a_revoir", "contradictions") if k in rapport}
+	if callable(resultat):
+		return lambda: dict(resultat(), **infos)
+	return dict(resultat, **infos)
 
 
 def _variante(d, demande, p, mere, fiches, categories, appliquer, cache):
@@ -177,7 +181,7 @@ def _variante(d, demande, p, mere, fiches, categories, appliquer, cache):
 		v = service.document(fiches[a].name, "write" if appliquer else "read")
 		if not json.loads(v.contexte_json).get("redaction_agent"):
 			raise ValueError("Cette fiche n’a pas été rédigée par l’agent.")
-		if v.empreinte_variante != ligne["empreinte"]:
+		if p["mere"].statut == "Validé" or v.empreinte_variante != ligne["empreinte"]:
 			return _reprendre_apres_validation(d, v, p, appliquer, cache)
 		return dict(code=a, applique=bool(appliquer), identique=True, document=v.name, numero=v.numero,
 			statut=v.statut, pdf_pret=bool(v.pdf))

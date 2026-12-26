@@ -1032,10 +1032,14 @@ def valider_fiches(d, articles, progression):
 		if f.statut == "Validé":
 			deja += 1
 			continue
-		if f.empreinte_variante != p["lignes"][a]["empreinte"]:
-			perimees += 1
-			continue
 		v = frappe.get_doc(C.DOCUMENT, f.name)
+		if f.empreinte_variante != p["lignes"][a]["empreinte"]:
+			from . import synchronisation as Y
+
+			if (not p["mere"] or f.version_mere != p["mere"].name
+					or not Y.verifier_empreinte(v, p, Y.cible(d, p, a, json.loads(v.contexte_json)))):
+				perimees += 1
+				continue
 		if json.loads(v.contenu_json).get("points_a_verifier"):
 			points += 1
 			continue

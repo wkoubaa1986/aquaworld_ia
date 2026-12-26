@@ -77,9 +77,11 @@ def source(d, genre, nom):
 		C.article_lisible(v.variante)
 		p = V.plan_suivi(d, [v.variante])
 		ligne = p["lignes"].get(v.variante)
+		actuel = redaction.contexte_fiche(d)
 		if (not ligne or not p["mere"] or p["mere"].statut != "Validé" or v.version_mere != p["mere"].name
-				or v.empreinte_variante != ligne["empreinte"]
-				or not synchronisation.mere_compatible(service.document(v.version_mere), redaction.contexte_fiche(d), v.variante)):
+				or not synchronisation.mere_compatible(service.document(v.version_mere), actuel, v.variante)
+				or (v.empreinte_variante != ligne["empreinte"] and not synchronisation.verifier_empreinte(
+					v, p, synchronisation.cible(d, p, v.variante, actuel)))):
 			raise ValueError("Actualisez les fiches françaises du produit et de la variante.")
 	elif not service.contexte_a_jour(v, redaction.contexte_document(d, genre)):
 		raise ValueError("Le dossier a changé. Actualisez le français avant de traduire.")

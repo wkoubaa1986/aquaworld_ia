@@ -872,6 +872,40 @@ Chaque constat ouvert indique dans `issues` les appels possibles, leurs argument
 Un brouillon peut être enregistré avec des constats. Le message indique les nombres par code et renvoie
 au diagnostic. La validation reste bloquée tant que ces constats ne sont pas résolus.
 
+### Actualiser une fiche et conserver les corrections des variantes
+
+Dans **Relire et produire**, consultez la raison du changement. La fiche distingue les données techniques,
+les sources et justifications, les photos et légendes, la mise en page et la sélection des variantes.
+Les dates des pièces jointes et le nom de la ligne Fichier ne changent plus le diagnostic. Une légende
+saisie, l’ordre des vues et le contenu du fichier comptent toujours.
+
+- **Présentation à actualiser**. Refaire le PDF reprend les réglages, les vues et les légendes de la fiche mère
+  sans nouvelle rédaction. Relisez le nouveau brouillon et son aperçu avant de valider. Les contrôles sont
+  recalculés, y compris les nombres d’une légende et les limites de pages du format.
+- **Données à relire**. Vérifiez les lignes signalées dans le dossier de rédaction, leurs références et les
+  nombres de gamme recalculés. Changer les photos ne règle aucun écart technique.
+- **Rattachement**. Un brouillon plus récent de la mère laisse en place la dernière référence validée.
+  Une nouvelle mère validée avec le même texte permet une reprise sans rédaction des variantes.
+  Le rattachement doit être fait avant de valider une variante sur la nouvelle mère.
+- **Lignes communes**. La synchronisation compare chaque fiche à sa mère d’origine, y compris pour
+  les anciens brouillons dont la portée est vide. Elle reprend les lignes communes de la nouvelle mère,
+  conserve les ajouts, les adaptations et les retraits propres à chaque modèle. Si la mère a changé une
+  ligne adaptée, relisez l’avertissement et les deux textes. Une mère d’origine illisible empêche la reprise.
+- **Spécificités**. Une nouvelle description technique de la variante, une observation corrigée, un changement
+  de modèle ou de consignes des variantes demandent de relire et rédiger ces spécificités. La variante choisie
+  comme modèle reste protégée.
+
+Une ligne reprise avec son intitulé, son texte et sa source garde les justifications et confirmations
+applicables de la mère validée. Une adaptation remplace la ligne commune. En cas de `contradiction_mere`,
+citez les données de l’article de la variante, faites confirmer la ligne pour cette référence, ou rétablissez
+la ligne commune. Une confirmation ordinaire ne couvre aucun sigle de conformité.
+
+Le serveur conserve les cinq empreintes dans `Document Produit.empreintes_domaines`. La migration du schéma
+ajoute ce champ en lecture seule. La lecture des anciennes versions le calcule depuis les deux JSON archivés.
+Les fonctions Python `actualisation.actualiser_fiche` et `synchronisation.synchroniser_variantes` simulent par
+défaut. Avec `appliquer=1`, elles enregistrent seulement les changements dans de nouveaux brouillons, sans
+appel IA, validation ni production de PDF. Elles ne sont pas exposées comme outils MCP dans cette version.
+
 ### Confirmer une donnée de l’entreprise
 
 Dans **Relire et produire**, enregistrez vos modifications puis ouvrez le dernier brouillon français.
@@ -1149,8 +1183,8 @@ peut ajouter des appels. Une correction d’une seule variante reste locale tant
 
 L’étape **Relire et produire** explique pourquoi une version est à actualiser. La seule validation de la mère
 permet une reprise sans rédaction IA. Le titre corrigé reste en place, chaque légende suit le contenu de sa photo
-et une rubrique adaptée puis renommée garde sa place. Un changement des rubriques ou caractéristiques communes,
-des données de la variante, des photos ou des observations peut nécessiter une nouvelle rédaction.
+et une rubrique adaptée puis renommée garde sa place. Une modification commune peut être reprise
+sans réécrire les lignes propres. Les nouvelles observations et données de variante restent à relire.
 Dans l’aperçu du lot MCP, vérifiez la fiche mère avant le lancement. Si elle porte des corrections, le lot
 demande une confirmation explicite avec `forcer=1` pour la réécrire. Les anciennes versions à partir de la deuxième
 sont protégées par précaution. Pour conserver la mère, lancez uniquement les variantes déjà couvertes.
@@ -1297,10 +1331,8 @@ UN appel par variante — celui des spécificités, étendu). La réponse porte,
 - **Garde-fous** inchangés (nombre absent des données, mention de conformité, photo jamais source d’une
   caractéristique), avec deux précisions : le numéro d’une ligne de liste n’est pas une valeur, et un décompte
   annoncé par la configuration (« 7 Stages ») admet ses rangs (« étape n° 6 »).
-- **À actualiser** : ce que l’IA écrit dépend désormais du texte des rubriques et du tableau de la fiche du produit
-  (`empreinte_commune`) et de la version de la consigne (`FORMAT`). Les
-  modifier fait réécrire les fiches (un appel par variante) ; valider la fiche du produit ou changer sa mise en
-  page, non. Les fiches créées avant cette version sont toutes « à actualiser ».
+- La rédaction tient compte des rubriques, du tableau de la fiche du produit et de la version de la consigne.
+  Pour les actualisations, voir « Actualiser une fiche et conserver les corrections des variantes ».
 - Essais réels du 16/11/2026, rien d’enregistré, 20 à 30 s par appel. AP-M-DF-7-MU-SM : Applications, Équipements,
   Étapes (7, avec le rôle de la reminéralisation et de l’ultraviolet) et Entretien adaptés, trois lignes au tableau.
   AP-M-AJ-7-AUA-SM : « 6. Cartouche alcaline — augmente le pH de l’eau après osmose », « 7. Traitement ultraviolet
@@ -1618,7 +1650,7 @@ spécificités, ajouts et corrections) est conservé avec ses points résolus qu
 identiques (`reprendre_specificites`). Cocher une fiche à jour puis relancer fait réécrire ses spécificités,
 sauf pour la variante modèle.
 
-**À actualiser** : `empreinte_variante` (version de la fiche du produit et son statut, variante, photos,
+Pour la compatibilité avec les outils existants, `empreinte_variante` (version de la fiche du produit et son statut, variante, photos,
 observations) est rangée sur la version (`Document Produit.empreinte_variante`, avec `variante` et `version_mere`).
 Tant que la fiche du produit n’est pas validée, chaque fiche de variante porte un point à vérifier qui le dit.
 **Valider les fiches prêtes** valide celles qui sont à jour et sans point à vérifier, compose le PDF définitif et le

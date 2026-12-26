@@ -77,6 +77,8 @@ def issues(v, ctx, p, proposition=None):
 			else:
 				cible["precedente"] = v.name
 			yield _appel(action, "enregistrer_fiches", args, *champs)
+		elif action == "ligne_mere" and v.variante and v.version_mere:
+			yield _appel(action, "lire_document_produit", dict(document=v.version_mere, type_document=V.GENRE))
 		elif action == "format":
 			yield _appel(action, "formats_fiche", dict(identifiant=p["valeur"], type_document=genre))
 		elif action == "apercu":

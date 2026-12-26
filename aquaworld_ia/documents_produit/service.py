@@ -246,6 +246,7 @@ def actualisations(d, versions, contextes):
 				v.update(synchronisation.etat(d, plan, v.variante, avant, contextes.get(V.GENRE), historique=not r.empreintes_domaines))
 				continue
 			else:
+				avant = C.comparer_fichiers(avant, contextes[v.type_document], not r.empreintes_domaines)
 				raison = changements_contexte(avant, contextes[v.type_document])
 				action, ia = "Réécriture du document par l’IA", True
 				if v.type_document == V.GENRE and v.langue == "fr":
@@ -616,6 +617,7 @@ def lire_document(name, avec_controles=0):
 	d = document(name)
 	resultat = {
 		"doc": d.as_dict(),
+		"empreintes_domaines": domaines.lire(d),
 		"contenu": json.loads(d.contenu_json),
 		"contexte": json.loads(d.contexte_json),
 	}

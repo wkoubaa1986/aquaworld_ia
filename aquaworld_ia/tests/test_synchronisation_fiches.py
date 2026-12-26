@@ -121,6 +121,17 @@ class TestSynchronisation(unittest.TestCase):
 		self.assertEqual(self.fiches["A"].version_mere, self.courante.name)
 		self.assertEqual(Y.synchroniser_variantes("M", ["A"])["resume"], {"a_jour": 1})
 
+	def test_photo_ajoutee_et_observation_corrigee_sur_une_autre_vue(self):
+		self.photos["A"] = [dict(empreinte="abc", image="/files/p.jpg", nom="p.jpg")]
+		Y.synchroniser_variantes("M", appliquer=1)
+		self.photos["A"].append(dict(empreinte="def", image="/files/q.jpg", nom="q.jpg"))
+		self.assertEqual(Y.synchroniser_variantes("M", ["A"])["resume"], {"presentation": 1})
+		self.obs["abc"] = {"description": "Autre"}
+		r = Y.synchroniser_variantes("M", ["A"], appliquer=1)
+		self.assertEqual(r["resume"], {"specificites": 1})
+		self.assertIn("observations", r["echecs"][0]["raison"])
+		self.assertFalse(r["succes"])
+
 	def test_mere_illisible_droits_et_echec_isole(self):
 		self.nouvelle()
 		self.fiches["A"].version_mere = "absente"
@@ -170,3 +181,15 @@ class TestSynchronisation(unittest.TestCase):
 		c = json.loads(self.fiches["A"].contenu_json)
 		self.assertEqual(c["sections"][2], self.c["sections"][1])
 		self.assertEqual(c["sections"][1], dict(contenu["sections"][1], article="A"))
+
+	def test_ancienne_legende_manuelle_conservee_par_contenu(self):
+		self.photos["A"] = [dict(empreinte="abc", image="/files/p.jpg", nom="p.jpg")]
+		Y.synchroniser_variantes("M", appliquer=1)
+		v = self.fiches["A"]
+		c = json.loads(v.contenu_json)
+		c["legendes"] = ["Légende corrigée"]
+		v.contenu_json = json.dumps(c)
+		self.photos["A"][0].update(image="/files/vue.jpg", nom="vue.jpg")
+		r = Y.synchroniser_variantes("M", appliquer=1)
+		self.assertEqual(r["succes"], ["A"])
+		self.assertEqual(json.loads(self.fiches["A"].contenu_json)["legendes"], c["legendes"])

@@ -89,3 +89,15 @@ class TestActualisation(unittest.TestCase):
 				service.actualisations(self.d, [lecture], {V.GENRE: self.ctx})
 				self.assertEqual(lecture.a_actualiser, "hash" in changement)
 				self.assertEqual(lecture.domaines_modifies, D.modifications(self.avant, self.ctx))
+
+	def test_suivi_ancien_doublon_file_et_nouvelle_presentation(self):
+		self.avant["sources"] = [dict(fichier="/files/doc.pdf", hash="a"*32, nom="doc.pdf")]
+		v = self.creer("D", V.GENRE, self.contenu, self.avant)
+		self.ctx.update(sources=[dict(fichier="/files/doc.pdf", hash="b"*32, nom="doc.pdf")],
+			mise_en_page={"hauteur_photo": 40})
+		lecture = frappe._dict(v)
+		lignes = [frappe._dict(file_name="doc.pdf", content_hash=h*32) for h in ("a", "b")]
+		with patch.object(frappe, "get_list", return_value=[v]), patch.object(frappe, "get_all", return_value=lignes):
+			service.actualisations(self.d, [lecture], {V.GENRE: self.ctx})
+		self.assertEqual(lecture.domaines_modifies, ["mise_en_page"])
+		self.assertFalse(lecture.appel_ia)

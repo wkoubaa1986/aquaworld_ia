@@ -19,7 +19,7 @@ ACTIONS = {
 }
 
 
-def diagnostic(avant, cible, ligne, mere):
+def diagnostic(avant, cible, ligne, mere, observations=None):
 	"""Pur. Le nom de la mère ne contribue à aucune empreinte de domaine."""
 	f, actuel = avant.get("fiche_variante") or {}, ligne["redaction"]
 	raisons, modifies = [], []
@@ -34,8 +34,15 @@ def diagnostic(avant, cible, ligne, mere):
 		if (f.get(k) or "") != (actuel.get(k) or ""):
 			raisons.append(libelle)
 	if "observations" in f:
-		# L'ancienne somme inclut les clés des photos même sans observation.
-		if (set(f.get("photos", [])) == set(actuel["photos"]) and f["observations"] != actuel["observations"]):
+		# L'ancienne somme inclut les clés des photos même sans observation. Reconstituer
+		# la somme sur l'ancienne sélection pour isoler un simple changement de galerie.
+		anciennes, nouvelles = set(f.get("photos", [])), set(actuel["photos"])
+		change = f["observations"] != actuel["observations"]
+		if anciennes != nouvelles:
+			obs = observations or {}
+			communes = {k: V.O.empreinte_observation(obs.get(k)) if k in nouvelles else "" for k in anciennes}
+			change = f["observations"] != S.empreinte(communes) or any(obs.get(k) for k in nouvelles - anciennes)
+		if change:
 			raisons.append("observations des photos")
 	elif f.get("empreinte_specifiques") != ligne["empreinte_specifiques"]:
 		raisons.append("anciennes spécificités non vérifiables")
@@ -83,7 +90,7 @@ def etat(d, p, a, avant, ctx_mere, historique=False):
 			domaines_modifies=["selection" if not ligne else "rattachement"], appel_ia=ia)
 	actuel = cible(d, p, a, ctx_mere)
 	comparable = C.comparer_fichiers(avant, actuel, historique, p.setdefault("alias", {}))
-	return diagnostic(comparable, actuel, ligne, p["mere"])
+	return diagnostic(comparable, actuel, ligne, p["mere"], p.get("observations"))
 
 
 def mere_compatible(mere, actuel, article):
@@ -112,7 +119,7 @@ def verifier_empreinte(v, p, cible):
 	avant = json.loads(v.contexte_json)
 	ligne, mere = p["lignes"][v.variante], p["mere"]
 	comparable = C.comparer_fichiers(avant, cible, not v.get("empreintes_domaines"))
-	if diagnostic(comparable, cible, ligne, mere)["a_actualiser"]:
+	if diagnostic(comparable, cible, ligne, mere, p.get("observations"))["a_actualiser"]:
 		return False
 	if ligne["empreinte"] == v.empreinte_variante:
 		return True
@@ -127,6 +134,8 @@ def verifier_empreinte(v, p, cible):
 
 def _origine(v, cache):
 	nom = v.version_mere
+	if not nom:
+		raise ValueError("Mère d’origine inconnue.")
 	if nom not in cache:
 		m = service.document(nom)
 		if m.dossier != v.dossier or m.variante or m.type_document != V.GENRE or m.langue != "fr":
@@ -144,7 +153,7 @@ def _preparer(d, p, v, mere, choix, cache):
 		raise ValueError("Cette variante est absente de la mère validée.")
 	actuel = cible(d, p, a, ctx_mere)
 	comparable = C.comparer_fichiers(avant, actuel, not v.get("empreintes_domaines"), p.setdefault("alias", {}))
-	r = diagnostic(comparable, actuel, ligne, mere)
+	r = diagnostic(comparable, actuel, ligne, mere, p.get("observations"))
 	r.update(code=a, document=v.name, precedente=v.name, protegee=ligne["protegee"], identique=True)
 	if ligne["protegee"]:
 		return r, None
@@ -164,7 +173,13 @@ def _preparer(d, p, v, mere, choix, cache):
 	reprendre = rattacher and bool(modifies & {"rattachement", "commune"})
 	ctx = actualisation.presentation(comparable, actuel, choix)
 	fiche = ctx["fiche_variante"]
-	nouveau = photos.legendes(contenu, comparable if "photos" in choix else avant, ctx)
+	nouveau = photos.legendes(contenu, comparable, ctx)
+	if "photos" in choix:
+		# Une vue déplacée ou renommée peut conserver les mêmes octets.
+		corrections = V.corrections_legendes(contenu, avant)
+		for i, vue in enumerate(ctx["images"]):
+			if vue.get("hash") in corrections:
+				nouveau["legendes"][i] = corrections[vue["hash"]]
 	if reprendre:
 		for k in ("article", "consignes", "connaissances_generales", "plan", "sources", "marque_document"):
 			ctx.pop(k, None)
@@ -180,7 +195,7 @@ def _preparer(d, p, v, mere, choix, cache):
 		fiche.update({k: ligne["redaction"][k] for k in ("photos", "observations")})
 	if not reprendre and not D.modifications(comparable, ctx):
 		return r, None
-	reste = diagnostic(ctx, actuel, ligne, mere)
+	reste = diagnostic(ctx, actuel, ligne, mere, p.get("observations"))
 	if not reste["domaines_modifies"]:
 		fiche.update(ligne["redaction"], empreinte_specifiques=ligne["empreinte_specifiques"])
 		empreinte = ligne["empreinte"]
@@ -192,9 +207,10 @@ def _preparer(d, p, v, mere, choix, cache):
 	trace = ctx.get("redaction_agent") or {}
 	justifications = list(heritage.justifications(contenu, nouveau, trace))
 	controles = constats.examiner(nouveau, ctx, d.get("consignes_variantes"), justifications=justifications,
-		dossier=d.name, document=v.name)
+		cache=p.setdefault("_preuves", {}), dossier=d.name, document=v.name)
 	ctx["redaction_agent"] = dict(trace, justifications=justifications, **controles)
 	r.update(identique=False, domaines_restants=reste["domaines_modifies"], **controles)
+	r["contradictions"] = [c for c in controles["constats"] if c["code"] == "contradiction_mere"]
 	liens = dict(variante=a, version_mere=fiche["mere"], empreinte_variante=empreinte)
 	return r, (nouveau, ctx, liens)
 

@@ -49,6 +49,7 @@ def mentions(valeur, motif=CONFORMITE):
 
 # Une seule classification, y compris pour les contrôles du manuel et les anciennes traces.
 REGLES = {
+	"contradiction_mere": ("bloquant", "adaptation_non_prouvee", ("citer", "confirmer", "ligne_mere", "corriger")),
 	"source_inconnue": ("bloquant", "reference_inconnue", ("citer", "confirmer", "corriger")),
 	"portee_source": ("bloquant", "autre_article", ("citer", "corriger")),
 	"source_interne": ("bloquant", "document_interne", ("citer", "corriger")),
@@ -378,13 +379,99 @@ def verifier(contenu, ctx, consignes_variantes="", pages=None):
 	return examiner(contenu, ctx, consignes_variantes, pages)["constats"]
 
 
+def _heritage(contenu, ctx, dossier, cache):
+	"""Rattacher les preuves par ligne, jamais par indice ni par verdict de la mère."""
+	import json
+	from . import heritage, illustrations as I, service
+
+	article = ctx.get("variante")
+	fiche = ctx.get("fiche_variante") or {}
+	nom = fiche.get("mere")
+	if not (dossier and article and nom) or fiche.get("mere_validee") is False:
+		return {}, {}, {}
+	cle = ("mere", dossier, nom)
+	if cle not in cache:
+		mere = service.document(nom)
+		if (mere.dossier != dossier or mere.variante or mere.statut != "Validé"
+				or mere.type_document != V.GENRE or mere.langue != "fr"):
+			return {}, {}, {}
+		cache[cle] = (json.loads(mere.contenu_json), json.loads(mere.contexte_json))
+	m, contexte = cache[cle]
+	parent = ctx["article"]["name"]
+	if (contexte["article"]["name"] != parent
+			or not any(v["name"] == article for v in contexte.get("variantes", []))):
+		return {}, {}, {}
+
+	trace = contexte.get("redaction_agent") or {}
+	codes = I.identifiants(contexte, dossier, nom)
+	reprises, propres, justifications = {}, {}, {}
+	for nature, champ in F.NOMS.items():
+		index = {}
+		for i, row in enumerate(m.get(nature, [])):
+			if portee_admise(row.get("article"), parent, article):
+				index.setdefault(PL.cle(row[champ]), []).append((i, row))
+		for j, row in enumerate(contenu[nature]):
+			endroit = f"{nature}.{j}"
+			lignes = index.get(heritage.cle(nature, row), [])
+			copie = next(((i, r) for i, r in lignes if r[champ] == row[champ]
+				and F.description(nature, row) == F.description(nature, r)
+				and row.get("source") == r.get("source")), None)
+			if not copie:
+				if not any(heritage.identique(nature, row, r) for _, r in lignes):
+					propres[endroit] = [r for _, r in lignes]
+				continue
+			i, originale = copie
+			reprises[endroit] = (originale.get("article") or parent, codes)
+			for preuve in trace.get("justifications") or []:
+				if preuve["endroit"] == f"{nature}.{i}":
+					justifications[endroit, preuve["valeur"]] = dict(preuve, endroit=endroit)
+	return reprises, propres, justifications
+
+
+def _preuve_propre(row, nature, originales, ctx, preuves, confirmations, codes):
+	"""Une valeur modifiée doit être présente dans l'article cité ou confirmée pour cette variante."""
+	a, parent = ctx["variante"], ctx["article"]["name"]
+	refs = {ref.strip() for ref in row.get("source", "").split(";")}
+	for ref in refs:
+		p = F.trouver(confirmations, row, nature, ref, parent, a)
+		if p and p.get("article") == a and p.get("genre") != F.CONFORMITE and F.couvre(p, row):
+			return True
+	article = "Article " + a
+	if article not in refs or article not in preuves:
+		return False
+	p = preuves[article]
+	# Une option ajoutée peut être décrite par un attribut (« incluse » ne figure
+	# pas nécessairement dans l'article). Les nombres et sigles restent contrôlés.
+	if not originales:
+		return True
+	texte = F.description(nature, row)
+	if nature == "caracteristiques":
+		# La simple présence d'un autre chiffre dans l'article ne prouve pas une matière ou une couleur.
+		valeur = row.get("valeur", "").strip()
+		if not valeur:
+			return False
+		if not re.fullmatch(r"[+-]?\d+(?:[.,]\d+)?", valeur):
+			return bool(PL.cle(valeur)) and " " + PL.cle(valeur) + " " in " " + PL.cle(p["texte"]) + " "
+		if S.nombre(valeur) not in p["nombres"]:
+			return False
+		unite = row.get("unite", "")
+		return (not unite or any(r.get("unite") == unite for r in originales)
+			or PL.cle(valeur + " " + unite) in PL.cle(p["texte"]))
+	# Le texte commun peut déjà contenir des mesures justifiées par la mère. Seuls
+	# les nombres ajoutés doivent aussi figurer dans l'article de cette configuration.
+	communs = set().union(*(nombres(V.NUMERO_DE_LISTE.sub("", F.description(nature, r)), codes) for r in originales))
+	return not nombres_absents([V.NUMERO_DE_LISTE.sub("", texte)], p["nombres"] | communs, codes, p["references"])
+
+
 def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=None, cache=None,
 		type_document=V.GENRE, dossier=None, document=None):
 	from . import illustrations as I
 
 	codes = I.identifiants(ctx, dossier, document)
 	preuves = donnees(ctx, consignes_variantes, codes)
-	justifications = _justifications([] if justifications is None else justifications)
+	cache = cache if cache is not None else {}
+	reprises, propres, heritees = _heritage(contenu, ctx, dossier, cache)
+	justifications = {**heritees, **_justifications([] if justifications is None else justifications)}
 	champs = list(_champs(contenu, ctx))
 	portees = {endroit: portee for endroit, _, portee, _ in champs}
 	refs = {ref.strip() for _, _, _, source in champs for ref in (source or "").split(";")}
@@ -400,19 +487,33 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 			preuves[gamme.CALCUL] = dict(portee=ctx["article"]["name"], texte="", lisible=True,
 				nombres=calcul, mentions=set())
 	confirmations = _confirmations(dossier, refs)
-	preuves.update(_pages(ctx, refs, cache if cache is not None else {}, codes))
+	preuves.update(_pages(ctx, refs, cache, codes))
 	ouverts = list(_presentation(contenu, ctx, pages))
 	if S.verifier_type(type_document) == S.TYPES[1]:
 		from . import manuel_agent
 
 		ouverts.extend(manuel_agent.controles(contenu, ctx, preuves))
 	for endroit, texte, portee, source in champs:
+		row = F.ligne(contenu, endroit)
+		portee, identifiants = reprises.get(endroit, (portee, codes))
+		portees[endroit] = portee
 		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], preuves,
-			F.ligne(contenu, endroit), confirmations, codes)
+			row, confirmations, identifiants)
 		ouverts.extend(erreurs)
+		if endroit in propres:
+			nature = endroit.split(".")[0]
+			originales = propres[endroit]
+			if not _preuve_propre(row, nature, originales, ctx, preuves, confirmations, codes):
+				if originales:
+					ouverts.append(constat("contradiction_mere", endroit, row[F.NOMS[nature]],
+						"La ligne diffère de la fiche du produit sans preuve propre à la variante.",
+						"Citez son article ou ses attributs, faites confirmer cette ligne pour la variante ou reprenez la ligne de la mère."))
+				elif not erreurs:
+					ouverts.append(constat("portee_source", endroit, source,
+						"Ajout sans preuve propre à la variante.", "Citez les données de cet article ou sa confirmation."))
 		connus = set().union(*(p["nombres"] for p in sources))
 		cites = set().union(*(p.get("references", ()) for p in sources))
-		for n in nombres_absents([texte], connus, codes, cites):
+		for n in nombres_absents([texte], connus, identifiants, cites):
 			scan = next((e["valeur"] for e in erreurs if e["code"] == "source_scannee"), None)
 			solution = (f"Demandez à l’entreprise de confirmer {I.formater(n)} de {scan} dans les consignes écrites."
 				if scan else CITER)

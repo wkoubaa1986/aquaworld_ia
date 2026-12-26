@@ -1,6 +1,6 @@
 NOTICE — DOCUMENTS PRODUIT IA
 
-L’IA rédige en français à partir des articles, variantes, sources et photos. L’employé relit, corrige et valide.
+Rédaction en français. L’employé relit, corrige et valide.
 
 Un dossier par gamme. **Créer un dossier produit** depuis la liste ou l’article ouvre aussi l’existant.
 PermissionError demande de vérifier les droits du compte avant de relancer.
@@ -16,29 +16,30 @@ Règles utiles
 - Chaque nouvelle version conserve les précédentes.
 - Dans Présenter, **Réglages distincts pour les variantes** copie la fiche mère. Avec le QR dans les illustrations juste après la présentation, la galerie s’adapte à la page. Sous 20 mm par case, seules les vues suivantes passent en suite.
 - Résoudre et enregistrer les points. Relire les constats dans voir_version ou diagnostiquer_fiche. Les blocages empêchent la validation MCP et celle des textes de l’agent à l’écran. Avertissements en commentaire, appels MCP dans issues.
-- Mise en page, logo, en-tête ou photos changés : refaire le PDF suffit. Marque commerciale changée ou variantes ajoutées : nouvelle rédaction.
+- Présentation seule de la mère, refaire le PDF et vérifier l’aperçu. Sinon relire les lignes signalées.
 - Fiche 1 page : « Sous-titre » et « Points clés » se saisissent à Relire. Si l’aperçu fait 2 pages, raccourcir. Choisir le modèle avant de rédiger : l’IA écrit court.
 - Caractéristiques par catégorie. **Compléter avec l’IA…** ajoute des lignes, **Organiser** les classe.
 - Sous chaque rubrique, **Ajouter une image ou un graphe** et **Ajouter un tableau**.
 - Dans Préparer, le plan fixe les rubriques. Les variantes reçoivent les consignes figées dans la mère et les **Consignes des variantes** actuelles. Les chiffres des deux champs comptent, même avec modèle. Préciser les options concernées.
 - **Variante modèle** (fiche française validée) guide la forme, jamais les valeurs. Sans modèle, les légendes viennent des photos. Changer le modèle ou les consignes des variantes fait réécrire les autres variantes.
-- **Créer / actualiser les fiches** préserve le modèle. Valider la mère conserve titre, légendes et rubriques renommées.
+- **Créer / actualiser les fiches** protège le modèle. Synchroniser la mère validée conserve adaptations, ajouts et retraits. Relire les écarts.
+- Une ligne identique hérite des preuves applicables. Pour contradiction_mere, citer l’article de la variante, la faire confirmer pour elle ou reprendre la ligne commune.
 - Un seul traitement à la fois par dossier : commandes bloquées entre-temps.
 
 À l’écran, rédaction, traduction, lecture IA, tableaux et illustrations IA consomment le budget.
 Correction manuelle, mise en page, PDF et validation sont gratuits. **Détail des coûts** par génération à l’étape 3.
 Plafond atteint, attendre le mois suivant ou demander au responsable de le relever.
 
-Suis `parcours_conseille` étape par étape. Rédiger et vérifier la mère, vérifier **Photos lues**, essayer deux ou trois variantes. Corriger le commun dans la mère et le particulier dans la variante. Valider un modèle puis créer les autres et **Valider les fiches prêtes**.
+Suis `parcours_conseille`. Vérifier mère et **Photos lues**, essayer deux ou trois variantes. Corriger le commun dans la mère. Valider un modèle, créer les autres puis **Valider les fiches prêtes**.
 
 Avec `preparer_action`, préparer la création du dossier, le PDF, la validation, la traduction du français ou
-- `rediger_fiche`, `rediger_manuel`, `rediger_les_deux` (texte facultatif = une consigne dictée, ajoutée aux consignes du dossier). La carte dit si le dossier est prêt.
+- `rediger_fiche`, `rediger_manuel`, `rediger_les_deux` (texte facultatif ajouté aux consignes).
 - `lire_photos` : les photos des variantes pas encore lues.
-- `fiches_variantes` (variantes = « essai », « toutes », ou des références de `fiches_par_variante.liste`). Propose « essai » tant qu’aucune fiche de variante n’existe. Toute la gamme est refusée tant que la fiche du produit n’est pas validée.
+- `fiches_variantes` (variantes = « essai » à proposer au départ, « toutes » après validation de la mère, ou références de `fiches_par_variante.liste`).
 - `valider_fiches_variantes` : les fiches prêtes.
-- `reecrire_rubrique` (rubrique, texte = ce qu’il faut changer) et `repondre_point` (point = son numéro dans `voir_version`, texte = l’information donnée par la personne, mot pour mot) : le résultat s’affiche dans la fiche ouverte, surligné, sans être enregistré avant **Enregistrer**. Version française affichée seulement. N’invente jamais l’information d’un point : demande-la.
+- `reecrire_rubrique` (rubrique, texte à changer) et `repondre_point` (numéro dans `voir_version`, réponse exacte à demander). Français affiché seulement. Relire le résultat surligné avant **Enregistrer**.
 
-Dans Présenter, **Comparer et appliquer…** montre les changements du format. Action `appliquer_format` avec nom et format_fiche de voir_dossier. Les consignes restent. Les versions faites ne changent pas. Seul System Manager choisit le défaut des nouveaux dossiers.
+Dans Présenter, **Comparer et appliquer…** compare le format. Action `appliquer_format` avec nom et format_fiche de voir_dossier. Consignes et versions conservées. Défaut réservé au System Manager.
 
 MCP Articles direct si activé, hors session sur article publié. dossier_redaction, voir_media_fiche, formats_fiche, enregistrer_format_fiche, preparer_dossier_produit, enregistrer_fiches, suivre_documents_produit. Un manuel par gamme, format_manuel, article sur les étapes propres à un modèle. Citer la page fournisseur ou une consigne de l’entreprise. Traduire le français validé avec source_fr et langue, conserver les avertissements. Relire apercu_fiche puis valider_fiches avec empreinte et zéro blocage, mère avant variantes. Reprise avec reprendre=1. IA du site sur demande expresse (ia_du_site=1).
 

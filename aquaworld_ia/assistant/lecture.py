@@ -132,8 +132,10 @@ def _etat_fiche(ligne: dict) -> str:
 		return "hors de la fiche du produit"
 	if not fiche:
 		return "à créer"
+	if fiche.get("classe") == "rattachement":
+		return "à rattacher à la mère validée"
 	if fiche["a_actualiser"]:
-		return "à actualiser"
+		return fiche.get("actualisation") or "à actualiser"
 	if fiche["statut"] == "Validé":
 		return "validée"
 	return "%d point%s à vérifier" % (fiche["points"], "s" if fiche["points"] > 1 else "") if fiche["points"] else "prête à valider"
