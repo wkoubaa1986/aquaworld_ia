@@ -1,5 +1,7 @@
 """Lecture pour le rédacteur externe. Ni session de travail, ni génération, ni enregistrement."""
 
+import json
+
 import frappe
 
 from . import contexte as C
@@ -78,3 +80,100 @@ def dossier_redaction(code, debut=0):
 			"variante": V.systeme(bool(d.get("variante_modele")))},
 		"schema": S.schema_fiche(),
 	}
+
+
+def _format(ctx, langue, rtl):
+	from . import une_page
+
+	return une_page.CLE if une_page.compose(ctx.get("mise_en_page"), langue, rtl) else "detaillee"
+
+
+def exemple(document):
+	"""Relire la version choisie indépendamment des changements ultérieurs du dossier."""
+	if not isinstance(document, str) or not document.strip():
+		raise ValueError("Identifiant de version invalide.")
+	v = service.document(document)
+	if v.type_document != V.GENRE or v.statut != "Validé":
+		raise ValueError("Choisissez une fiche technique validée.")
+	ctx, contenu = json.loads(v.contexte_json), json.loads(v.contenu_json)
+	code = v.variante or service.dossier(v.dossier).article
+	C.article_lisible(code)
+	mise = M.normaliser(ctx.get("mise_en_page"))
+	return {
+		"document": v.name, "dossier": v.dossier, "code": code, "numero": v.numero, "langue": v.langue,
+		"statut": v.statut, "contenu": contenu, "format_fiche": _format(ctx, v.langue, v.rtl),
+		"presentation": {"mise_en_page": mise, "base_reutilisable": M.de_base(mise),
+			"entete": (ctx.get("entete") or {}).get("nom", ""), "logo_marque_avec_entete": bool(ctx.get("logo_marque_avec_entete"))},
+		"plan": PL.depuis_contenu(contenu), "plan_prevu": ctx.get("plan", []),
+		"categories": list(dict.fromkeys(c["categorie"] for c in contenu.get("caracteristiques", []) if c.get("categorie"))),
+	}
+
+
+def _candidates(dossier, texte):
+	"""Lire les instantanés par lots. Ne jamais renvoyer en liste les preuves et les contenus."""
+	filtres = {"type_document": V.GENRE, "statut": "Validé"}
+	if dossier:
+		filtres["dossier"] = dossier
+	champs = ["name", "dossier", "titre", "numero", "langue", "rtl", "variante", "contexte_json"]
+	if texte:
+		champs.append("contenu_json")
+	debut = 0
+	while True:
+		lot = frappe.get_list(C.DOCUMENT, filters=filtres, fields=champs, order_by="creation desc, name desc",
+			limit_start=debut, limit_page_length=TAILLE_PAGE)
+		yield from lot
+		if len(lot) < TAILLE_PAGE:
+			return
+		debut += len(lot)
+
+
+def _contient_texte(valeur, texte):
+	if isinstance(valeur, dict):
+		return any(_contient_texte(v, texte) for v in valeur.values())
+	if isinstance(valeur, list):
+		return any(_contient_texte(v, texte) for v in valeur)
+	return isinstance(valeur, str) and texte in valeur.casefold()
+
+
+def fiches_validees(code=None, dossier=None, texte=None, groupe=None, format_fiche=None, debut=0, limite=20):
+	if any(v is not None and not isinstance(v, str) for v in (code, dossier, texte, groupe, format_fiche)):
+		raise ValueError("Les filtres de recherche doivent être du texte.")
+	if format_fiche not in (None, "detaillee", "une_page"):
+		raise ValueError("Choisissez detaillee ou une_page.")
+	if type(debut) is not int or debut < 0 or type(limite) is not int or not 1 <= limite <= 50:
+		raise ValueError("Début positif ou nul et limite de 1 à 50 attendus.")
+	if dossier:
+		service.dossier(dossier)
+	if code:
+		C.article_lisible(code)
+	texte = (texte or "").strip().casefold()
+	resultats, position = [], 0
+	articles, dossiers = {}, {}
+	for v in _candidates(dossier, texte):
+		ctx = json.loads(v.contexte_json)
+		modele = _format(ctx, v.langue, v.rtl)
+		if format_fiche and modele != format_fiche:
+			continue
+		try:
+			if v.dossier not in dossiers:
+				dossiers[v.dossier] = service.dossier(v.dossier).article
+			cible = v.variante or dossiers[v.dossier]
+			if code and cible != code:
+				continue
+			if cible not in articles:
+				a = C.article_lisible(cible)
+				articles[cible] = (a.item_name, a.item_group)
+		except (frappe.PermissionError, frappe.DoesNotExistError):
+			continue
+		nom, famille = articles[cible]
+		if groupe and famille != groupe:
+			continue
+		if texte and not _contient_texte([v.name, v.titre, cible, nom, json.loads(v.contenu_json)], texte):
+			continue
+		if position >= debut:
+			if len(resultats) == limite:
+				return {"fiches": resultats, "debut_suivant": position}
+			resultats.append(dict(document=v.name, code=cible, nom=nom, groupe=famille, titre=v.titre, dossier=v.dossier,
+				produit=dossiers[v.dossier], variante=v.variante or "", langue=v.langue, numero=v.numero, format_fiche=modele))
+		position += 1
+	return {"fiches": resultats, "debut_suivant": None}

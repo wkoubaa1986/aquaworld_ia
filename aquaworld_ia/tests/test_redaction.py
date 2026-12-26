@@ -93,3 +93,54 @@ class TestRedaction(unittest.TestCase):
 		self.db.get_value.return_value = "D"
 		with patch.object(service, "dossier", side_effect=frappe.PermissionError), self.assertRaises(frappe.PermissionError):
 			R.dossier_redaction("M")
+
+
+class TestFichesValidees(unittest.TestCase):
+	def setUp(self):
+		self.docs = [frappe._dict(name=n, dossier="D", type_document=V.GENRE, statut="Validé", titre="Filtre",
+			numero=1, variante=variante, langue=langue, rtl=0, contexte_json=json.dumps({
+				"article": {"name": "A"}, "mise_en_page": {"modele": UP.CLE, "qr_url": "https://exemple.invalid/a"},
+				"entete": {"nom": "Bandeau"}, "plan": [{"titre": "Usage", "sous": []}]}),
+			contenu_json=json.dumps({"sections": [{"titre": "Entretien", "texte": "## Rinçage\nRincer"}]}))
+			for n, variante, langue in (("F1", "V", "fr"), ("F2", None, "ar"), ("F3", None, "fr"), ("F4", "X", "fr"))]
+		self.enterContext(patch.object(frappe, "get_list", side_effect=self.liste))
+		self.enterContext(patch.object(service, "dossier", return_value=frappe._dict(article="A")))
+		self.enterContext(patch.object(C, "article_lisible", side_effect=self.article))
+
+	def article(self, code):
+		if code == "X":
+			raise frappe.PermissionError()
+		return frappe._dict(item_name="Produit " + code, item_group="Filtres")
+
+	def liste(self, dt, filters, fields, order_by, limit_start, limit_page_length):
+		self.assertEqual(dt, C.DOCUMENT)
+		self.assertEqual(filters, {"statut": "Validé", "type_document": V.GENRE})
+		return self.docs[limit_start:limit_start + limit_page_length]
+
+	def test_recherche_contenu_groupe_modele_et_droits(self):
+		with patch.object(R, "TAILLE_PAGE", 2):
+			r = R.fiches_validees(texte="RINÇAGE", groupe="Filtres", format_fiche=UP.CLE, limite=1)
+			self.assertEqual([x["document"] for x in r["fiches"]], ["F1"])
+			self.assertEqual(r["debut_suivant"], 1)
+			suite = R.fiches_validees(format_fiche=UP.CLE, debut=1)
+		self.assertEqual([x["document"] for x in suite["fiches"]], ["F3"])
+		self.assertIsNone(suite["debut_suivant"])
+		self.assertNotIn("contexte_json", suite["fiches"][0])
+		self.assertEqual(R.fiches_validees(format_fiche="detaillee")["fiches"][0]["document"], "F2")
+		self.assertEqual(R.fiches_validees(groupe="Autre")["fiches"], [])
+		self.assertEqual(R.fiches_validees(texte="sections")["fiches"], [])
+		with self.assertRaises(ValueError):
+			R.fiches_validees(limite=1000)
+
+	def test_exemple_fige_et_plan_effectivement_redige(self):
+		fiche = self.docs[0]
+		with patch.object(service, "document", return_value=fiche):
+			r = R.exemple("F1")
+			self.assertEqual(r["plan_prevu"][0]["titre"], "Usage")
+			self.assertEqual(r["plan"], [{"titre": "Entretien", "sous": ["Rinçage"]}])
+			self.assertEqual(r["presentation"]["entete"], "Bandeau")
+			self.assertNotIn("qr_url", r["presentation"]["base_reutilisable"])
+			self.assertIn("qr_url", r["presentation"]["mise_en_page"])
+			fiche.statut = "Brouillon"
+			with self.assertRaises(ValueError):
+				R.exemple("F1")

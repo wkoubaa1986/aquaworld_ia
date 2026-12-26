@@ -807,6 +807,13 @@ du début. Chaque composition a son empreinte du contenu, de la disposition, du 
 Le champ `empreinte` du résumé reprend celle du modèle du dossier, ou vaut null si ce modèle n’a pas été demandé.
 Une correction essayée reste un brouillon. L’aperçu ne modifie ni le réglage choisi ni la fiche enregistrée.
 
+Pour prendre exemple sur une fiche validée, appeler `documents_produit(validees=1)`. Affiner par `texte`
+(code, nom, titre ou contenu), `groupe` exact, `format_fiche` (`detaillee` ou `une_page` réellement composé),
+`code` ou `dossier`. Les versions les plus récentes viennent en premier. Passer le `document` choisi à
+`lire_document_produit` avec `exemple=1`. On retrouve le contenu, la présentation enregistrée, le plan prévu
+et le plan rédigé avec ses sous-titres. La base réutilisable retire le QR du produit et les réglages propres
+à ses photos. Toute valeur technique du nouveau produit doit avoir sa propre justification.
+
 ### La méthode : une fiche technique à variantes, étape par étape (30/11/2026, v0.64.0)
 
 Demandes du 30/11/2026 : « est-ce qu’il y a moyen de mieux contrôler la génération des fiches techniques à partir de
