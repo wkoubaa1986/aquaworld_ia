@@ -10,7 +10,7 @@ from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime
 from frappe.utils.file_manager import save_file
 
-from aquaworld_ia.documents_produit import contexte as C
+from aquaworld_ia.documents_produit import contexte as C, domaines
 from aquaworld_ia.documents_produit import mise_en_page as M
 from aquaworld_ia.documents_produit import plan as PL
 from aquaworld_ia.documents_produit import structure as S
@@ -228,6 +228,10 @@ def actualisations(d, versions, contextes):
 				fields=["name", "contexte_json"], limit_page_length=50):
 			v = perimees[r.name]
 			avant = json.loads(r.contexte_json)
+			if not v.variante and domaines.a_jour(frappe._dict(empreinte_context=v.empreinte_context,
+					contexte_json=r.contexte_json), contextes[v.type_document]):
+				v["a_actualiser"] = False
+				continue
 			if v.variante:
 				raison, action, ia = V.diagnostic_variante(avant, plan["lignes"].get(v.variante), plan["mere"])
 			else:
@@ -672,6 +676,7 @@ def nouvelle_version(parent, genre, contenu, ctx, langue="fr", libelle="Françai
 			"contenu_json": json.dumps(contenu, ensure_ascii=False),
 			"contexte_json": json.dumps(ctx, ensure_ascii=False),
 			"empreinte_context": S.empreinte(S.contexte_version(ctx)),
+			"empreintes_domaines": json.dumps(domaines.empreintes(ctx, contenu)),
 		}
 	)
 	v.flags.document_produit_interne = True
@@ -748,7 +753,7 @@ def presentation_actuelle(ctx, d, genre, variante=None):
 		nouveau_ctx["logo_marque_avec_entete"] = 1
 	else:
 		nouveau_ctx.pop("logo_marque_avec_entete", None)
-	return nouveau_ctx
+	return nouveau_ctx if domaines.modifications(ctx, nouveau_ctx) else ctx
 
 
 def appliquer_entete(v, d):

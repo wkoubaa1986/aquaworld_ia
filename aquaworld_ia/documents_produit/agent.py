@@ -6,7 +6,7 @@ from functools import partial
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
-from . import constats, contexte as C, gamme_agent, pdf_agent, redaction, service, structure as S, traitement, variantes as V
+from . import domaines, constats, contexte as C, gamme_agent, pdf_agent, redaction, service, structure as S, traitement, variantes as V
 
 
 def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=None, cache=None,
@@ -27,7 +27,7 @@ def _sauver(d, ctx, contenu, derniere, precedente, appliquer, type_document, lie
 	if type_document == V.GENRE and not liens.get("variante") and not liens.get("source_fr"):
 		ctx["correction_humaine"] = True
 	avant = service.document(derniere.name) if derniere else None
-	identique = bool(avant and avant.empreinte_context == S.empreinte(S.contexte_version(ctx))
+	identique = bool(avant and domaines.a_jour(avant, ctx)
 		and json.loads(avant.contenu_json) == contenu
 		and (avant.source_fr or None) == liens.get("source_fr")
 		and (not liens.get("source_fr") or avant.rtl == liens["rtl"])
@@ -151,7 +151,7 @@ def _reprendre_apres_validation(d, v, p, appliquer, cache):
 	avant = V.base_variante(m.name, False, ligne["empreinte_specifiques"], p["logo_galerie"], d.get("format_fiche"))
 	if (m.statut != "Validé" or v.version_mere != m.name or fiche.get("mere_validee") is not False
 			or S.empreinte(avant) != v.empreinte_variante or v.statut != "Brouillon"
-			or service.document(m.name).empreinte_context != S.empreinte(redaction.contexte_fiche(d))
+			or not domaines.a_jour(service.document(m.name), redaction.contexte_fiche(d))
 			or service.presentation_actuelle(ctx, d, V.GENRE, a) != ctx):
 		raise ValueError("D’autres données ont changé. Relisez le dossier puis actualisez la variante.")
 	fiche["mere_validee"] = True

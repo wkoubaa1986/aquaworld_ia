@@ -29,6 +29,7 @@ class DocumentProduit(Document):
 				"contexte_json",
 				"source_fr",
 				"empreinte_context",
+				"empreintes_domaines",
 				"variante",
 				"version_mere",
 				"empreinte_variante",

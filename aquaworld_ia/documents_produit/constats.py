@@ -7,7 +7,7 @@ import re
 
 import frappe
 
-from . import confirmations as F, formats, gamme, plan as PL, structure as S, une_page, variantes as V
+from . import domaines, confirmations as F, formats, gamme, plan as PL, structure as S, une_page, variantes as V
 
 PAGE = S.PAGE_SOURCE
 CONFORMITE = re.compile(r"(?<!\w)(CE(?!\w)|(?i:NSF|ISO|RoHS|WQA|FDA)(?![a-zA-Z]))")
@@ -361,7 +361,7 @@ def recalculer(v, pages=None):
 			logo=p["logo_galerie"])
 		ctx["fiche_variante"]["mere_validee"] = mere.statut == "Validé"
 		ctx = service.presentation_actuelle(ctx, d, V.GENRE, v.variante)
-	elif S.empreinte(ctx) != v.empreinte_context:
+	elif not domaines.a_jour(v, ctx):
 		raise ValueError("Actualisez le document avant validation. Les données du dossier ont changé.")
 	contenu = S.normaliser(json.loads(v.contenu_json), ctx)
 	if genre == S.TYPES[1]:

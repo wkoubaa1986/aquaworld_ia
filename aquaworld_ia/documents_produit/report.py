@@ -13,7 +13,7 @@ from unittest.mock import patch
 import frappe
 from frappe.model.naming import parse_naming_series
 
-from aquaworld_ia.documents_produit import marques, mise_en_page, plan, service
+from aquaworld_ia.documents_produit import domaines, marques, mise_en_page, plan, service
 from aquaworld_ia.documents_produit import report_fichiers as F
 from aquaworld_ia.documents_produit import structure as S
 from aquaworld_ia.documents_produit import variantes as V
@@ -24,9 +24,9 @@ CHAMPS = ("article", "titre", "entete", "marque_document", "logo_marque_avec_ent
 	"mises_en_page", "plans", "format_fiche", "format_manuel", "etat_traitement", "progression", "message_traitement")
 TABLES = {"variantes": ("article",), "sources": ("fichier", "pages", "article"), "images": ("image", "legende", "article")}
 VERSION = ("name", "dossier", "type_document", "titre", "langue", "libelle_langue", "rtl", "numero", "statut",
-	"source_fr", "variante", "version_mere", "empreinte_variante", "contenu_json", "contexte_json", "empreinte_context",
+	"source_fr", "variante", "version_mere", "empreinte_variante", "contenu_json", "contexte_json", "empreinte_context", "empreintes_domaines",
 	*F.PIECES)
-JSON = ("mises_en_page", "plans", "contexte_json", "contenu_json")
+JSON = ("mises_en_page", "plans", "contexte_json", "contenu_json", "empreintes_domaines")
 ETAT = ("statut", "a_actualiser", "raison_actualisation")
 _ID = re.compile(r"\b(?:DOC-P|DPR)-\d{4}-\d{5,}\b")
 
@@ -169,6 +169,8 @@ def _version(v, bases, noms, urls):
 			resultat["empreinte_variante"] = S.empreinte(nouvelle)
 	if _empreinte(v["contexte_json"]) == v["empreinte_context"]:
 		resultat["empreinte_context"] = _empreinte(ctx)
+	if v.get("empreintes_domaines"):
+		resultat["empreintes_domaines"] = domaines.empreintes(ctx, resultat["contenu_json"])
 	return resultat
 
 
@@ -200,7 +202,7 @@ def _identite(v):
 
 
 def _signature(v):
-	return S.empreinte({k: v[k] for k in VERSION if k not in (*F.PIECES, "statut")})
+	return S.empreinte({k: v[k] for k in VERSION if k not in (*F.PIECES, "statut", "empreintes_domaines")})
 
 
 def _correspondance(paquet, verrou):
@@ -218,6 +220,9 @@ def _correspondance(paquet, verrou):
 		for table, cles in TABLES.items():
 			if any(set(r) != set(cles) for r in champs[table]):
 				raise ValueError("Schéma d’une ligne du dossier incorrect.")
+		# Le cache déduit des deux JSON n'entre pas dans les reçus de report historiques.
+		for v in d["versions"]:
+			v.setdefault("empreintes_domaines", None)
 		if any(set(v) != set(VERSION) for v in d["versions"]):
 			raise ValueError("Schéma de version incorrect.")
 		mise_en_page.configuration(champs["mises_en_page"])
@@ -281,6 +286,7 @@ def _conserver_empreintes(v, avant):
 	Le reçu a déjà vérifié l'identité de la version source. Garder les empreintes figées à la première insertion.
 	"""
 	v["empreinte_context"] = avant["empreinte_context"]
+	v["empreintes_domaines"] = avant.get("empreintes_domaines")
 	v["empreinte_variante"] = avant["empreinte_variante"]
 	fiche = avant["contexte_json"].get("fiche_variante") or {}
 	if "empreinte_specifiques" in fiche:
