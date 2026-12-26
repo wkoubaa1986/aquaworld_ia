@@ -900,6 +900,12 @@ applicables de la mère validée. Une adaptation remplace la ligne commune. En c
 citez les données de l’article de la variante, faites confirmer la ligne pour cette référence, ou rétablissez
 la ligne commune. Une confirmation ordinaire ne couvre aucun sigle de conformité.
 
+Dans les adaptations d’une variante, **Fiche du produit** et les anciens numéros des fiches mères du
+même dossier renvoient à la mère validée de rattachement. La synchronisation remplace ces numéros par le
+libellé stable. La même rubrique garde ses mesures communes. Justifiez chaque nombre ajouté pour la variante.
+Une mention de conformité ne change ni d’objet ni de portée. **Connaissances générales** entraîne un
+avertissement `connaissances_generales` à relire et ne justifie aucun nombre ni sigle.
+
 Le serveur conserve les cinq empreintes dans `Document Produit.empreintes_domaines`. La migration du schéma
 ajoute ce champ en lecture seule. La lecture des anciennes versions le calcule depuis les deux JSON archivés.
 Les fonctions Python `actualisation.actualiser_fiche` et `synchronisation.synchroniser_variantes` simulent par

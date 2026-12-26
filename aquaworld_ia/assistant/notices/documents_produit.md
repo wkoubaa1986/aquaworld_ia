@@ -24,6 +24,7 @@ Règles utiles
 - **Variante modèle** (fiche française validée) guide la forme, jamais les valeurs. Sans modèle, les légendes viennent des photos. Changer le modèle ou les consignes des variantes fait réécrire les autres variantes.
 - **Créer / actualiser les fiches** protège le modèle. Synchroniser la mère validée conserve adaptations, ajouts et retraits. Relire les écarts.
 - Une ligne identique hérite des preuves applicables. Pour contradiction_mere, citer l’article de la variante, la faire confirmer pour elle ou reprendre la ligne commune.
+- Fiche du produit renvoie à la mère validée. Les mesures communes de la même rubrique sont reprises. Justifier tout ajout chiffré. Relire l’avertissement Connaissances générales, qui ne justifie ni chiffre ni conformité.
 - Un seul traitement à la fois par dossier : commandes bloquées entre-temps.
 
 À l’écran, rédaction, traduction, lecture IA, tableaux et illustrations IA consomment le budget.
