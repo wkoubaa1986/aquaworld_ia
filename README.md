@@ -910,7 +910,53 @@ Le serveur conserve les cinq empreintes dans `Document Produit.empreintes_domain
 ajoute ce champ en lecture seule. La lecture des anciennes versions le calcule depuis les deux JSON archivés.
 Les fonctions Python `actualisation.actualiser_fiche` et `synchronisation.synchroniser_variantes` simulent par
 défaut. Avec `appliquer=1`, elles enregistrent seulement les changements dans de nouveaux brouillons, sans
-appel IA, validation ni production de PDF. Elles ne sont pas exposées comme outils MCP dans cette version.
+appel IA, validation ni production de PDF. Le MCP les propose sur le circuit direct.
+
+### Valider une gamme avec le MCP Articles
+
+Dans Articles 2.5.0 et le combiné DEV 1.5.0, les fiches françaises d’un produit déjà publié se traitent
+sans session ni IA du site. Une demande de validation de la gamme suffit. L’agent peut suivre les appels
+proposés dans `suite`. Pour les manuels et les traductions, garder la validation individuelle.
+
+1. Lire `dossier_redaction(code="AP-M")`, puis `diagnostiquer_fiche(code="AP-M")`.
+   Inspecter les photos et la portée des déclarations de conformité.
+2. Essayer `actualiser_fiche(code="AP-M", domaines=["photos","legendes","presentation"], appliquer=0)`.
+   On peut aussi donner `document` seul pour désigner la dernière mère, ou omettre les domaines.
+   `mise_en_page` désigne la présentation. `donnees` indique les lignes à revoir.
+   Une réponse comme `{"domaines_repris":["photos"],"suivant":"actualiser_fiche"}` invite à appliquer avec
+   `appliquer=1`. Une version périmée demande de relire la dernière fiche. Pour les données techniques,
+   utiliser `enregistrer_fiches` avec le texte complet et la version précédente.
+3. Poser les questions nécessaires en une fois. Après réponse, grouper les confirmations via
+   `confirmer_fiche`. Relire `apercu_fiche(document, modele="actuel")` et appeler
+   `valider_fiches(document, empreinte)` pour la mère. Une modification de présentation crée aussi un
+   brouillon à valider avant la synchronisation.
+4. Essayer `synchroniser_variantes(code="AP-M", variantes=[], appliquer=0)`. La liste vide prend les
+   références cochées. On peut préciser des codes et limiter `domaines` à `rattachement`, `commune`,
+   `specificites`, `photos`, `legendes` ou `mise_en_page`. Exemple de résultat
+   `{"classes":{"commune":44,"specificites":1},"a_rediger":["V1"]}`. Contrôler les lignes gardées et les
+   contradictions avant d’appliquer. Sans mère validée, le serveur refuse la reprise. Au-delà de 50 variantes,
+   l’écriture part en file. Rédiger seulement les variantes absentes ou à réécrire avec `enregistrer_fiches`.
+5. Appeler `valider_fiches_lot(code="AP-M", toutes=1, appliquer=0)` pour les dernières variantes.
+   Exemple de lancement `{"lot":"L1","etat":"En attente","suivant":"suivre_lot_fiches"}`. Au terme de la
+   simulation, lire les aperçus contrôlés par le serveur, les refus et les avertissements. Relancer avec la
+   même sélection, `appliquer=1` et le `jeton_lot` rendu. Un jeton manquant ou inconnu empêche le départ.
+   Une fiche remplacée ou un aperçu modifié est refusé individuellement. Les autres validations continuent.
+   Chacune produit le PDF privé et un commentaire avec le lot, la date et le compte.
+6. Si un changement du moteur le justifie, essayer `regenerer_pdf_lot(documents=["F1","F2"], appliquer=0)`,
+   puis appliquer pour remplacer les PDF modifiés. Le rendu utilise le contexte enregistré de chaque version.
+   Une image absente ou une erreur de composition est signalée par fiche. Exemple après suivi
+   `{"totaux":{"régénéré":1,"inchangé":1}}`. Pour ces deux outils, fournir soit des versions d’un même dossier,
+   soit le code et une liste `variantes`, soit le code et `toutes=1`. Cette dernière option inclut aussi la mère
+   pour la régénération. Pour valider la mère dans un lot, la désigner explicitement dans `documents`.
+7. Après chaque lancement, appeler `suivre_lot_fiches(lot="L1")` ou donner le code seul pour le dernier lot.
+   Exemple `{"etat":"Terminé","progression":100,"totaux":{"validé":44,"refusé":1},"suivant":"diagnostiquer_fiche"}`.
+   Lire `documents`, `echecs` et leurs `issue`. Signaler les statuts, raisons et liens privés. Le rapport reste
+   accessible au compte demandeur sous ses droits actuels. Un autre compte reçoit un refus.
+
+Les compositions en lot sont différées, y compris les simulations. Seuls le suivi du dossier et le rapport
+technique sont enregistrés en simulation. Un traitement à la fois par dossier. Une relance avec les mêmes
+arguments reprend les échecs sans doubler les versions validées. Après une correction, simuler à nouveau.
+La migration ajoute `Rapport Lot Fiches`, sans patch de données. Le rapport disparaît avec le dossier.
 
 ### Confirmer une donnée de l’entreprise
 
@@ -996,7 +1042,7 @@ La variante choisie comme modèle est protégée. Lire les photos avec `voir_med
 Les erreurs sont indiquées par variante. Les PDF des brouillons enregistrés partent en file après l’écriture.
 Retrouver les versions dans `suivre_documents_produit`. Renvoyer le même lot réessaie les PDF manquants.
 
-Pour valider, parcourir toutes les pages de `apercu_fiche(document, modele="actuel")` sans remplacer le contenu.
+Pour valider une fiche individuellement, parcourir toutes les pages de `apercu_fiche(document, modele="actuel")` sans remplacer le contenu.
 Donner à `valider_fiches(document, empreinte)` le nom de cette dernière version enregistrée et son `empreinte`,
 distincte de l’empreinte de pagination. Le serveur vérifie la présentation et les images, les points à vérifier,
 les sources et les constats sur le PDF définitif. Un refus demande de corriger puis de relire. Le commentaire
