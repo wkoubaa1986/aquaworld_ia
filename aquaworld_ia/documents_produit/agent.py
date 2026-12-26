@@ -36,6 +36,9 @@ def _sauver(d, ctx, contenu, derniere, precedente, appliquer, type_document, lie
 		and (avant.empreinte_variante or "") == (liens.get("empreinte_variante") or ""))
 	resultat = dict(applique=bool(appliquer), type_document=type_document, dossier=d.name, precedente=avant.name if avant else None,
 		identique=identique, code=liens.get("variante") or d.article, **bilan)
+	# Les brouillons restent enregistrables, même avec des constats. Le conseil ne fait pas partie de la trace.
+	if bloquants := constats.trier(bilan["constats"])[0]:
+		resultat["message_controles"] = constats.suite(bloquants)
 	if liens.get("source_fr"):
 		resultat.update(source_fr=liens["source_fr"], langue=liens["langue"], rtl=liens["rtl"])
 	if not appliquer:

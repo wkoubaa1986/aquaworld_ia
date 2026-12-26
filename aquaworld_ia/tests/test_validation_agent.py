@@ -71,7 +71,7 @@ class TestValidation(unittest.TestCase):
 		with pymupdf.open() as pdf:
 			pdf.new_page()
 			self.enterContext(patch.object(A.latex, "compiler", return_value=(pdf.tobytes(), b"")))
-		with self.assertRaisesRegex(ValueError, "Constats ouverts"):
+		with self.assertRaisesRegex(ValueError, "Constats ouverts.*nombre_absent × 1.*appelez diagnostiquer_fiche"):
 			A.valider("F", e)
 		self.ctx["consignes"] = "987 W"
 		with self.assertRaisesRegex(ValueError, "changé"):

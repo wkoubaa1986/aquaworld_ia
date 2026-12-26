@@ -238,7 +238,7 @@ def voir_version(document: str) -> dict:
 		"controles": {k: bilan[k] for k in ("resume", "bloquants", "avertissements", "nombre_leves",
 			"pret_a_valider", "controle_ecran")},
 		"premiers_constats": [{k: _court(p[k], 200) for k in ("libelle_endroit", "valeur", "gravite", "raison", "solution")}
-			for p in bilan["constats"][:8]],
+			| {"outils_mcp": [issue["outil"] for issue in p.get("issues", [])]} for p in bilan["constats"][:8]],
 		"document": v.name, "dossier": v.dossier, "type": v.type_document, "langue": v.libelle_langue or v.langue,
 		"version": v.numero, "statut": v.statut, "pdf_fait": bool(v.pdf), "variante": v.variante or None,
 		"titre": _court(contenu.get("titre"), 160), "presentation": _court(contenu.get("resume"), 300),

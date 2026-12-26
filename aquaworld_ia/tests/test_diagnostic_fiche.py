@@ -113,3 +113,40 @@ class TestDiagnostic(unittest.TestCase):
 		service.document.side_effect = frappe.PermissionError()
 		with self.assertRaises(frappe.PermissionError):
 			D.diagnostiquer_fiche(document="V")
+
+	def test_chaque_blocage_propose_un_parcours_mcp(self):
+		for code, (gravite, cause, actions) in K.REGLES.items():
+			if gravite != "bloquant":
+				continue
+			with self.subTest(code=code):
+				self.assertTrue(actions)
+				p = dict(code=code, endroit="sections.0", valeur="M")
+				appels = list(D.issues(self.v, self.ctx, p))
+				self.assertTrue(appels)
+				self.assertIn(appels[-1]["outil"], {"enregistrer_fiches", "valider_fiches"})
+				self.assertNotIn("confirmer_fiche", [a["outil"] for a in appels])
+
+	def test_preparation_confirmation_sans_reponse_ni_choix_anticipe(self):
+		self.c["caracteristiques"][0]["valeur"] = "NSF"
+		self.figer()
+		r = D.pour_version(self.v)
+		p = next(p for p in r["constats"] if p["code"] == "conformite_absente")
+		a = next(a for a in p["issues"] if a["outil"] == "confirmer_fiche")
+		self.assertIn("NSF", a["question"])
+		self.assertIn("composant", a["question"])
+		self.assertEqual(a["a_completer"], ["paroles", "objet"])
+		self.assertEqual(a["arguments"], dict(document="V", type_document=V.GENRE, appliquer=0, confirmations=[
+			dict(code=p["code"], endroit=p["endroit"], valeur="NSF", sigle="NSF", genre="conformité")]))
+		self.v.statut = "Validé"
+		self.assertNotIn("confirmer_fiche", str(D.pour_version(self.v)["constats"]))
+
+	def test_actions_pour_variante_et_mere(self):
+		self.v.variante = "A"
+		a, b, c = D.issues(self.v, self.ctx, dict(code="mere_non_validee", valeur="MERE"))
+		self.assertEqual(a["arguments"]["document"], "MERE")
+		self.assertEqual(b["a_completer"], ["empreinte"])
+		self.assertEqual(c["arguments"]["variantes"], [dict(code="A", reprendre=1)])
+		lecture, ecriture = D.issues(self.v, self.ctx, dict(code="point"))
+		self.assertEqual(ecriture["arguments"]["code"], "M")
+		self.assertEqual(ecriture["arguments"]["variantes"], [dict(code="A", precedente="V")])
+		self.assertEqual(ecriture["a_completer"], ["variantes[0].contenu"])

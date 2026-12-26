@@ -1,5 +1,6 @@
 """Contrôles déterministes de la fiche finale, indépendants des points saisis par le rédacteur."""
 
+from collections import Counter
 from datetime import date
 from html import escape
 import re
@@ -34,34 +35,34 @@ def mentions(valeur, motif=CONFORMITE):
 
 # Une seule classification, y compris pour les contrôles du manuel et les anciennes traces.
 REGLES = {
-	"source_inconnue": ("bloquant", "reference_inconnue"),
-	"portee_source": ("bloquant", "autre_article"),
-	"source_interne": ("bloquant", "document_interne"),
-	"source_scannee": ("bloquant", "texte_illisible"),
-	"confirmation_perimee": ("bloquant", "donnee_modifiee"),
-	"confirmation_ancienne": ("avertissement", "plus_de_douze_mois"),
-	"nombre_absent": ("bloquant", "nombre_non_justifie"),
-	"conformite_absente": ("bloquant", "conformite_non_prouvee"),
-	"fiche_vide": ("bloquant", "contenu_manquant"),
-	"plan": ("bloquant", "rubriques_du_plan"),
-	"ordre_plan": ("bloquant", "ordre_des_rubriques"),
-	"format": ("bloquant", "ecart_au_format"),
-	"pages": ("bloquant", "depassement"),
-	"mere_non_validee": ("bloquant", "validation_mere"),
-	"point": ("bloquant", "point_ouvert"),
-	"actualisation": ("bloquant", "version_perimee"),
-	"etapes_absentes": ("bloquant", "etapes_manquantes"),
-	"portee_etape": ("bloquant", "autre_modele"),
-	"etape_vide": ("bloquant", "texte_manquant"),
-	"securite": ("bloquant", "securite_non_sourcee"),
-	"mesure": ("bloquant", "unite_ou_valeur"),
-	"manuel_fournisseur": ("bloquant", "appui_manquant"),
-	"consigne_sans_source": ("bloquant", "hors_rubrique"),
+	"source_inconnue": ("bloquant", "reference_inconnue", ("citer", "confirmer", "corriger")),
+	"portee_source": ("bloquant", "autre_article", ("citer", "corriger")),
+	"source_interne": ("bloquant", "document_interne", ("citer", "corriger")),
+	"source_scannee": ("bloquant", "texte_illisible", ("citer", "corriger")),
+	"confirmation_perimee": ("bloquant", "donnee_modifiee", ("confirmer", "citer", "corriger")),
+	"confirmation_ancienne": ("avertissement", "plus_de_douze_mois", ("relire",)),
+	"nombre_absent": ("bloquant", "nombre_non_justifie", ("citer", "confirmer", "corriger")),
+	"conformite_absente": ("bloquant", "conformite_non_prouvee", ("citer", "confirmer", "corriger")),
+	"fiche_vide": ("bloquant", "contenu_manquant", ("dossier", "corriger")),
+	"plan": ("bloquant", "rubriques_du_plan", ("dossier", "corriger")),
+	"ordre_plan": ("bloquant", "ordre_des_rubriques", ("dossier", "corriger")),
+	"format": ("bloquant", "ecart_au_format", ("format", "corriger")),
+	"pages": ("bloquant", "depassement", ("apercu", "corriger")),
+	"mere_non_validee": ("bloquant", "validation_mere", ("mere", "reprendre")),
+	"point": ("bloquant", "point_ouvert", ("corriger",)),
+	"actualisation": ("bloquant", "version_perimee", ("dossier", "actualiser")),
+	"etapes_absentes": ("bloquant", "etapes_manquantes", ("dossier", "corriger")),
+	"portee_etape": ("bloquant", "autre_modele", ("dossier", "corriger")),
+	"etape_vide": ("bloquant", "texte_manquant", ("dossier", "corriger")),
+	"securite": ("bloquant", "securite_non_sourcee", ("citer", "corriger")),
+	"mesure": ("bloquant", "unite_ou_valeur", ("citer", "corriger")),
+	"manuel_fournisseur": ("bloquant", "appui_manquant", ("citer", "corriger")),
+	"consigne_sans_source": ("bloquant", "hors_rubrique", ("citer", "corriger")),
 }
 
 
 def qualifier(point):
-	gravite, cause = REGLES.get(point["code"], ("bloquant", point["code"]))
+	gravite, cause, _ = REGLES.get(point["code"], ("bloquant", point["code"], ()))
 	return dict(point, gravite=gravite, cause=cause)
 
 
@@ -75,6 +76,12 @@ def trier(points):
 		p = qualifier(point)
 		(avertissements if p["gravite"] == "avertissement" else bloquants).append(p)
 	return bloquants, avertissements
+
+
+def suite(bloquants):
+	comptes = Counter(p["code"] for p in bloquants)
+	detail = ", ".join(f"{code} × {n}" for code, n in sorted(comptes.items()))
+	return f"Constats ouverts ({len(bloquants)}) · {detail} · appelez diagnostiquer_fiche."
 
 
 def note(avertissements):

@@ -31,6 +31,65 @@ def situer(p, contenu):
 	return dict(K.qualifier(p), libelle_endroit=libelle, source=p.get("source", source), source_citee=source)
 
 
+def _appel(action, outil, arguments, *a_completer):
+	appel = dict(action=action, outil=outil, arguments=arguments)
+	if a_completer:
+		appel["a_completer"] = list(a_completer)
+	return appel
+
+
+def issues(v, ctx, p, proposition=None):
+	"""Préremplir les identifiants connus. Ne jamais fabriquer une réponse, un contenu ou une empreinte."""
+	genre = v.type_document
+	parent = ctx["article"]["name"]
+	document = dict(document=v.name, type_document=genre)
+	regle = K.REGLES.get(p["code"])
+	if not regle:
+		return
+	for action in regle[2]:
+		if action in ("dossier", "citer"):
+			yield _appel(action, "dossier_redaction", dict(code=parent, type_document=genre))
+		elif action == "confirmer" and proposition:
+			ligne = {k: p[k] for k in ("endroit", "code", "valeur")}
+			manquants = ["paroles"]
+			if p["code"] == "conformite_absente":
+				ligne.update(genre=F.CONFORMITE, sigle=p["valeur"])
+				manquants.append("objet")
+			appel = _appel(action, "confirmer_fiche", dict(document, confirmations=[ligne], appliquer=0), *manquants)
+			appel["question"] = F.question(proposition)
+			if "objet" in manquants:
+				appel.update(objets=list(F.OBJETS), composant_requis_si="Composant")
+			yield appel
+		elif action in ("relire", "corriger", "actualiser"):
+			yield _appel("relire", "lire_document_produit", document)
+			if action == "relire":
+				continue
+			args = dict(code=parent, type_document=genre, appliquer=0)
+			cible, prefixe = args, ""
+			if v.langue != "fr":
+				args.update(langue=v.langue, source_fr=v.source_fr)
+			elif v.variante:
+				cible, prefixe = dict(code=v.variante), "variantes[0]."
+				args["variantes"] = [cible]
+			champs = [prefixe + "contenu"]
+			if action == "actualiser":
+				champs.append(prefixe + "precedente")
+			else:
+				cible["precedente"] = v.name
+			yield _appel(action, "enregistrer_fiches", args, *champs)
+		elif action == "format":
+			yield _appel(action, "formats_fiche", dict(identifiant=p["valeur"], type_document=genre))
+		elif action == "apercu":
+			yield _appel(action, "apercu_fiche", dict(document, modele="actuel"))
+		elif action == "mere":
+			mere = dict(document=p["valeur"], type_document=V.GENRE)
+			yield _appel(action, "apercu_fiche", dict(mere, modele="actuel"))
+			yield _appel(action, "valider_fiches", mere, "empreinte")
+		elif action == "reprendre":
+			yield _appel(action, "enregistrer_fiches", dict(code=parent, type_document=genre,
+				variantes=[dict(code=v.variante, reprendre=1)], appliquer=0))
+
+
 def _pages(v):
 	if not v.pdf:
 		return None
@@ -75,13 +134,20 @@ def pour_version(v):
 		bilan["constats"].append(K.constat("actualisation", "document", v.name, str(exc),
 			"Actualisez le document et relisez la version enregistrée."))
 	ouverts = [situer(p, contenu) for p in bilan["constats"]]
-	leves = [situer(p, contenu) for p in bilan["leves"]]
+	proposes = {}
+	if not any(p["code"] == "actualisation" for p in ouverts):
+		proposes = {(p["endroit"], p["code"], p["valeur"]): p for p in F.propositions(v, contenu, ouverts)}
+	for p in ouverts:
+		proposition = proposes.get((p["endroit"], p["code"], p["valeur"]))
+		p["issues"] = list(issues(v, ctx, p, proposition))
+	leves = [dict(situer(p, contenu), issues=[]) for p in bilan["leves"]]
 	bloquants, avertissements = K.trier(ouverts)
 	points = contenu.get("points_a_verifier") or []
 	trace = ctx.get("redaction_agent") or {}
 	return dict(document=v.name, type_document=v.type_document, langue=v.langue, dossier=v.dossier,
 		code=v.variante or ctx["article"]["name"], statut=v.statut, pages=pages,
 		constats=ouverts, leves=leves, points_a_verifier=points,
+		issues_points=list(issues(v, ctx, {"code": "point"})) if points else [],
 		resume=dict(Counter(p["code"] for p in ouverts)), bloquants=len(bloquants),
 		avertissements=len(avertissements), nombre_leves=len(leves),
 		controle_ecran=bool(trace and (v.langue == "fr" or trace.get("source_fr"))),

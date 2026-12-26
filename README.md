@@ -866,6 +866,12 @@ version française d’un `code`. Précisez `type_document` pour un manuel. Les 
 toute la version. `pret_a_valider` signale que les contrôles et les points sont en ordre. La relecture
 des pages, les droits et la vérification finale de l’empreinte restent indispensables.
 
+Chaque constat ouvert indique dans `issues` les appels possibles, leurs arguments connus et les champs
+à compléter. Relisez le contenu complet avant correction. Pour une confirmation, posez la `question`
+à la personne et attendez sa réponse. Les points à vérifier ont leur propre liste `issues_points`.
+Un brouillon peut être enregistré avec des constats. Le message indique les nombres par code et renvoie
+au diagnostic. La validation reste bloquée tant que ces constats ne sont pas résolus.
+
 ### Confirmer une donnée de l’entreprise
 
 Dans **Relire et produire**, enregistrez vos modifications puis ouvrez le dernier brouillon français.

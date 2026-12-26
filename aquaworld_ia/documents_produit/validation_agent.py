@@ -43,7 +43,8 @@ def verifier_derniere(d, v):
 def _composer(d, v, empreinte, avertissements):
 	contenu, ctx = service.contenu_apercu(v, d)
 	if contenu["points_a_verifier"]:
-		raise ValueError("Résolvez les points à vérifier avant de valider le document.")
+		raise ValueError("Résolvez les points à vérifier avant de valider le document. "
+			+ constats.suite([{"code": "point"} for _ in contenu["points_a_verifier"]]))
 	if contenu != json.loads(v.contenu_json) or ctx != json.loads(v.contexte_json):
 		raise ValueError("La présentation a changé. Actualisez le document puis relisez son aperçu.")
 	service.verifier_images(contenu, ctx, manuel=v.type_document == S.TYPES[1])
@@ -61,7 +62,7 @@ def _composer(d, v, empreinte, avertissements):
 	bloquants, alertes = constats.trier(bilan["constats"])
 	if bloquants:
 		p = bloquants[0]
-		raise ValueError(f"Constats ouverts ({len(bloquants)}). {p['raison']} {p['solution']}")
+		raise ValueError(f"{constats.suite(bloquants)} {p['raison']} {p['solution']}")
 	avertissements.extend(alertes)
 	return final, pdf, archive
 
