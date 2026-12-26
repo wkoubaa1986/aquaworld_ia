@@ -63,6 +63,11 @@ def _preparer(document, code, contenu, genre, source_fr, langue):
 		if contenu is not None:
 			contenu = S.normaliser(contenu, json.loads(v.contexte_json))
 		c, ctx = service.contenu_apercu(v, d, contenu)
+		if v.langue != "fr" and (ctx.get("redaction_agent") or {}).get("source_fr"):
+			from . import traduction_agent
+
+			# Avant la composition qui ajoute des noms courts au tableau des variantes.
+			traduction_agent.recalculer(v, c)
 		return d, c, ctx, v.langue, v.rtl, v.numero, v.statut == "Validé" and contenu is None
 	if contenu is None:
 		raise ValueError("Fournissez le contenu de la première version.")
@@ -131,12 +136,8 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 			trace = presentation.get("redaction_agent") or {}
 			compositions[-1].update(constats.examiner(c, presentation, d.get("consignes_variantes"), nombre,
 				trace.get("justifications"), type_document=genre))
-		elif source_fr:
+		elif (ctx.get("redaction_agent") or {}).get("source_fr"):
 			compositions[-1].update(constats=[], leves=[])
-		elif (presentation.get("redaction_agent") or {}).get("source_fr"):
-			from . import traduction_agent
-
-			compositions[-1].update(traduction_agent.recalculer(service.document(document), c))
 		if f:
 			compositions[-1]["conformite"] = formats.conformite(f, c, presentation, nombre, langue, rtl)
 		pdf_par_modele.append((demande, pdf))

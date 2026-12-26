@@ -67,6 +67,15 @@ class TestTraductionAgent(unittest.TestCase):
 			with self.subTest(chemin=chemin, valeur=valeur), self.assertRaises(ValueError):
 				T.verifier(mauvais, self.fr, self.ctx)
 
+	def test_reference_courte_dans_un_mot(self):
+		self.ctx["article"]["name"] = "M"
+		self.fr["titre"] = "Mise en service de M"
+		self.en["titre"] = "Commissioning M"
+		T.verifier(self.en, self.fr, self.ctx)
+		self.en["titre"] = "Commissioning"
+		with self.assertRaisesRegex(ValueError, "référence"):
+			T.verifier(self.en, self.fr, self.ctx)
+
 	def test_source_validee_et_de_la_meme_gamme(self):
 		for champ, valeur in (("statut", "Brouillon"), ("langue", "en"), ("dossier", "AUTRE"),
 				("type_document", S.TYPES[0]), ("empreinte_context", "ancienne"), ("variante", "V")):
@@ -76,6 +85,25 @@ class TestTraductionAgent(unittest.TestCase):
 			with self.assertRaises(ValueError):
 				agent.enregistrer("PRO", self.en, source_fr="FR", langue=langue, type_document=S.TYPES[1])
 		self.assertEqual(len(self.docs), 1)
+
+	def test_variante_traduite_liee_a_la_mere_sans_remplacer_le_pdf_article(self):
+		ctx = dict(self.ctx, variante="V")
+		self.source.update(type_document=S.TYPES[0], variante="V", version_mere="MERE", empreinte_variante="E",
+			contexte_json=json.dumps(ctx), empreinte_context=S.empreinte(ctx))
+		mere = self.docs["MERE"] = frappe._dict(name="MERE", statut="Validé", empreinte_context=S.empreinte(self.ctx))
+		self.enterContext(patch.object(service.C, "article_lisible"))
+		self.enterContext(patch.object(redaction, "contexte_fiche", return_value=self.ctx))
+		self.enterContext(patch.object(V, "plan", return_value=dict(mere=mere, lignes={"V": {"empreinte": "E"}})))
+		v = self.docs[agent.enregistrer("PRO", self.en, source_fr="FR", langue="en", appliquer=1)["document"]]
+		self.assertEqual((v.variante, v.version_mere, v.empreinte_variante), ("V", "MERE", "E"))
+		self.assertFalse(T.recalculer(v)["constats"])
+		with patch.object(validation_agent, "_composer", return_value=("tex", b"pdf", b"zip")), patch.object(
+				latex, "enregistrer_pdf", return_value={"pdf": "test", "pages": 1}):
+			self.assertFalse(validation_agent.valider(v.name, "a" * 64)["joint"])
+		V.joindre_pdf_article.assert_not_called()
+		mere.empreinte_context = "ancienne"
+		with self.assertRaisesRegex(ValueError, "Actualisez"):
+			T.recalculer(v)
 
 	def test_arabe_et_validation_sur_pdf_reel(self):
 		for genre in S.TYPES:

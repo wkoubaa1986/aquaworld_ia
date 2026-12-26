@@ -497,7 +497,7 @@ def poser_chemin(data, path, value):
 	data[path[-1]] = value
 
 
-def tokens_proteges(texte, contexte):
+def tokens_proteges(texte, contexte, *, mots_entiers=False):
 	noms = {contexte["article"]["name"], contexte["article"].get("brand") or ""}
 	noms.add(contexte.get("marque_document") or "")
 	for v in contexte.get("variantes", []):
@@ -509,7 +509,11 @@ def tokens_proteges(texte, contexte):
 	tokens = Counter(re.findall(r"[+-]?\d+(?:[.,]\d+)*(?:[eE][+-]?\d+)?", texte))
 	for n in noms:
 		if n and n in texte:
-			tokens["nom:" + n] = texte.count(n)
+			# Un code court (M, V…) ne désigne pas le produit dans « Mise en service ».
+			if mots_entiers:
+				tokens["nom:" + n] = len(re.findall(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", texte))
+			else:
+				tokens["nom:" + n] = texte.count(n)
 	for n in re.findall(
 		r"(?<!\w)(?:m³/h|m3/h|L/h|l/h|L/min|V|Hz|kW|W|mm|cm|kg|bar|psi|°C|GPD|ppm|µm)(?!\w)", texte
 	):

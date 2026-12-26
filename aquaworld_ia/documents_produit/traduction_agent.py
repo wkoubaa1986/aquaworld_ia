@@ -10,6 +10,7 @@ from . import redaction, service, structure as S
 
 # Garder également les références de composants (qui ne sont pas forcément des variantes du dossier).
 REFERENCE = re.compile(r"(?<![\w-])(?=[A-Za-z0-9._/-]*[A-Za-z])(?=[A-Za-z0-9._/-]*[0-9])[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*(?![\w-])")
+CODE = re.compile(r"(?<!\w)[A-Z]{2,}(?:[-/][A-Z]+)+(?!\w)")
 NOMBRE = re.compile(r"[+−-]?\d+(?:[.,]\d+)*(?:[eE][+-]?\d+)?")
 UNITE = re.compile(r"(?<![a-zA-Z])(?:m[³3]/h|[lL]/(?:h|min|s)|[mµ]?[gG]/[lL]|[mkM]?Pa|bar[s]?|psi|"
 	r"[mk][VAW]|Hz|k?Wh|[cmµ]m[²³]?|[mk]g|[mM][lL]|°[CF]|GPD|ppm|min|%|µS/cm|Nm)(?![a-zA-Z])")
@@ -34,9 +35,9 @@ def _verifier_texte(chemin, avant, apres, ctx, securite):
 			raise ValueError("Conservez les lignes et sous-titres dans " + nom)
 		if (securite or AVERTISSEMENT.search(fr) or AVERTISSEMENT.search(cible)) and fr != cible:
 			raise ValueError("Conservez l’avertissement français à l’identique dans " + nom)
-		if (S.tokens_proteges(fr, ctx) != S.tokens_proteges(cible, ctx)
+		if (S.tokens_proteges(fr, ctx, mots_entiers=True) != S.tokens_proteges(cible, ctx, mots_entiers=True)
 				or _unites(fr) != _unites(cible)
-				or any(motif.findall(fr) != motif.findall(cible) for motif in (NOMBRE, REFERENCE))):
+				or any(motif.findall(fr) != motif.findall(cible) for motif in (NOMBRE, REFERENCE, CODE))):
 			raise ValueError("Nombre, unité, référence ou marque modifiés dans " + nom)
 
 
