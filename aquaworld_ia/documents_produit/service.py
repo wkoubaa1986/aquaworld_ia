@@ -820,6 +820,32 @@ def illustrer_rubrique(name, document_name, index, mode, instruction="", contenu
 	frappe.throw(_("Action inconnue."))
 
 
+def contenu_apercu(v, d, contenu=None):
+	"""Version de départ, avec les légendes recalées sur les photos actuelles."""
+	from aquaworld_ia.documents_produit.photos import legendes
+
+	ctx = _contexte_presentation(v, d)
+	data = _json(contenu) if contenu is not None else json.loads(v.contenu_json)
+	return S.normaliser(legendes(data, json.loads(v.contexte_json), ctx), ctx), ctx
+
+
+def composer_apercu(c, ctx, langue, rtl, numero, valide, mise_en_page=None):
+	"""Composition commune à l’écran et aux images MCP, sans modifier la présentation de départ."""
+	from aquaworld_ia.documents_produit.latex import composer
+
+	ctx = dict(ctx)
+	if mise_en_page is not None:
+		ctx["mise_en_page"] = M.normaliser(_json(mise_en_page))
+		if ctx.get("variante"):
+			from aquaworld_ia.documents_produit.variantes import mise_en_page_variante
+
+			ctx = mise_en_page_variante(ctx)   # même galerie que dans le PDF de la fiche de variante
+	for s in c["sections"]:
+		if s.get("image"):
+			C.fichier_lisible(s["image"])
+	return ctx, composer(c, ctx, langue, rtl, numero, valide)
+
+
 @frappe.whitelist()
 def apercu_document(name, document_name=None, contenu=None, mise_en_page=None, type_document=None, echelle=1.4):
 	"""Les pages du PDF composées en mémoire depuis le contenu à l'écran (corrections non enregistrées
@@ -831,16 +857,12 @@ def apercu_document(name, document_name=None, contenu=None, mise_en_page=None, t
 
 	import pymupdf
 
-	from aquaworld_ia.documents_produit.latex import composer
-	from aquaworld_ia.documents_produit.photos import legendes
-
 	d = dossier(name)
 	if document_name:
 		v = document(document_name)
 		if v.dossier != name:
 			frappe.throw(_("Choisissez une version de ce dossier."))
-		ctx = _contexte_presentation(v, d)
-		c = S.normaliser(legendes(_json(contenu) if contenu is not None else json.loads(v.contenu_json), json.loads(v.contexte_json), ctx), ctx)
+		c, ctx = contenu_apercu(v, d, contenu)
 		langue, rtl, numero, valide, genre = v.langue, v.rtl, v.numero, v.statut == "Validé", v.type_document
 	else:
 		genre = type_document if type_document in S.TYPES else S.TYPES[0]
@@ -849,16 +871,7 @@ def apercu_document(name, document_name=None, contenu=None, mise_en_page=None, t
 		c = S.normaliser({"titre": (genre + " — " + d.titre)[:140],
 			"resume": "Exemple de disposition. Le contenu apparaîtra après rédaction du document."}, ctx)
 		langue, rtl, numero, valide = "fr", False, 1, False
-	if mise_en_page is not None:
-		ctx["mise_en_page"] = M.normaliser(_json(mise_en_page))
-		if ctx.get("variante"):
-			from aquaworld_ia.documents_produit.variantes import mise_en_page_variante
-
-			ctx = mise_en_page_variante(ctx)   # même galerie que dans le PDF de la fiche de variante
-	for s in c["sections"]:
-		if s.get("image"):
-			C.fichier_lisible(s["image"])
-	_tex, pdf, _zip = composer(c, ctx, langue, rtl, numero, valide)
+	ctx, (_tex, pdf, _zip) = composer_apercu(c, ctx, langue, rtl, numero, valide, mise_en_page)
 	pages = []
 	zoom = max(0.8, min(2.0, float(echelle or 1.4)))
 	with pymupdf.open(stream=pdf, filetype="pdf") as doc:
