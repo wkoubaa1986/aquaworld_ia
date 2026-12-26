@@ -53,3 +53,14 @@ class SourcesHeritees(unittest.TestCase):
 		self.verifier("DOC-P-1 ; Article A", "PP 5 µm")
 		nouveau, _ = heritage.reprendre(self.c, self.ctx, "M2", self.m, self.m, dossier="D")
 		self.assertEqual(nouveau["sections"][0]["source"], "Fiche du produit ; Article A")
+
+	def test_connaissances_sans_preuve(self):
+		ref = V.SOURCE_CONNAISSANCES
+		points = self.verifier(ref, "Conseil", "Option")
+		self.assertFalse(K.trier(points)[0])
+		self.assertIn("connaissances générales", K.note(points))
+		self.assertEqual(K.avertissements_ecran("D", self.c, self.ctx), points)
+		points = self.verifier(ref, "CE, NSF, RoHS, 5 µm")
+		self.assertEqual([p["valeur"] for p in points if p["code"] == "conformite_absente"], ["CE", "NSF", "RoHS"])
+		self.assertIn("nombre_absent", {p["code"] for p in points})
+		self.assertEqual(K._sources("sections.0", ref, "M", "M", {}, {}, [])[1][0]["code"], "source_inconnue")

@@ -49,6 +49,7 @@ def mentions(valeur, motif=CONFORMITE):
 
 # Une seule classification, y compris pour les contrôles du manuel et les anciennes traces.
 REGLES = {
+	"connaissances_generales": ("avertissement", "texte_general_a_relire", ("relire",)),
 	"contradiction_mere": ("bloquant", "adaptation_non_prouvee", ("citer", "confirmer", "ligne_mere", "corriger")),
 	"source_inconnue": ("bloquant", "reference_inconnue", ("citer", "confirmer", "corriger")),
 	"portee_source": ("bloquant", "autre_article", ("citer", "corriger")),
@@ -188,24 +189,30 @@ def avertissements_ecran(dossier, contenu, ctx):
 	refs = {ref.strip() for nature in F.NOMS for row in contenu.get(nature, [])
 		for ref in (row.get("source") or "").split(";")}
 	preuves = _confirmations(dossier, refs)
-	if not preuves:
+	if not preuves and V.SOURCE_CONNAISSANCES not in refs:
 		return []
 	alertes = []
 	parent = ctx["article"]["name"]
 	for nature in F.NOMS:
 		for i, row in enumerate(contenu.get(nature, [])):
 			portee = row.get("article") or ctx.get("variante") or parent
-			_, points = _sources(f"{nature}.{i}", row.get("source"), portee, parent, {}, row, preuves)
+			_, points = _sources(f"{nature}.{i}", row.get("source"), portee, parent, {}, row, preuves,
+				propre=bool(ctx.get("variante") and row.get("article") == ctx["variante"]))
 			alertes.extend(trier(points)[1])
 	return alertes
 
 
-def _sources(endroit, source, portee, parent, preuves, row, confirmations, codes=frozenset()):
+def _sources(endroit, source, portee, parent, preuves, row, confirmations, codes=frozenset(), *, propre=False):
 	if source is None:
 		return [p for cle, p in preuves.items() if (cle.startswith(("Article ", "Consignes"))
 			or (endroit == "gamme" and cle == gamme.CALCUL)) and p["portee"] in (parent, portee)], []
 	valides, erreurs = [], []
 	for cle in dict.fromkeys(s.strip() for s in source.split(";")):
+		if propre and cle == V.SOURCE_CONNAISSANCES:
+			erreurs.append(constat("connaissances_generales", endroit, cle,
+				"Texte fondé sur des connaissances générales, à relire.",
+				"Vérifiez que le texte s’applique à cette variante. Justifiez séparément les nombres et la conformité."))
+			continue
 		p = preuves.get(cle)
 		if not p and row and (preuve := F.trouver(confirmations, row, endroit.split(".")[0], cle, parent, portee)):
 			if F.couvre(preuve, row):
@@ -531,7 +538,7 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 			originales = propres[endroit]
 			applicables = {**preuves, **_sources_propres(row, nature, originales, ctx, dossier, cache, codes)}
 		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], applicables,
-			row, confirmations, identifiants)
+			row, confirmations, identifiants, propre=endroit in propres)
 		ouverts.extend(erreurs)
 		if endroit in propres:
 			if not _preuve_propre(row, nature, originales, ctx, preuves, confirmations, codes):
@@ -545,7 +552,7 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 		connus = set().union(*(p["nombres"] for p in sources))
 		# Une adaptation de portée explicite garde les mesures communes. Un simple
 		# déplacement de justification sur une ligne sans portée n'est pas une adaptation.
-		if endroit in propres and row.get("article") == ctx["variante"]:
+		if endroit in propres and row.get("article") == ctx["variante"] and sources:
 			connus.update(_nombres_communs(nature, originales, codes))
 		cites = set().union(*(p.get("references", ()) for p in sources))
 		for n in nombres_absents([texte], connus, identifiants, cites):
