@@ -9,7 +9,6 @@ from frappe.utils import now_datetime
 from . import plan, structure as S
 
 TABLE = "Confirmation Fiche Produit"
-ROLE = "Confirmation Fiches Produit"
 TECHNIQUES = {"guest", "articles.chatgpt@aquaworld.local", "assistant.chatgpt@aquaworld.local"}
 ACTIF, REMPLACE = "En vigueur", "Remplacée"
 INCONNU = "inconnu (avant le suivi)"
@@ -22,8 +21,12 @@ HISTORIQUE = re.compile(
 )
 
 
-def habilite():
-	return frappe.session.user.casefold() not in TECHNIQUES and bool({ROLE, "System Manager"} & set(frappe.get_roles()))
+def habilite(dossier):
+	from . import contexte as C
+
+	user = frappe.session.user
+	return bool(user and user.casefold() not in TECHNIQUES
+		and frappe.has_permission(C.DOSSIER, "write", doc=dossier))
 
 
 def ligne(contenu, endroit):
@@ -98,7 +101,7 @@ def couvre(p, row):
 
 
 def propositions(v, contenu, constats):
-	if v.langue != "fr" or v.statut != "Brouillon" or not habilite():
+	if v.langue != "fr" or v.statut != "Brouillon" or not habilite(v.dossier):
 		return []
 	resultat = []
 	for p in constats:
@@ -116,14 +119,15 @@ def propositions(v, contenu, constats):
 def confirmer(name, endroit, code, valeur, justification):
 	from . import constats, contexte as C, redaction, service
 
-	if not habilite():
-		raise frappe.PermissionError("Confirmation réservée à une personne habilitée.")
 	if not isinstance(name, str) or not name.strip():
 		raise ValueError("Indiquez le nom de la version enregistrée.")
 	justification = S.texte(justification, 2000)
 	if not justification:
 		raise ValueError("Indiquez pourquoi vous confirmez cette ligne.")
-	d = service.dossier(service.document(name, "write").dossier, "write", verrou=True)
+	parent = service.document(name, "write").dossier
+	if not habilite(parent):
+		raise frappe.PermissionError("La confirmation à l’écran demande un compte personnel avec écriture sur le dossier.")
+	d = service.dossier(parent, "write", verrou=True)
 	if d.etat_traitement in ("En attente", "En cours"):
 		raise ValueError("Attendez la fin du traitement du dossier avant de confirmer.")
 	frappe.db.get_value(C.DOCUMENT, name, "name", for_update=True)

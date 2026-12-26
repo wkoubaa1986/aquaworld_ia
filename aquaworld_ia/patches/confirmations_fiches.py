@@ -35,9 +35,15 @@ def reprendre(v, versions, commentaires):
 						"Reprise de la ligne validée dans " + v.name, v.name)
 
 
+def retirer_ancien_role():
+	# Certains sites de développement ont déjà joué la première reprise.
+	nom = "Confirmation Fiches Produit"
+	if frappe.db.exists("Role", nom):
+		frappe.get_doc("Role", nom).remove_roles()
+		frappe.delete_doc("Role", nom, ignore_permissions=True)
+
+
 def execute():
-	if not frappe.db.exists("Role", F.ROLE):
-		frappe.get_doc(dict(doctype="Role", role_name=F.ROLE, desk_access=1)).insert(ignore_permissions=True)
 	for dossier in frappe.get_all(C.DOSSIER, pluck="name"):
 		actives = F.actives(dossier)
 		connues = set(frappe.get_all(F.TABLE, filters={"dossier": dossier}, pluck="cle_reprise"))

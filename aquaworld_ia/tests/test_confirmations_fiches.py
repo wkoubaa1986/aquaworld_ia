@@ -78,18 +78,29 @@ class TestConfirmations(unittest.TestCase):
 		self.assertFalse(bilan["leves"])
 		self.assertEqual([p["code"] for p in bilan["constats"]], ["source_inconnue", "nombre_absent"])
 
-	def test_reserve_aux_humains_habilites(self):
-		with patch.object(frappe, "session", frappe._dict(user="relecteur")), patch.object(frappe, "get_roles") as roles:
-			roles.return_value = ["Aquaworld IA"]
-			self.assertFalse(F.habilite())
-			for role in ("System Manager", F.ROLE):
-				roles.return_value = [role]
-				self.assertTrue(F.habilite())
+	def test_ecriture_sur_le_dossier_sans_role_particulier(self):
+		with patch.object(frappe, "session", frappe._dict(user="relecteur")), patch.object(frappe, "has_permission") as droit, \
+				patch.object(service, "document", return_value=self.v):
+			droit.return_value = False
+			self.assertFalse(F.habilite("D"))
+			droit.assert_called_once_with("Dossier Produit", "write", doc="D")
+			droit.return_value = True
+			self.assertTrue(F.habilite("D"))
 			with self.assertRaises(ValueError):
 				F.confirmer("V", "", "", "", " ")
-			frappe.session.user = "articles.chatgpt@aquaworld.local"
-			with self.assertRaises(frappe.PermissionError):
-				F.confirmer("V", "", "", "", "accord")
+			for user in [*F.TECHNIQUES, "", "Guest"]:
+				frappe.session.user = user
+				with self.assertRaises(frappe.PermissionError):
+					F.confirmer("V", "", "", "", "accord")
+
+	def test_retrait_rejouable_du_role_de_dev(self):
+		with patch.object(frappe, "db", Mock()), patch.object(frappe, "get_doc") as lire, \
+				patch.object(frappe, "delete_doc") as supprimer:
+			frappe.db.exists.side_effect = [True, False]
+			reprise.retirer_ancien_role()
+			reprise.retirer_ancien_role()
+			lire.return_value.remove_roles.assert_called_once()
+			supprimer.assert_called_once_with("Role", "Confirmation Fiches Produit", ignore_permissions=True)
 
 	def test_geste_sur_dernier_brouillon_recontrole_et_sans_modifier_original(self):
 		self.v.statut = "Brouillon"
@@ -97,7 +108,7 @@ class TestConfirmations(unittest.TestCase):
 		d = frappe._dict(name="D")
 		for module, nom, objet in (
 			(frappe, "session", frappe._dict(user="personne")), (frappe, "db", Mock()),
-			(frappe, "get_roles", lambda: [F.ROLE]), (service, "document", Mock(return_value=self.v)),
+			(frappe, "has_permission", Mock(return_value=True)), (service, "document", Mock(return_value=self.v)),
 			(service, "dossier", Mock(return_value=d)), (redaction, "derniere", Mock(return_value=self.v)),
 			(redaction, "contexte_document", Mock(return_value=self.ctx)), (service, "corriger", Mock()),
 			(F, "now_datetime", lambda: datetime.datetime(2026, 12, 1)), (F, "enregistrer", Mock())):

@@ -875,8 +875,8 @@ indiquez la justification. Une nouvelle version cite la confirmation. Le dossier
 votre nom, la date et les confirmations remplacées. Un changement de valeur exige une nouvelle preuve.
 Une confirmation ne prouve aucune certification.
 
-Cette action demande les droits d’écriture et le rôle System Manager ou Confirmation Fiches Produit.
-La migration crée ce rôle sans l’attribuer. Aucun agent ne peut confirmer. Les références manuelles
+Toute personne disposant du droit d’écriture du dossier peut confirmer à l’écran.
+Les comptes techniques sont exclus de ce bouton. Les références manuelles
 historiques sont reprises des versions validées par une personne. Sans trace de validation datée,
 l’auteur et la date restent « inconnu (avant le suivi) ». Une simple saisie de libellé ne crée aucune preuve.
 
