@@ -3,7 +3,7 @@
 import frappe
 
 from . import contexte as C
-from . import gamme, mise_en_page as M, plan as PL, service, structure as S, traitement, variantes as V
+from . import gamme, medias, mise_en_page as M, plan as PL, service, structure as S, traitement, variantes as V
 
 TAILLE_PAGE = 50
 
@@ -59,10 +59,12 @@ def dossier_redaction(code, debut=0):
 		order_by="name", limit_page_length=0)
 	page = codes[debut:debut + TAILLE_PAGE]
 	articles = [_article(C.article_lisible(nom), selection) for nom in page]
+	parent = _article(C.article_lisible(d.article), {d.article})
+	inventaire = medias.inventaire(ctx, [parent, *articles])
 	presentation = M.pour_document(d, V.GENRE)
 	return {
 		"code": a.name, "dossier": d.name or None, "modifie_le": str(d.modified) if d.name else None,
-		"article": _article(C.article_lisible(d.article), {d.article}),
+		"article": parent, **inventaire,
 		"variantes": articles, "total_variantes": len(codes), "selection": sorted(selection),
 		"debut_suivant": debut + len(page) if debut + len(page) < len(codes) else None,
 		"gamme": gamme.axes(ctx["variantes"]), "consignes": ctx["consignes"],

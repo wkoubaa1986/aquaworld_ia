@@ -241,6 +241,15 @@ def png_image(b):
 		return out.getvalue()
 
 
+def texte_page(page):
+	"""Texte natif et diagnostic commun au lecteur du site et à la consultation sans IA."""
+	import pymupdf
+
+	texte = page.get_text("text", sort=True).strip()
+	surface = sum(pymupdf.Rect(im["bbox"]).get_area() for im in page.get_image_info())
+	return texte, len(texte) < 80 or surface > page.rect.get_area() * 0.35
+
+
 def lire_sources(ctx, doc, progression=lambda *a: None):
 	import pymupdf
 
@@ -263,11 +272,9 @@ def lire_sources(ctx, doc, progression=lambda *a: None):
 						5 + int(40 * (i + j / max(1, len(pages))) / max(1, len(ctx["sources"]))),
 					)
 					page = pdf[no]
-					texte = page.get_text("text", sort=True).strip()
+					texte, a_voir = texte_page(page)
 					incertitudes = []
-					images = page.get_image_info()
-					surface_images = sum(pymupdf.Rect(im["bbox"]).get_area() for im in images)
-					if len(texte) < 80 or surface_images > page.rect.get_area() * 0.35:
+					if a_voir:
 						pix = page.get_pixmap(
 							matrix=pymupdf.Matrix(
 								min(2, 1800 / max(page.rect.width, page.rect.height)),

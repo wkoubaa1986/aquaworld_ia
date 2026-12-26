@@ -24,6 +24,7 @@ class TestRedaction(unittest.TestCase):
 		self.enterContext(patch.object(frappe, "new_doc", return_value=self.d))
 		self.enterContext(patch.object(frappe, "has_permission", return_value=True))
 		self.enterContext(patch.object(photos, "initiales", return_value=[]))
+		self.enterContext(patch.object(R.medias.O, "photos_articles", side_effect=lambda codes: {n: [] for n in codes}))
 		self.enterContext(patch.object(C, "lien_woocommerce", return_value={}))
 		self.enterContext(patch.object(T, "chat_json", side_effect=AssertionError))
 		self.enterContext(patch.object(C, "chat_json_image", side_effect=AssertionError))
