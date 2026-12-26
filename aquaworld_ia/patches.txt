@@ -17,3 +17,4 @@ aquaworld_ia.patches.v0_60.assistant_reglages
 aquaworld_ia.patches.v0_66.references_de_membrane
 aquaworld_ia.patches.formats_fiche
 aquaworld_ia.patches.formats_manuel
+aquaworld_ia.patches.confirmations_fiches

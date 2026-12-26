@@ -1,0 +1,133 @@
+{
+ "doctype": "DocType",
+ "name": "Confirmation Fiche Produit",
+ "module": "Aquaworld IA",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "field_order": [
+  "dossier",
+  "libelle",
+  "nature",
+  "intitule",
+  "texte",
+  "article",
+  "confirme_par",
+  "confirme_le",
+  "origine",
+  "document_produit",
+  "endroit",
+  "justification",
+  "etat",
+  "cle_reprise"
+ ],
+ "fields": [
+  {
+   "fieldname": "dossier",
+   "fieldtype": "Link",
+   "label": "Dossier produit",
+   "read_only": 1,
+   "options": "Dossier Produit",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "libelle",
+   "fieldtype": "Small Text",
+   "label": "Libellé cité",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "nature",
+   "fieldtype": "Select",
+   "label": "Nature",
+   "read_only": 1,
+   "options": "sections\ncaracteristiques",
+   "reqd": 1
+  },
+  {
+   "fieldname": "intitule",
+   "fieldtype": "Small Text",
+   "label": "Intitulé",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "texte",
+   "fieldtype": "Long Text",
+   "label": "Texte confirmé",
+   "read_only": 1
+  },
+  {
+   "fieldname": "article",
+   "fieldtype": "Data",
+   "label": "Article (vide pour toute la gamme)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "confirme_par",
+   "fieldtype": "Data",
+   "label": "Confirmé par",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "confirme_le",
+   "fieldtype": "Data",
+   "label": "Confirmé le",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "origine",
+   "fieldtype": "Data",
+   "label": "Origine",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "document_produit",
+   "fieldtype": "Data",
+   "label": "Document d’origine",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "endroit",
+   "fieldtype": "Data",
+   "label": "Ligne d’origine",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "justification",
+   "fieldtype": "Text",
+   "label": "Justification",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "etat",
+   "fieldtype": "Select",
+   "label": "État",
+   "read_only": 1,
+   "options": "En vigueur\nRemplacée",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cle_reprise",
+   "fieldtype": "Data",
+   "label": "Clé de reprise",
+   "read_only": 1,
+   "unique": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "creation": "2026-12-26 16:55:00.000000",
+ "modified": "2026-12-26 16:55:00.000000",
+ "owner": "Administrator",
+ "modified_by": "Administrator"
+}

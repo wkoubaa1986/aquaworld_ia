@@ -56,6 +56,7 @@ FONCTIONS = {
 		"service.definir_presentation_base": "expliquee",
 		"service.plan_depuis_version": "interne",
 		"service.lire_document": "lue",
+		"service.confirmer_ligne": "expliquee",
 		"service.corriger": "expliquee",
 		"service.reecrire_partie": "action",
 		"service.traiter_point": "action",

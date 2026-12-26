@@ -926,9 +926,30 @@ class DocumentsProduit {
   }
   async loadDocument(name) {
     const sequence=this.loadSequence=(this.loadSequence||0)+1,dossier=this.name,type=this.typeActif();
-    const current=await dpCall('lire_document',{name});
+    const current=await dpCall('lire_document',{name,avec_controles:1});
     if(sequence!==this.loadSequence||dossier!==this.name||type!==this.typeActif()||current.doc.type_document!==type||(current.doc.variante||'')!==this.varianteOuverte())return;
     this.current=current;this.selectedVersions[this.cleVersions()]=name;this.dirty=false;this.root.find('.dp-versions').val(name);this.renderDocument();this.renderLayoutPreview();this.updateBar();
+  }
+  confirmerLigne(i) {
+    const version=this.current.doc.name,p=this.current.confirmables[i];
+    const pret=()=>this.current?.doc.name===version&&!this.unsaved()&&!this.busy()&&!this.saving;
+    if(!pret())return frappe.msgprint('Enregistrez puis relisez la version avant de confirmer.');
+    const dialogue=new frappe.ui.Dialog({title:'Confirmer cette ligne',fields:[
+      {fieldtype:'HTML',fieldname:'ligne',options:`<b>${dpEsc(p.titre)} · ${dpEsc(p.article||'Toute la gamme')}</b><p style="white-space:pre-wrap">${dpEsc(p.texte)}</p><p>Votre nom et la date seront enregistrés. Cette confirmation ne prouve aucune certification.</p>`},
+      {fieldtype:'Small Text',fieldname:'justification',label:'Justification',reqd:1}],
+      primary_action_label:'Confirmer cette ligne',primary_action:async({justification})=>{
+        if(!pret())return frappe.msgprint('Relisez la version enregistrée avant de confirmer.');
+        this.saving=true;this.updateBar();
+        try{
+          const r=await dpCall('confirmer_ligne',{name:version,endroit:p.endroit,code:p.code,valeur:p.valeur,justification});
+          dialogue.hide();
+          if(this.current?.doc.name!==version||this.unsaved())return frappe.msgprint('Confirmation enregistrée. Rechargez la version avant de poursuivre.');
+          this.selectedVersions[this.cleVersions()]=r.name;
+          this.data=await dpCall('charger',{name:this.name});
+          this.current=null;this.rendre();
+        }finally{this.saving=false;this.updateBar();}
+      }});
+    dialogue.show();
   }
   renderDocument() {
     const {doc,contenu:c,contexte:ctx}=this.current,z=this.root.find('.dp-document');
@@ -949,6 +970,7 @@ class DocumentsProduit {
       <label class="dp-label">Caractéristiques techniques</label><p class="dp-muted">Saisissez la valeur comme dans vos données (3,2 G, 75 GPD, 116 psi, 10") : le PDF l’imprime en unités métriques, calculées, avec la valeur d’origine entre parenthèses — « 12,1 L (3,2 G) ». Une référence, un texte, une valeur déjà métrique ou les pouces d’un raccord restent tels quels. La colonne Catégorie regroupe les lignes : le PDF affiche une bande par catégorie, dans l’ordre de la liste du dossier (étape Rédiger) ; une ligne sans catégorie va en fin de tableau.</p><div class="dp-table-wrap"><table class="dp-table dp-caracs"><thead><tr><th>Catégorie</th><th>Caractéristique</th><th>Valeur</th><th>Unité</th><th>Modèles concernés</th><th>Source</th><th></th></tr></thead><tbody>${c.caracteristiques.map((s,i)=>`<tr data-index="${i}" class="${i&&(s.categorie||'')!==(c.caracteristiques[i-1].categorie||'')?'dp-carac-groupe':''}"><td><input class="form-control input-sm dp-carac-categorie" data-key="categorie" list="dp-categories-liste" placeholder="—" title="Catégorie de cette ligne : choisissez dans la liste ou saisissez-en une. Vide : en fin de tableau." value="${dpEsc(s.categorie||'')}"></td><td><input class="form-control input-sm dp-carac-nom" data-key="nom" title="${dpEsc(s.nom)}" value="${dpEsc(s.nom)}"></td><td><input class="form-control input-sm" data-key="valeur" value="${dpEsc(s.valeur)}"></td><td><input class="form-control input-sm" data-key="unite" value="${dpEsc(s.unite)}"></td><td><select class="form-control input-sm" data-key="article">${scope(s.article)}</select></td><td><input class="form-control input-sm" data-key="source" value="${dpEsc(s.source)}"></td><td class="dp-carac-actions"><button type="button" class="btn btn-xs btn-default dp-carac-monter" title="Monter dans sa catégorie">↑</button><button type="button" class="btn btn-xs btn-default dp-carac-descendre" title="Descendre dans sa catégorie">↓</button><button class="btn btn-xs btn-default dp-remove-carac" title="Retirer cette ligne">×</button></td></tr>`).join('')}</tbody></table></div><datalist id="dp-categories-liste">${choixCategories.map(x=>`<option value="${dpEsc(x)}"></option>`).join('')}</datalist><button class="btn btn-default btn-xs dp-add-carac">Ajouter une caractéristique</button><button type="button" class="btn btn-default btn-xs dp-ia-organiser" style="margin-left:6px" ${doc.langue==='fr'?'':'disabled'} title="L’IA range les lignes dans les catégories du dossier. Elle ne change ni les noms, ni les valeurs ; vous voyez son classement avant de l’appliquer.">✦ Organiser par catégories…</button><button type="button" class="btn btn-default btn-xs dp-ia-caracs" style="margin-left:6px" ${doc.langue==='fr'?'':'disabled'} title="L’IA tire les valeurs d’un texte que vous collez, ou relit les sources du dossier">✦ Compléter avec l’IA…</button>
       ${!doc.variante&&(c.variantes||[]).length>1?`<label class="dp-label">Gamme et configurations — texte d’introduction du tableau des variantes <button type="button" class="btn btn-default btn-xs dp-ia-gamme" style="margin-left:8px" ${doc.langue==='fr'?'':'disabled'}>✦ ${c.gamme?'Réécrire':'Rédiger'} avec l’IA…</button></label><p class="dp-muted">Ce texte présente comment la gamme se décline et ce que change chaque option ; il s’imprime sous le titre « Gamme et configurations », juste avant le tableau des variantes. Les nombres (variantes, valeurs par attribut) sont comptés par l’outil. Vide : le tableau seul.</p><textarea class="form-control dp-gamme" rows="5">${dpEsc(c.gamme||'')}</textarea>`:''}
       <label class="dp-label">Légendes des photos</label>${c.legendes.map((s,i)=>`<input class="form-control dp-doc-caption" data-index="${i}" style="margin-bottom:6px" value="${dpEsc(s)}">`).join('') || '<div class="dp-muted">Aucune illustration sélectionnée.</div>'}
+      ${(this.current.confirmables||[]).map((p,i)=>`<div class="dp-warning">${dpEsc(p.titre)} · ${dpEsc(p.valeur)} <button type="button" class="btn btn-default btn-xs dp-confirmer" data-index="${i}">Confirmer cette ligne</button></div>`).join('')}
       <label class="dp-label">Points à vérifier avant validation</label>
       <p class="dp-muted"><span class="dp-check-legende ouvert">Rouge</span> à traiter : donnez l’information à « ✦ Traiter avec l’IA », elle l’écrit au bon endroit du document — ou cliquez le point pour le marquer résolu à la main (barré). <span class="dp-check-legende traite">Vert</span> traité par l’IA : relisez ce qu’elle a écrit ; un clic sur ✔ le rouvre. × retire un point. Seuls les points rouges bloquent la validation.</p>
       <ul class="dp-checks">${[...c.points_a_verifier.map(p=>[p,0,null]),...(c.points_traites||[]).map(t=>[t.texte,2,t]),...(c.points_resolus||[]).map(p=>[p,1,null])].map(([p,etat,t])=>`<li class="dp-check ${etat===1?'resolu':etat===2?'traite':''}" data-resolu="${etat}"${t?` data-action="${dpEsc(t.action||'')}" data-information="${dpEsc(t.information||'')}"`:''}><button type="button" class="dp-check-toggle" aria-pressed="${etat>0}" title="${etat?'Rouvrir ce point':'Marquer résolu'}">${etat?'✔':''}</button><span class="dp-check-corps"><span class="dp-check-text">${dpEsc(p)}</span>${t?`<span class="dp-check-action">✦ Traité par l’IA${t.action?' — '+dpEsc(t.action):''}</span>`:''}</span><button type="button" class="btn btn-xs btn-default dp-check-ia" ${doc.langue==='fr'?'':'disabled'} title="Donner l’information : l’IA l’écrit dans le document">✦ Traiter avec l’IA</button><button type="button" class="btn btn-xs btn-default dp-check-remove" title="Retirer ce point">×</button></li>`).join('')||'<li class="dp-muted dp-check-none">Aucun point en attente</li>'}</ul>
@@ -957,6 +979,7 @@ class DocumentsProduit {
       <div class="dp-review-pdf"><div class="dp-actions dp-preview-switch"><b>Pages PDF en direct</b><span class="dp-muted dp-review-live-status"></span>${doc.pdf?`<a class="btn btn-xs btn-default" href="${dpUrl(doc.pdf)}" target="_blank" rel="noopener">Ouvrir le PDF enregistré</a>`:''}</div>
       <div class="dp-review-live"></div></div></div>`);
     z.find('.dp-editor').on('input change',()=>{this.dirty=true;this.renderLayoutPreview();this.updateBar();this.planifierPages('review',1500);});
+    z.find('.dp-confirmer').on('click',e=>this.confirmerLigne(Number(e.currentTarget.dataset.index)));
     this.liveReview=true;
     if(this.activeStep==='relire')this.planifierPages('review',300);
     z.find('.dp-remove-carac').on('click',e=>{$(e.currentTarget).closest('tr').remove();this.dirty=true;this.updateBar();});
@@ -1277,7 +1300,7 @@ class DocumentsProduit {
     this.savePromise=(async()=>{
       await this.saveConfig();
       const r=await dpCall('corriger',{name:this.current.doc.name,contenu:this.captureDocument()});
-      this.current=await dpCall('lire_document',{name:r.name});this.dirty=false;
+      this.current=await dpCall('lire_document',{name:r.name,avec_controles:1});this.dirty=false;
       this.data=await dpCall('charger',{name:this.name});this.rendre();
       frappe.show_alert({message:'Version enregistrée',indicator:'green'});
     })().finally(()=>{this.savePromise=null;});

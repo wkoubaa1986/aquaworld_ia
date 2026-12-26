@@ -1,0 +1,132 @@
+import copy
+import datetime
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+import frappe
+
+from aquaworld_ia.documents_produit import confirmations as F, constats as K, redaction, service, structure as S
+from aquaworld_ia.patches import confirmations_fiches as reprise
+
+
+class TestConfirmations(unittest.TestCase):
+	def setUp(self):
+		self.ctx = dict(article={"name": "M"}, variantes=[dict(name=a, item_name=a, attributs=[]) for a in ("A", "B")],
+			sources=[], images=[])
+		self.row = dict(nom="Débit", valeur="50", unite="L", source="Saisie manuelle")
+		self.c = S.normaliser(dict(titre="Filtre", caracteristiques=[self.row]), self.ctx)
+		self.v = frappe._dict(name="V", dossier="D", type_document=S.TYPES[0], statut="Validé", langue="fr",
+			contenu_json=json.dumps(self.c), contexte_json=json.dumps(self.ctx), empreinte_context=S.empreinte(self.ctx))
+		self.preuve, = reprise.reprendre(self.v, [], [])
+		self.actives = self.enterContext(patch.object(F, "actives", return_value=[self.preuve]))
+
+	def test_reprise_origines_et_historique(self):
+		self.assertEqual((self.preuve["confirme_par"], self.preuve["confirme_le"]), (F.INCONNU, F.INCONNU))
+		self.assertEqual(self.preuve["origine"], "V")
+		self.assertEqual(self.preuve, next(reprise.reprendre(self.v, [], [])))
+		version = frappe._dict(data=json.dumps({"changed": [["statut", "Brouillon", "Validé"]]}),
+			owner="relecteur", creation="2026-03-01")
+		self.assertEqual(reprise.validation([version], []), ("relecteur", "2026-03-01"))
+		self.assertFalse(list(reprise.reprendre(self.v, [version], ["<p>Validation par l’agent MCP Articles · …</p>"])))
+		version.owner = "articles.chatgpt@aquaworld.local"
+		self.assertFalse(list(reprise.reprendre(self.v, [version], [])))
+		self.v.statut = "Brouillon"
+		self.assertFalse(list(reprise.reprendre(self.v, [], [])))
+
+	def test_reprise_sources_multiples_et_rejeu_patch(self):
+		sources = ["Information de l’entreprise (13/11/2026)", "Confirmation de l’entreprise du 15/12/2026",
+			"rubrique fournie « Entretien » — saisie manuelle"]
+		self.v.contenu_json = json.dumps(dict(sections=[dict(titre=str(i), texte="info", source="Article M ; " + s)
+			for i, s in enumerate([*sources, "Saisie manuelle imaginée", "Article M"])]))
+		ecrites = {}
+		def lire(dt, **kw):
+			return {F.TABLE: list(ecrites), "Dossier Produit": ["D"], "Document Produit": ["V"]}.get(dt, [])
+		with patch.object(frappe, "db", Mock()), patch.object(frappe, "get_all", lire), \
+				patch.object(frappe, "get_doc", return_value=self.v), \
+				patch.object(F, "enregistrer", side_effect=lambda p, _: ecrites.update({p["cle_reprise"]: p})) as ajout:
+			reprise.execute()
+			reprise.execute()
+		self.assertEqual(ajout.call_count, 3)
+		self.assertEqual([p["libelle"] for p in ecrites.values()], sources)
+
+	def examiner(self, **champs):
+		c = S.normaliser(dict(titre="Filtre", caracteristiques=[dict(self.row, **champs)]), self.ctx)
+		return {p["code"] for p in K.examiner(c, self.ctx, dossier="D")["constats"]}
+
+	def test_portee_intitule_et_valeurs(self):
+		self.assertFalse(self.examiner(nom=" DEBIT "))
+		self.assertFalse(self.examiner(article="A"))
+		self.assertIn("source_inconnue", self.examiner(nom="Hauteur"))
+		self.assertIn("source_inconnue", self.examiner(source="Information de l’entreprise (13/11/2026)"))
+		self.preuve["article"] = "A"
+		self.assertFalse(self.examiner(article="A"))
+		for autre in ("", "B"):
+			self.assertEqual(self.examiner(article=autre), {"source_inconnue", "nombre_absent"})
+		self.assertIn("confirmation_perimee", self.examiner(article="A", valeur="51"))
+		self.assertIn("confirmation_perimee", self.examiner(article="A", unite="kg"))
+		self.preuve["nature"] = "sections"
+		self.assertIn("source_inconnue", self.examiner(article="A"))
+
+	def test_aucune_autopreuve_ni_conformite(self):
+		self.preuve["texte"] = "50 NSF\nL"
+		self.assertEqual(self.examiner(valeur="50 NSF"), {"conformite_absente"})
+		self.actives.return_value = []
+		self.ctx["confirmations"] = [self.preuve]
+		j = dict(endroit="caracteristiques.0", valeur="50", source="Saisie manuelle", raison="Je confirme")
+		bilan = K.examiner(self.c, self.ctx, dossier="D", justifications=[j])
+		self.assertFalse(bilan["leves"])
+		self.assertEqual([p["code"] for p in bilan["constats"]], ["source_inconnue", "nombre_absent"])
+
+	def test_reserve_aux_humains_habilites(self):
+		with patch.object(frappe, "session", frappe._dict(user="relecteur")), patch.object(frappe, "get_roles") as roles:
+			roles.return_value = ["Aquaworld IA"]
+			self.assertFalse(F.habilite())
+			for role in ("System Manager", F.ROLE):
+				roles.return_value = [role]
+				self.assertTrue(F.habilite())
+			with self.assertRaises(ValueError):
+				F.confirmer("V", "", "", "", " ")
+			frappe.session.user = "articles.chatgpt@aquaworld.local"
+			with self.assertRaises(frappe.PermissionError):
+				F.confirmer("V", "", "", "", "accord")
+
+	def test_geste_sur_dernier_brouillon_recontrole_et_sans_modifier_original(self):
+		self.v.statut = "Brouillon"
+		self.actives.return_value = []
+		d = frappe._dict(name="D")
+		for module, nom, objet in (
+			(frappe, "session", frappe._dict(user="personne")), (frappe, "db", Mock()),
+			(frappe, "get_roles", lambda: [F.ROLE]), (service, "document", Mock(return_value=self.v)),
+			(service, "dossier", Mock(return_value=d)), (redaction, "derniere", Mock(return_value=self.v)),
+			(redaction, "contexte_document", Mock(return_value=self.ctx)), (service, "corriger", Mock()),
+			(F, "now_datetime", lambda: datetime.datetime(2026, 12, 1)), (F, "enregistrer", Mock())):
+			self.enterContext(patch.object(module, nom, objet))
+		avant = copy.deepcopy(self.v)
+		for code in ("conformite_absente", "confirmation_perimee"):
+			with self.assertRaises(ValueError):
+				F.confirmer("V", "caracteristiques.0", code, "50", "test")
+		F.enregistrer.assert_not_called()
+		F.confirmer("V", "caracteristiques.0", "nombre_absent", "50", "Mesure consignée")
+		p = F.enregistrer.call_args.args[0]
+		self.assertEqual(p["confirme_par"], "personne")
+		self.assertEqual(p["justification"], "Mesure consignée")
+		self.assertIn("01/12/2026", p["libelle"])
+		self.assertEqual(service.corriger.call_args.args[1]["caracteristiques"][0]["source"], p["libelle"])
+		self.assertEqual(self.v, avant)
+		service.dossier.assert_called_with("D")
+		self.assertIn(unittest.mock.call("D", "write", verrou=True), service.dossier.call_args_list)
+		redaction.derniere.return_value = frappe._dict(name="V2")
+		with self.assertRaisesRegex(ValueError, "dernière"):
+			F.confirmer("V", "caracteristiques.0", "nombre_absent", "50", "Mesure consignée")
+
+	def test_remplacement_de_la_seule_ligne_et_du_seul_perimetre(self):
+		actives = [dict(self.preuve, name="P"), dict(self.preuve, name="Variante", article="A")]
+		doc = Mock()
+		doc.name = "Nouvelle"
+		with patch.object(frappe, "db", Mock()), patch.object(frappe, "get_doc", return_value=doc):
+			F.enregistrer(dict(self.preuve, texte="60"), actives)
+			frappe.db.set_value.assert_called_once_with(F.TABLE, "P", "etat", F.REMPLACE)
+		self.assertEqual([p["name"] for p in actives], ["Variante", "Nouvelle"])
+		self.preuve["etat"] = F.REMPLACE
+		self.assertIn("source_inconnue", self.examiner())

@@ -594,13 +594,30 @@ def plan_depuis_version(name, type_document):
 
 
 @frappe.whitelist()
-def lire_document(name):
+def lire_document(name, avec_controles=0):
 	d = document(name)
-	return {
+	resultat = {
 		"doc": d.as_dict(),
 		"contenu": json.loads(d.contenu_json),
 		"contexte": json.loads(d.contexte_json),
 	}
+	if cint(avec_controles):
+		from . import confirmations, constats
+
+		try:
+			ouverts = constats.recalculer(d)["constats"]
+			contenu = S.normaliser(resultat["contenu"], resultat["contexte"])
+			resultat["confirmables"] = confirmations.propositions(d, contenu, ouverts)
+		except ValueError:
+			resultat["confirmables"] = []
+	return resultat
+
+
+@frappe.whitelist(methods=["POST"])
+def confirmer_ligne(name, endroit, code, valeur, justification):
+	from . import confirmations
+
+	return confirmations.confirmer(name, endroit, code, valeur, justification)
 
 
 def lien_variante(v):
@@ -682,7 +699,7 @@ def corriger(name, contenu):
 		trace = ctx["redaction_agent"]
 		d = dossier(v.dossier, "write")
 		trace.update(constats.examiner(contenu, ctx, d.get("consignes_variantes"),
-			justifications=trace.get("justifications"), type_document=v.type_document), corrige_par=frappe.session.user)
+			justifications=trace.get("justifications"), type_document=v.type_document, dossier=d.name), corrige_par=frappe.session.user)
 	if v.type_document == S.TYPES[0] and v.langue == "fr" and not v.get("variante"):
 		ctx["correction_humaine"] = True
 	nouv = nouvelle_version(

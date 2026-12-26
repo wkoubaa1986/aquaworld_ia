@@ -14,7 +14,7 @@ def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=No
 	contenu = S.normaliser(contenu, ctx)
 	service.verifier_images(contenu, ctx, manuel=type_document == S.TYPES[1])
 	bilan = constats.examiner(contenu, ctx, d.get("consignes_variantes"), justifications=justifications,
-		cache=cache, type_document=type_document)
+		cache=cache, type_document=type_document, dossier=d.name)
 	retenues = [{k: p[k] for k in ("endroit", "valeur", "source")} | {"raison": p["justification"]} for p in bilan["leves"]]
 	return _sauver(d, ctx, contenu, derniere, precedente, appliquer, type_document, liens, bilan, retenues)
 

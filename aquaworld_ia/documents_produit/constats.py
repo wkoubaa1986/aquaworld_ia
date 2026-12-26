@@ -5,7 +5,7 @@ import unicodedata
 
 import frappe
 
-from . import formats, plan as PL, structure as S, une_page, variantes as V
+from . import confirmations as F, formats, plan as PL, structure as S, une_page, variantes as V
 
 PAGE = S.PAGE_SOURCE
 CONFORMITE = re.compile(r"(?<!\w)(CE(?!\w)|(?i:NSF|ISO|RoHS|WQA|FDA)(?![a-zA-Z]))")
@@ -89,13 +89,20 @@ def portee_admise(article, parent, cible):
 	return not article or article in (parent, cible)
 
 
-def _sources(endroit, source, portee, parent, preuves):
+def _sources(endroit, source, portee, parent, preuves, row, confirmations):
 	if source is None:
 		return [p for cle, p in preuves.items() if cle.startswith(("Article ", "Consignes")) and p["portee"] in (parent, portee)], []
 	valides, erreurs = [], []
 	for cle in dict.fromkeys(s.strip() for s in source.split(";")):
 		p = preuves.get(cle)
-		if not p:
+		if not p and row and (preuve := F.trouver(confirmations, row, endroit.split(".")[0], cle, parent, portee)):
+			if F.couvre(preuve, row):
+				valides.append(_donnee(portee, preuve["intitule"] + "\n" + (preuve["texte"] or ""), consigne=True))
+			else:
+				erreurs.append(constat("confirmation_perimee", endroit, cle,
+					"La confirmation portait sur « " + (preuve["texte"] or preuve["intitule"])[:300] + " ».",
+					"Rétablissez la valeur ou demandez une nouvelle confirmation à l’entreprise."))
+		elif not p:
 			erreurs.append(constat("source_inconnue", endroit, cle, "Référence absente ou inconnue.",
 				"Copiez la référence exacte de dossier_redaction ou voir_media_fiche."))
 		elif not portee_admise(p["portee"], parent, portee):
@@ -239,7 +246,7 @@ def recalculer(v, pages=None):
 	contenu = S.normaliser(json.loads(v.contenu_json), ctx)
 	if genre == S.TYPES[1]:
 		service.verifier_images(contenu, ctx, manuel=True)
-	return examiner(contenu, ctx, d.get("consignes_variantes"), pages, trace.get("justifications"), type_document=genre)
+	return examiner(contenu, ctx, d.get("consignes_variantes"), pages, trace.get("justifications"), type_document=genre, dossier=d.name)
 
 
 def verifier(contenu, ctx, consignes_variantes="", pages=None):
@@ -247,7 +254,7 @@ def verifier(contenu, ctx, consignes_variantes="", pages=None):
 
 
 def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=None, cache=None,
-		type_document=V.GENRE):
+		type_document=V.GENRE, dossier=None):
 	from . import illustrations as I
 
 	preuves = donnees(ctx, consignes_variantes)
@@ -256,6 +263,9 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 	portees = {endroit: portee for endroit, _, portee, _ in champs}
 	refs = {ref.strip() for _, _, _, source in champs for ref in (source or "").split(";")}
 	refs.update(j["source"] for j in justifications.values())
+	confirmations = []
+	if dossier and any(F.HISTORIQUE.fullmatch(ref) or ref.startswith("Confirmation de l’entreprise du ") for ref in refs):
+		confirmations = F.actives(dossier)
 	preuves.update(_pages(ctx, refs, cache if cache is not None else {}))
 	ouverts = list(_presentation(contenu, ctx, pages))
 	if S.verifier_type(type_document) == S.TYPES[1]:
@@ -263,7 +273,8 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 
 		ouverts.extend(manuel_agent.controles(contenu, ctx, preuves))
 	for endroit, texte, portee, source in champs:
-		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], preuves)
+		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], preuves,
+			F.ligne(contenu, endroit), confirmations)
 		ouverts.extend(erreurs)
 		connus = set().union(*(p["nombres"] for p in sources))
 		for n in nombres_absents([unicodedata.normalize("NFKC", texte).replace("−", "-")], connus):

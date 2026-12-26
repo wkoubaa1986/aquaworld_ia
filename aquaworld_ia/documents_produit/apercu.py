@@ -135,7 +135,7 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 
 			trace = presentation.get("redaction_agent") or {}
 			compositions[-1].update(constats.examiner(c, presentation, d.get("consignes_variantes"), nombre,
-				trace.get("justifications"), type_document=genre))
+				trace.get("justifications"), type_document=genre, dossier=d.name))
 		elif (ctx.get("redaction_agent") or {}).get("source_fr"):
 			compositions[-1].update(constats=[], leves=[])
 		if f:

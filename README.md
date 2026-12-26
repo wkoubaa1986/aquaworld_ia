@@ -847,6 +847,20 @@ sur la version enregistrée avec `apercu_fiche(document, modele="actuel")`, puis
 empreinte. Une nouvelle rédaction française impose de repartir de la nouvelle source. Le PDF de la traduction
 se télécharge sur sa version. Le PDF joint à l’article de variante reste celui du français.
 
+### Confirmer une donnée de l’entreprise
+
+Dans **Relire et produire**, enregistrez vos modifications puis ouvrez le dernier brouillon français.
+Pour une source inconnue, un nombre absent ou une confirmation périmée dans une rubrique ou une
+caractéristique, **Confirmer cette ligne** affiche le texte et sa portée. Vérifiez toute la ligne et
+indiquez la justification. Une nouvelle version cite la confirmation. Le dossier garde le texte, la portée,
+votre nom, la date et les confirmations remplacées. Un changement de valeur exige une nouvelle preuve.
+Une confirmation ne prouve aucune certification.
+
+Cette action demande les droits d’écriture et le rôle System Manager ou Confirmation Fiches Produit.
+La migration crée ce rôle sans l’attribuer. Aucun agent ne peut confirmer. Les références manuelles
+historiques sont reprises des versions validées par une personne. Sans trace de validation datée,
+l’auteur et la date restent « inconnu (avant le suivi) ». Une simple saisie de libellé ne crée aucune preuve.
+
 ### Préparer une fiche avec le MCP Articles
 
 Quand le responsable active le circuit direct, les fiches portent sur des articles déjà publiés.
