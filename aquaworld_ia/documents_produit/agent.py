@@ -16,18 +16,28 @@ def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=No
 	bilan = constats.examiner(contenu, ctx, d.get("consignes_variantes"), justifications=justifications,
 		cache=cache, type_document=type_document)
 	retenues = [{k: p[k] for k in ("endroit", "valeur", "source")} | {"raison": p["justification"]} for p in bilan["leves"]]
+	return _sauver(d, ctx, contenu, derniere, precedente, appliquer, type_document, liens, bilan, retenues)
+
+
+def _sauver(d, ctx, contenu, derniere, precedente, appliquer, type_document, liens, bilan, retenues):
 	trace = {"auteur": "agent", "compte": frappe.session.user, "justifications": retenues, **bilan}
+	if liens.get("source_fr"):
+		trace["source_fr"] = liens["source_fr"]
 	ctx = dict(ctx, redaction_agent=trace)
-	if type_document == V.GENRE and not liens.get("variante"):
+	if type_document == V.GENRE and not liens.get("variante") and not liens.get("source_fr"):
 		ctx["correction_humaine"] = True
 	avant = service.document(derniere.name) if derniere else None
 	identique = bool(avant and avant.empreinte_context == S.empreinte(S.contexte_version(ctx))
 		and json.loads(avant.contenu_json) == contenu
+		and (avant.source_fr or None) == liens.get("source_fr")
+		and (not liens.get("source_fr") or avant.rtl == liens["rtl"])
 		and (json.loads(avant.contexte_json).get("redaction_agent") or {}).get("justifications") == retenues
 		and (avant.variante or "") == (liens.get("variante") or "")
 		and (avant.empreinte_variante or "") == (liens.get("empreinte_variante") or ""))
 	resultat = dict(applique=bool(appliquer), type_document=type_document, dossier=d.name, precedente=avant.name if avant else None,
 		identique=identique, code=liens.get("variante") or d.article, **bilan)
+	if liens.get("source_fr"):
+		resultat.update(source_fr=liens["source_fr"], langue=liens["langue"], rtl=liens["rtl"])
 	if not appliquer:
 		return dict(resultat, contenu=contenu)
 	if identique:
@@ -39,7 +49,7 @@ def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=No
 		if avant:
 			avant.check_permission("write")
 		inserer = partial(_inserer, d, contenu, ctx, liens, resultat)
-		return inserer if liens.get("variante") else inserer()
+		return inserer if liens.get("verrou_variante") else inserer()
 	return dict(resultat, document=v.name, numero=v.numero, statut=v.statut, pdf_pret=bool(v.pdf))
 
 
@@ -52,8 +62,11 @@ def _inserer(d, contenu, ctx, liens, resultat):
 
 
 def enregistrer(code, contenu=None, precedente=None, appliquer=0, variantes=None, justifications=None,
-		type_document=V.GENRE):
+		type_document=V.GENRE, source_fr=None, langue=None):
 	genre = S.verifier_type(type_document)
+	traduction = source_fr is not None or langue is not None
+	if traduction and (variantes is not None or justifications is not None or not source_fr or not langue):
+		raise ValueError("Donnez source_fr, langue et contenu traduit, sans variantes ni justifications.")
 	if genre == S.TYPES[1] and variantes is not None:
 		raise ValueError("Un seul manuel pour la gamme. Précisez article dans les rubriques propres à un modèle.")
 	if ((contenu is None) == (variantes is None)
@@ -75,6 +88,12 @@ def enregistrer(code, contenu=None, precedente=None, appliquer=0, variantes=None
 				raise ValueError("Un traitement est en cours sur le dossier. Suivez-le avant de reprendre.")
 		else:
 			frappe.has_permission(C.DOSSIER, "create", throw=True)
+	if traduction:
+		from . import traduction_agent
+
+		traduit, ctx, liens = traduction_agent.preparer(d, genre, source_fr, langue, contenu)
+		avant = redaction.derniere(d, genre, liens["langue"], liens["variante"])
+		return _sauver(d, ctx, traduit, avant, precedente, appliquer, genre, liens, dict(constats=[], leves=[]), [])
 	if variantes is not None:
 		return _lot(d, variantes, appliquer)
 	mere = redaction.derniere(d, genre)

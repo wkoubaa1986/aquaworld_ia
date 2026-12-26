@@ -12,6 +12,13 @@ from . import apercu, constats, contexte as C, latex, redaction, service, struct
 
 
 def _derniere(d, v):
+	if v.langue != "fr":
+		if not v.source_fr:
+			raise ValueError("La traduction exige une source française validée.")
+		derniere = redaction.derniere(d, v.type_document, v.langue, v.variante)
+		if not derniere or derniere.name != v.name:
+			raise ValueError("Relisez la dernière traduction et son aperçu.")
+		return
 	if v.type_document == S.TYPES[1]:
 		derniere = redaction.derniere(d, v.type_document)
 		if v.variante or not derniere or derniere.name != v.name:
@@ -69,18 +76,19 @@ def valider(document, empreinte, type_document=V.GENRE):
 		raise ValueError("Un traitement est en cours. Attendez la fin puis relisez la fiche.")
 	frappe.db.get_value(C.DOCUMENT, document, "name", for_update=True)
 	v = service.document(document, "write")
-	if (v.dossier != d.name or v.type_document != S.verifier_type(type_document) or v.langue != "fr"
+	if (v.dossier != d.name or v.type_document != S.verifier_type(type_document)
 			or v.statut not in ("Brouillon", "Validé")):
-		raise ValueError("Choisissez une version française du type demandé dans ce dossier.")
+		raise ValueError("Choisissez une version du type demandé dans ce dossier.")
 	_derniere(d, v)
 	composition = _composer(d, v, empreinte)
 	resultat = dict(document=v.name, code=v.variante or d.article, dossier=d.name, statut="Validé", empreinte=empreinte)
 	if v.statut == "Validé":
 		return dict(resultat, deja_validee=True, pdf=v.pdf)
 	pdf = latex.enregistrer_pdf(v, *composition, valider=True)
-	if v.variante and not V.joindre_pdf_article(v):
+	joint = bool(v.variante and v.langue == "fr")
+	if joint and not V.joindre_pdf_article(v):
 		raise ValueError("Impossible de joindre le PDF à la variante. Validation annulée.")
 	compte, date = frappe.session.user, str(now_datetime())
 	v.add_comment("Comment", text=f"Validation par l’agent MCP Articles · {escape(compte)} · {date} · aperçu {empreinte}")
 	return dict(resultat, deja_validee=False, agent="MCP Articles", compte=compte, date=date,
-		pdf=pdf["pdf"], pages=pdf["pages"], joint=bool(v.variante))
+		pdf=pdf["pdf"], pages=pdf["pages"], joint=joint)

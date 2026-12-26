@@ -551,7 +551,7 @@ def source(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, assets=
 		en_tete += "\\setmainfont" + script + "{" + police + "}\n"
 	en_tete += police_fontspec(disposition.get("police"), r"\newfontfamily\latinfont") or "\\newfontfamily\\latinfont{Noto Sans}\n"
 	titres = police_fontspec(disposition.get("police_titres") or disposition.get("police"), r"\newfontfamily\titrefontfamille")
-	if titres:
+	if titres and (langue.split("-")[0] not in POLICES or not (ctx.get("redaction_agent") or {}).get("source_fr")):
 		en_tete += titres + r"\renewcommand{\titrefont}{\titrefontfamille}" + "\n"
 	if police_symboles():
 		en_tete += "\\newfontfamily\\symbolfont{" + police_symboles() + "}\n"
@@ -1327,7 +1327,7 @@ def generer_pdf(doc, valider=False):
 	if valider and contenu["points_a_verifier"]:
 		raise ValueError("Résolvez les points à vérifier avant de valider le document.")
 	tex, pdf, archive = composer(contenu, ctx, doc.langue, doc.rtl, doc.numero, valider or doc.statut == "Validé")
-	if valider and ctx.get("redaction_agent") and doc.langue == "fr":
+	if valider and ctx.get("redaction_agent") and (doc.langue == "fr" or ctx["redaction_agent"].get("source_fr")):
 		import pymupdf
 		from . import constats
 

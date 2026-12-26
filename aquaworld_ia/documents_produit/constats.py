@@ -207,7 +207,11 @@ def recalculer(v, pages=None):
 	from . import redaction, service
 
 	genre = S.verifier_type(v.type_document)
-	if v.langue != "fr" or (genre == S.TYPES[1] and v.variante):
+	if v.langue != "fr":
+		from . import traduction_agent
+
+		return traduction_agent.recalculer(v)
+	if genre == S.TYPES[1] and v.variante:
 		raise ValueError("Choisissez une version française du produit.")
 	d = service.dossier(v.dossier)
 	ctx = redaction.contexte_document(d, genre)

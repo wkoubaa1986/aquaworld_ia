@@ -670,6 +670,10 @@ def corriger(name, contenu):
 	verifier_images(contenu, ctx, manuel=bool(ctx.get("redaction_agent")) and v.type_document == S.TYPES[1])
 	if S.empreinte(contenu) == S.empreinte(ancien):
 		return {"name": v.name}
+	if (ctx.get("redaction_agent") or {}).get("source_fr") and v.langue != "fr":
+		from . import traduction_agent
+
+		traduction_agent.recalculer(v, contenu)
 	if ctx.get("redaction_agent") and v.langue == "fr":
 		from . import constats
 
@@ -987,6 +991,21 @@ def illustrer_page(name, fichier, page=1):
 	return {"image": f.file_url}
 
 
+def langue_cible(langue, libelle=None, rtl=0):
+	"""Même code, sens de lecture et libellé pour la traduction du studio et celle du client MCP."""
+	langue = langue.strip().lower() if isinstance(langue, str) else ""
+	libelle = (libelle or langue).strip()
+	if (langue == "fr" or not re.fullmatch(r"[a-z]{2,3}(?:-[a-z0-9]{2,8})*", langue)
+			or len(langue) > 30 or len(libelle) > 140):
+		raise ValueError("Choisissez une langue cible différente du français (code en, ar, zh…).")
+	info = frappe.db.get_value("Aquaworld IA Langue", langue, ["libelle", "rtl"], as_dict=True)
+	if info:
+		libelle, rtl = info.libelle, info.rtl
+	elif langue.split("-")[0] in ("ar", "fa", "he", "ur", "ps", "sd"):
+		rtl = 1
+	return langue, libelle, rtl
+
+
 @frappe.whitelist()
 def lancer(name, action, document_name=None, langue=None, libelle=None, rtl=0, articles=None, forcer=0):
 	"""`photos`, `variantes` et `valider_variantes` (12/11/2026) portent sur les variantes `articles` du dossier
@@ -1020,21 +1039,9 @@ def lancer(name, action, document_name=None, langue=None, libelle=None, rtl=0, a
 		if v.dossier != name:
 			frappe.throw(_("Le document appartient à un autre dossier."))
 		if action == "traduire":
-			langue = (langue or "").strip().lower()
-			libelle = (libelle or langue).strip()
-			if (
-				v.langue != "fr"
-				or langue == "fr"
-				or not re.fullmatch(r"[a-z]{2,3}(?:-[a-z0-9]{2,8})*", langue)
-				or len(langue) > 30
-				or len(libelle) > 140
-			):
-				frappe.throw(_("Choisissez une langue cible différente du français (code : en, ar, zh…)."))
-			info = frappe.db.get_value("Aquaworld IA Langue", langue, ["libelle", "rtl"], as_dict=True)
-			if info:
-				libelle, rtl = info.libelle, info.rtl
-			elif langue.split("-")[0] in ("ar", "fa", "he", "ur", "ps", "sd"):
-				rtl = 1
+			if v.langue != "fr":
+				frappe.throw(_("La traduction doit partir du français."))
+			langue, libelle, rtl = _lisible(lambda: langue_cible(langue, libelle, rtl))
 		if action == "valider" and json.loads(v.contenu_json).get("points_a_verifier"):
 			frappe.throw(
 				_("Résolvez les points à vérifier, puis enregistrez vos corrections avant de valider.")

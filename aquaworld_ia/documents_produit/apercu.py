@@ -33,11 +33,24 @@ def _nouvelle(d, article, genre):
 	return ctx, numero
 
 
-def _preparer(document, code, contenu, genre):
+def _preparer(document, code, contenu, genre, source_fr, langue):
 	if bool(document) == bool(code):
 		raise ValueError("Indiquez soit une version, soit un code avec le contenu complet.")
 	if contenu is not None and not isinstance(contenu, dict):
 		raise ValueError("Contenu JSON invalide.")
+	if source_fr is not None or langue is not None:
+		from . import traduction_agent
+
+		if document or not code or not source_fr or not langue:
+			raise ValueError("Pour traduire, donnez le code parent, source_fr, langue et le contenu complet.")
+		d, a = redaction.ouvrir(code)
+		if a.variant_of:
+			raise ValueError("Donnez le code du produit parent.")
+		c, ctx, liens = traduction_agent.preparer(d, genre, source_fr, langue, contenu)
+		avant = redaction.derniere(d, genre, liens["langue"], liens["variante"])
+		numero = avant.numero + 1 if avant else 1
+		ctx = dict(ctx, redaction_agent={"source_fr": source_fr})
+		return d, c, ctx, liens["langue"], liens["rtl"], numero, False
 	if document:
 		if not isinstance(document, str) or not document.strip():
 			raise ValueError("Identifiant de version invalide.")
@@ -81,7 +94,7 @@ def _pages(pdf_par_modele, debut, genre):
 
 
 def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debut=0, empreinte_attendue=None,
-		type_document=V.GENRE):
+		type_document=V.GENRE, source_fr=None, langue=None):
 	genre = S.verifier_type(type_document)
 	if genre == S.TYPES[1]:
 		if modele == UP.CLE:
@@ -92,7 +105,7 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 		raise ValueError("Modèle de fiche inconnu.")
 	if type(debut) is not int or debut < 0:
 		raise ValueError("Position d’image invalide.")
-	d, c, ctx, langue, rtl, numero, valide = _preparer(document, code, contenu, genre)
+	d, c, ctx, langue, rtl, numero, valide = _preparer(document, code, contenu, genre, source_fr, langue)
 	disposition = M.pour_document(d, genre)
 	if genre == S.TYPES[1]:
 		service.verifier_images(c, ctx, manuel=True)
@@ -118,6 +131,12 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 			trace = presentation.get("redaction_agent") or {}
 			compositions[-1].update(constats.examiner(c, presentation, d.get("consignes_variantes"), nombre,
 				trace.get("justifications"), type_document=genre))
+		elif source_fr:
+			compositions[-1].update(constats=[], leves=[])
+		elif (presentation.get("redaction_agent") or {}).get("source_fr"):
+			from . import traduction_agent
+
+			compositions[-1].update(traduction_agent.recalculer(service.document(document), c))
 		if f:
 			compositions[-1]["conformite"] = formats.conformite(f, c, presentation, nombre, langue, rtl)
 		pdf_par_modele.append((demande, pdf))
