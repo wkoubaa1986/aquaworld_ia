@@ -13,6 +13,7 @@ from . import synchronisation as Y, traitement, variantes as V, validation_agent
 
 SYNC = "synchroniser_variantes"
 VALIDER = "valider_fiches_lot"
+PDF = "regenerer_pdf_lot"
 # Mesure DEV sur 45 variantes : 1,2 s pour simuler, 2,2 s pour appliquer.
 SEUIL_SYNC = 50
 
@@ -175,6 +176,8 @@ def executer(name, token, utilisateur, lot):
 				frappe.has_permission(C.DOCUMENT, "create", throw=True)
 				_synchroniser(d, r, r["cibles"][i:i + SEUIL_SYNC])
 				R.enregistrer(r)
+		elif r["outil"] == PDF:
+			_regenerer(r)
 		elif r["outil"] == VALIDER:
 			_valider(r)
 		else:
@@ -321,7 +324,9 @@ def _valider(r):
 def resultat_documents(r):
 	lignes, args = r["documents"], r["arguments"]
 	refus = [l for l in lignes if l["statut"] == "refusé"]
-	if r.get("jeton_lot") and any(l["admissible"] for l in lignes):
+	if r["outil"] == PDF and not args["appliquer"] and any(l["statut"] == "à régénérer" for l in lignes):
+		suite = appel(PDF, **dict(args, appliquer=1))
+	elif r.get("jeton_lot") and any(l["admissible"] for l in lignes):
 		suite = appel(VALIDER, **dict(args, appliquer=1, jeton_lot=r["jeton_lot"]))
 	elif refus:
 		suite = refus[0]["issue"]
@@ -332,3 +337,48 @@ def resultat_documents(r):
 		succes=[l["document"] for l in lignes if l["statut"] != "refusé"],
 		echecs=[dict(document=l["document"], raison=l["raison"], issue=l["issue"]) for l in refus],
 		**totaliser(lignes)), suite)
+
+
+def regenerer_pdf_lot(code=None, variantes=None, toutes=0, documents=None, appliquer=0):
+	d, args = _selection(code, variantes, toutes, documents, appliquer)
+	cibles = _cibles(d, args, avec_mere=bool(toutes))
+	return en_attente(R.ouvrir(d, PDF, dict(args, appliquer=appliquer), cibles, differe=True))
+
+
+def _regenerer(r):
+	from concurrent.futures import ThreadPoolExecutor
+	from . import pdf_agent
+
+	appliquer = r["arguments"]["appliquer"]
+	with ThreadPoolExecutor(max_workers=pdf_agent.PARALLELE) as pool:
+		while len(r["documents"]) < len(r["cibles"]):
+			i = len(r["documents"])
+			cibles = r["cibles"][i:i + pdf_agent.PARALLELE]
+			travaux = pdf_agent.preparer_lot(R.verrou(r), cibles, pool)
+			frappe.db.commit()
+			for cible, travail in zip(cibles, travaux):
+				ligne = dict(document=cible["document"], code=cible.get("code"))
+				d = R.verrou(r)
+				frappe.db.savepoint("regenerer_pdf")
+				try:
+					v, pages, identique = pdf_agent.terminer(d, ligne["document"], travail, appliquer)
+					if appliquer and not identique:
+						commenter(v, PDF, r["lot"])
+					ligne.update(document=v.name, code=v.variante or d.article, pdf=v.pdf, pages=pages,
+						identique=identique, statut_fiche=v.statut,
+						statut="inchangé" if identique else "régénéré" if appliquer else "à régénérer")
+					points = json.loads(v.contenu_json).get("points_a_verifier", [])
+					try:
+						ouverts = constats.recalculer(v, pages)["constats"]
+					except (ValueError, frappe.ValidationError, frappe.DoesNotExistError) as exc:
+						# Une version historique peut être recomposée même si elle n’est plus validable.
+						ouverts = [constats.constat("actualisation", "document", v.name,
+							traitement.message_echec(exc, "diagnostic"), "Relisez la dernière version.")]
+						ligne["issue"] = appel("diagnostiquer_fiche", document=v.name)
+					ligne.update(bilan(points, ouverts))
+				except Exception as exc:
+					frappe.db.rollback(save_point="regenerer_pdf")
+					ligne.pop("pdf", None)
+					_refus(ligne, exc, d)
+				r["documents"].append(ligne)
+				R.enregistrer(r)

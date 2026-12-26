@@ -222,3 +222,25 @@ class File(unittest.TestCase):
 		self.assertEqual(r["totaux"], {"validé": 1, "refusé": 3})
 		self.assertIn("Accès refusé", r["echecs"][0]["raison"])
 		self.assertEqual(r["succes"], [self.t.fiches["C"].name])
+
+	def test_pdf_seul_contenu_et_statut_intacts(self):
+		self.enterContext(patch.object(L.C, "octets", side_effect=self.fichiers.__getitem__))
+		avant = {n: (v.contenu_json, v.statut) for n, v in self.t.docs.items()}
+		s = self.executer(L.regenerer_pdf_lot(code="M", toutes=1))
+		self.assertEqual(s["totaux"], {"à régénérer": 4}, s)
+		self.assertFalse(self.fichiers)
+		for statut in ("régénéré", "inchangé"):
+			r = self.executer(L.regenerer_pdf_lot(**s["suite"]["arguments"]))
+			self.assertEqual(r["totaux"], {statut: 4}, r)
+		self.assertEqual(self.a.latex.enregistrer_pdf.call_count, 4)
+		for n, v in self.t.docs.items():
+			self.assertEqual(avant[n], (v.contenu_json, v.statut))
+			v.add_comment.assert_called_once()
+
+	def test_pdf_erreur_isolee(self):
+		L.constats.recalculer.side_effect = ValueError("Ancienne version")
+		self.a.latex.compiler.side_effect = [ValueError("Police absente"), (self.pdf, b""), (self.pdf, b"")]
+		r = self.executer(L.regenerer_pdf_lot(documents=self.noms, appliquer=1))
+		self.assertEqual(r["totaux"], {"refusé": 1, "régénéré": 2})
+		self.assertIn("Police absente", r["echecs"][0]["raison"])
+		self.assertEqual(r["bloquants"], 2)
