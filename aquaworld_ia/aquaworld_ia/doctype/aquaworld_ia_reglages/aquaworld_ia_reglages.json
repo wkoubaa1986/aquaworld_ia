@@ -48,6 +48,7 @@
   "documents_produit_liens",
   "categories_caracteristiques",
   "logo_filigrane",
+  "format_fiche_defaut",
   "entete_base",
   "mise_en_page_base",
   "sb_manuels_2",
@@ -341,6 +342,14 @@
    "description": "Le logo posé très pâle en fond de page des fiches et manuels, quand le filigrane est activé dans un dossier (étape Présenter). Vide : la goutte AquaWorld livrée avec l’application."
   },
   {
+   "fieldname": "format_fiche_defaut",
+   "fieldtype": "Link",
+   "options": "Format Fiche",
+   "permlevel": 1,
+   "label": "Format de fiche des nouveaux dossiers",
+   "description": "Cette version précise prime sur la présentation de base pour la fiche, les catégories et l’en-tête commun. Videz le champ pour revenir à la base."
+  },
+  {
    "fieldname": "entete_base",
    "fieldtype": "Link",
    "options": "Letter Head",
@@ -448,12 +457,18 @@
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-29 17:00:00.000000",
+ "modified": "2026-12-26 11:31:00.000000",
  "modified_by": "Administrator",
  "module": "Aquaworld IA",
  "name": "Aquaworld IA Reglages",
  "owner": "Administrator",
  "permissions": [
+  {
+   "permlevel": 1,
+   "role": "System Manager",
+   "read": 1,
+   "write": 1
+  },
   {
    "create": 1,
    "delete": 1,

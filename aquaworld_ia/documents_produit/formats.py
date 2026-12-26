@@ -12,7 +12,7 @@ def nom_format(texte):
 	nom = S.texte(texte, 100)
 	if not nom or any(c in nom for c in "/\\<>\r\n"):
 		raise ValueError("Indiquez un nom de format sur une ligne, sans barre ni chevrons.")
-	return nom
+	return " ".join(nom.split())
 
 
 def normaliser(valeurs):
@@ -28,14 +28,20 @@ def normaliser(valeurs):
 	if type(actif) is not int or actif not in (0, 1):
 		raise ValueError("Actif doit valoir 0 ou 1.")
 	plan = valeurs.get("plan", [])
-	if not isinstance(plan, list) or len(PL.normaliser(plan)) != len(plan):
+	propre = PL.normaliser(plan)
+	if not isinstance(plan, list) or len(propre) != len(plan):
 		raise ValueError("Fournissez un plan de rubriques distinctes avec un titre chacune.")
+	for rubrique, resultat in zip(plan, propre):
+		if isinstance(rubrique, dict):
+			sous = rubrique.get("sous", [])
+			if set(rubrique) - {"titre", "sous"} or not isinstance(sous, list) or len(sous) != len(resultat["sous"]):
+				raise ValueError("Vérifiez les sous-rubriques du plan.")
 	categories = valeurs.get("categories", [])
 	if not isinstance(categories, (list, str)) or not all(isinstance(c, str) for c in categories):
 		raise ValueError("Indiquez les catégories sous forme de liste de textes.")
 	return {
 		"nom": nom_format(valeurs.get("nom", "")), "description": S.texte(valeurs.get("description", ""), 1000),
-		"actif": actif, "modele": modele, "mise_en_page": mise, "plan": PL.normaliser(plan),
+		"actif": actif, "modele": modele, "mise_en_page": mise, "plan": propre,
 		"categories": S.categories(categories), "regles": S.texte(valeurs.get("regles", ""), 4000),
 		"entete": S.texte(valeurs.get("entete", ""), 140),
 	}
@@ -260,3 +266,67 @@ def anciennes(nom, debut=0):
 		if len(lot) < 50:
 			return {"fiches": lignes, "debut_suivant": None}
 		curseur += len(lot)
+
+
+def catalogue(inactifs=False):
+	"""Sélectionner la dernière révision avant de filtrer les inactifs."""
+	import frappe
+
+	lignes = frappe.get_list(DOCTYPE, fields=["name", "nom", "description", "modele", "actif"],
+		order_by="nom asc, version_format desc", limit_page_length=0)
+	retenus = {}
+	for ligne in lignes:
+		retenus.setdefault(ligne.nom, {**reference(ligne.name), "description": ligne.description or "",
+			"modele": ligne.modele or "", "actif": ligne.actif})
+	return [f for f in retenus.values() if inactifs or f["actif"]]
+
+
+def similaires(valeurs):
+	"""Même modèle et même structure, à un détail éditorial ou de présentation près."""
+	proches = []
+	for resume in catalogue(inactifs=True):
+		if resume["modele"] != valeurs["modele"]:
+			continue
+		f = lire(resume["id"])
+		differences = [k for k in ("entete", "regles") if f[k] != valeurs[k]]
+		if f["plan"] != valeurs["plan"] or f["categories"] != valeurs["categories"]:
+			continue
+		a, b = f["mise_en_page"], valeurs["mise_en_page"]
+		differences += sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+		if len(differences) <= 1:
+			proches.append({"id": f["id"], "actif": f["actif"], "differences": differences})
+	return proches
+
+
+def enregistrer(valeurs, precedente=None, document=None, appliquer=0, distinct_de=None):
+	from . import redaction
+
+	if any(x is not None and (not isinstance(x, str) or not x) for x in (precedente, document, distinct_de)):
+		raise ValueError("Indiquez les identifiants exacts.")
+	if type(appliquer) is not int or appliquer not in (0, 1) or not isinstance(valeurs, dict):
+		raise ValueError("Indiquez les valeurs du format et appliquer à 0 ou 1.")
+	if precedente and document:
+		raise ValueError("Modifiez une version ou partez d’une fiche validée.")
+	base = {}
+	if precedente:
+		f = lire(precedente)
+		if valeurs.get("nom", f["nom"]) != f["nom"]:
+			raise ValueError("Le nom est commun à toutes les versions.")
+		base = {k: f[k] for k in CHAMPS}
+	elif document:
+		exemple = redaction.exemple(document)
+		base = {"mise_en_page": exemple["presentation"]["base_reutilisable"],
+			"modele": "une_page" if exemple["format_fiche"] == "une_page" else "",
+			"entete": exemple["presentation"]["entete"], "plan": exemple["plan"],
+			"categories": exemple["categories"]}
+		if exemple.get("format_applique"):
+			base["regles"] = lire(exemple["format_applique"]["id"])["regles"]
+	if "mise_en_page" in valeurs and "modele" not in valeurs and isinstance(valeurs["mise_en_page"], dict):
+		if "modele" in valeurs["mise_en_page"]:
+			base.pop("modele", None)
+	proposition = normaliser({**base, **valeurs})
+	proches = [] if precedente else similaires(proposition)
+	if proches and (any(not p["differences"] for p in proches) or distinct_de not in {p["id"] for p in proches}):
+		return {"applique": False, "proches": proches, "format": proposition,
+			"note": "Réutilisez le format indiqué. Pour une différence volontaire, précisez son identifiant dans distinct_de."}
+	return version_suivante(proposition, precedente, bool(appliquer))

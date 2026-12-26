@@ -60,7 +60,7 @@ def presentation_base():
 			entete = ""
 		finally:
 			frappe.flags.mute_messages = muet_avant
-	return {"mises_en_page": mises_en_page, "entete": entete}
+	return {"mises_en_page": mises_en_page, "entete": entete, "format_fiche": r.get("format_fiche_defaut")}
 
 
 def _lisible(appel):
@@ -157,7 +157,7 @@ def dossier_initial(parent, a):
 	d.titre = parent.item_name
 	choix = C.variantes_disponibles(parent.name)
 	if len(choix) > 250:
-		choix = [v for v in choix if v["name"] == article]
+		choix = [v for v in choix if v["name"] == a.name]
 	for v in choix:
 		d.append("variantes", {"article": v["name"]})
 	# Automatique à la création (12/11/2026) : les photos de l'article, et le QR code du produit s'il est sur le site.
@@ -174,6 +174,11 @@ def dossier_initial(parent, a):
 		d.mises_en_page = json.dumps(depart, ensure_ascii=False)
 	if base["entete"]:
 		d.entete = base["entete"]
+	if base.get("format_fiche"):
+		from . import formats
+
+		# Le responsable choisit une version précise. Un nouveau format ou une révision ne change pas son choix.
+		formats.affecter(d, formats.lire(base["format_fiche"]))
 	return d
 
 

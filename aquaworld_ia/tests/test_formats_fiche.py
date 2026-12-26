@@ -150,3 +150,62 @@ class TestApplication(unittest.TestCase):
 		self.assertNotIn("format_fiche", base)
 		self.assertNotEqual(base, V.base_variante("F", True, "S", format_fiche=self.f["id"]))
 		self.assertNotIn(999, V.nombres_connus({"regles_format": "999 mots"}))
+
+
+class TestBibliotheque(unittest.TestCase):
+	def setUp(self):
+		self.f = {**F.normaliser({"nom": "Petit", "modele": "une_page"}), **F.reference("Petit · v1")}
+		self.enterContext(patch.object(F, "lire", return_value=self.f))
+		self.enterContext(patch.object(F, "catalogue", return_value=[self.f]))
+
+	def test_creation_depuis_exemple_et_refus_de_copier_les_preuves(self):
+		from aquaworld_ia.documents_produit import redaction
+
+		exemple = {"format_fiche": "detaillee", "presentation": {"base_reutilisable": {}, "entete": ""},
+			"plan": [{"titre": "Pose"}], "categories": ["Usages"], "contenu": {"resume": "Ne pas reprendre"}}
+		with patch.object(redaction, "exemple", return_value=exemple), patch.object(F, "dernier", return_value=None), \
+				patch.object(frappe, "has_permission"):
+			r = F.enregistrer({"nom": "Nouveau"}, document="D")
+		self.assertNotIn("Ne pas reprendre", str(r))
+		self.assertEqual(r["format"]["plan"][0]["titre"], "Pose")
+		self.assertEqual(r["format"]["categories"], ["Usages"])
+		self.assertFalse(r["applique"])
+
+	def test_ressemblance_et_modification_partielle(self):
+		v = {"nom": "Copie", "modele": "une_page"}
+		with patch.object(F, "version_suivante") as creer:
+			self.assertFalse(F.enregistrer(v, appliquer=1)["applique"])
+			v["mise_en_page"] = {"couleur": "#111111"}
+			r = F.enregistrer(v, appliquer=1)
+			self.assertEqual(r["proches"][0]["differences"], ["couleur"])
+			creer.assert_not_called()
+			F.enregistrer(v, appliquer=1, distinct_de=self.f["id"])
+			creer.assert_called_once()
+			F.enregistrer({"actif": 0}, precedente=self.f["id"], appliquer=1)
+			self.assertEqual(creer.call_args.args[0]["modele"], "une_page")
+			self.assertEqual(creer.call_args.args[0]["actif"], 0)
+
+	def test_defaut_protege_et_interdit_dans_les_valeurs(self):
+		from aquaworld_ia.aquaworld_ia.doctype.aquaworld_ia_reglages.aquaworld_ia_reglages import AquaworldIAReglages
+
+		with self.assertRaises(ValueError):
+			F.enregistrer({"nom": "Nom", "format_fiche_defaut": "Petit · v1"}, appliquer=1)
+		reglages = frappe._dict(format_fiche_defaut=self.f["id"], get_doc_before_save=lambda: {})
+		with patch.object(frappe, "only_for", side_effect=frappe.PermissionError) as garde, \
+				self.assertRaises(frappe.PermissionError):
+			AquaworldIAReglages.validate(reglages)
+		garde.assert_called_once_with("System Manager")
+
+	def test_dossier_neuf_avec_defaut_fige_et_plus_de_250_variantes(self):
+		from aquaworld_ia.documents_produit import photos, service, contexte as C
+
+		d = frappe._dict(variantes=[])
+		d.append = lambda k, v: d[k].append(v)
+		base = {"format_fiche": self.f["id"], "mises_en_page": {}, "entete": ""}
+		with patch.object(service, "presentation_base", return_value=base), patch.object(frappe, "new_doc", return_value=d), \
+				patch.object(C, "variantes_disponibles", return_value=[{"name": str(i)} for i in range(251)]), \
+				patch.object(photos, "initiales", return_value=[]), patch.object(C, "lien_woocommerce", return_value={}):
+			service.dossier_initial(frappe._dict(name="P"), frappe._dict(name="250"))
+		self.assertEqual(d.variantes, [{"article": "250"}])
+		self.assertEqual(d.format_fiche, self.f["id"])
+		self.assertEqual(json.loads(d.mises_en_page)["fiche"]["modele"], "une_page")
