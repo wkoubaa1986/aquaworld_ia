@@ -141,3 +141,53 @@ class TestConfirmations(unittest.TestCase):
 		self.assertEqual([p["name"] for p in actives], ["Variante", "Nouvelle"])
 		self.preuve["etat"] = F.REMPLACE
 		self.assertIn("source_inconnue", self.examiner())
+
+	def test_agent_groupe_simule_rejoue_et_refuse_un_lot_invalide(self):
+		self.v.statut = "Brouillon"
+		contenu = dict(self.c, sections=[dict(titre="Usage", texte="Essai", source="")])
+		self.v.contenu_json = json.dumps(contenu)
+		docs = {"V": self.v}
+		self.actives.return_value = []
+		def corriger(name, c):
+			docs["V2"] = frappe._dict(self.v, name="V2", contenu_json=json.dumps(c))
+			return dict(name="V2")
+		from aquaworld_ia.documents_produit import variantes as V
+		dossier = frappe._dict(name="D")
+		for module, nom, objet in (
+			(frappe, "session", frappe._dict(user="articles.chatgpt@aquaworld.local")), (frappe, "db", Mock()),
+			(service, "document", lambda nom, *a: docs[nom]), (service, "dossier", Mock(return_value=dossier)),
+			(V, "mere_courante", lambda d: list(docs.values())[-1]),
+			(redaction, "contexte_document", Mock(return_value=self.ctx)), (service, "corriger", Mock(side_effect=corriger)),
+			(F, "now_datetime", lambda: datetime.datetime(2026, 12, 1)),
+			(F, "enregistrer", Mock(side_effect=lambda p, liste: liste.append(p)))):
+			self.enterContext(patch.object(module, nom, objet))
+		lignes = [dict(endroit="caracteristiques.0", code="nombre_absent", valeur="50", paroles="Oui, 50 L."),
+			dict(endroit="sections.0", code="source_inconnue", valeur="", paroles="Oui pour cet usage.")]
+		def appeler(lot=lignes, appliquer=1):
+			return F.confirmer_fiche("V", lot, appliquer)
+		for changement in (dict(paroles="  "), dict(code="autre"), dict(valeur="51"), dict(origine="écran")):
+			with self.assertRaises(ValueError):
+				appeler([lignes[0], dict(lignes[1], **changement)])
+		dossier.etat_traitement = "En cours"
+		with self.assertRaisesRegex(ValueError, "traitement"):
+			appeler()
+		dossier.etat_traitement = ""
+		r = appeler(appliquer=0)
+		self.assertEqual(len(r["confirmations"]), 2)
+		self.assertIn("50", r["confirmations"][0]["question"])
+		F.enregistrer.assert_not_called()
+		service.corriger.assert_not_called()
+		r = appeler()
+		self.assertEqual(r["document"], "V2")
+		self.assertTrue(r["diagnostic"]["pret_a_valider"])
+		self.assertEqual(r["suite"]["outil"], "apercu_fiche")
+		self.assertEqual([p["justification"] for p in self.actives.return_value], [d["paroles"] for d in lignes])
+		self.assertTrue(all(p["origine"] == "agent MCP" and p["confirme_par"] == frappe.session.user
+			for p in self.actives.return_value))
+		self.assertIn("agent MCP · 2", F.note_validation(docs["V2"]))
+		self.assertTrue(appeler()["deja_confirme"])
+		with self.assertRaisesRegex(ValueError, "dernière"):
+			appeler([dict(lignes[0], paroles="Autre réponse")])
+		self.assertEqual(F.enregistrer.call_count, 2)
+		service.corriger.assert_called_once()
+		frappe.db.commit.assert_not_called()

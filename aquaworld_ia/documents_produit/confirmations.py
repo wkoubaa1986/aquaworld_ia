@@ -1,5 +1,6 @@
 """Preuves humaines du dossier, hors du contenu et des empreintes des versions."""
 
+from collections import defaultdict
 import json
 import re
 
@@ -59,7 +60,8 @@ def cle(p):
 def actives(dossier):
 	# Accès après contrôle du dossier par service.dossier. Aucune identité ni justification dans le contexte.
 	return frappe.get_all(TABLE, filters={"dossier": dossier, "etat": ACTIF},
-		fields=["name", "nature", "intitule", "article", "libelle", "texte", "confirme_le", "origine"],
+		fields=["name", "nature", "intitule", "article", "libelle", "texte", "confirme_le", "origine",
+			"document_produit", "cle_reprise"],
 		order_by="creation desc")
 
 
@@ -100,13 +102,55 @@ def couvre(p, row):
 		and constats.nombres(titre + "\n" + texte) <= constats.nombres(p["intitule"] + "\n" + avant))
 
 
-def propositions(v, contenu, constats):
-	if v.langue != "fr" or v.statut != "Brouillon" or not habilite(v.dossier):
+def historique(dossier):
+	"""Le journal nominatif reste à l'écran, hors contexte des agents et des PDF."""
+	from . import contexte as C
+
+	versions = frappe.get_list(C.DOCUMENT, filters={"dossier": dossier}, pluck="name", limit_page_length=0)
+	if not versions:
 		return []
+	return frappe.get_all(TABLE, filters={"dossier": dossier, "document_produit": ["in", versions]},
+		fields=["document_produit", "endroit", "intitule", "texte", "article", "confirme_par", "confirme_le",
+			"origine", "justification", "etat"], order_by="creation desc")
+
+
+def note_validation(v):
+	"""Compter les lignes effectivement couvertes, sans les paroles ni les identités."""
+	if v.langue != "fr":
+		return ""
+	from . import constats
+
+	contenu, ctx = json.loads(v.contenu_json), json.loads(v.contexte_json)
+	refs = {ref.strip() for nature in NOMS for row in contenu.get(nature, [])
+		for ref in (row.get("source") or "").split(";")}
+	preuves = constats._confirmations(v.dossier, refs)
+	if not preuves:
+		return ""
+	parent = ctx["article"]["name"]
+	origines = defaultdict(set)
+	for nature in NOMS:
+		for i, row in enumerate(contenu.get(nature, [])):
+			for ref in (row.get("source") or "").split(";"):
+				p = trouver(preuves, row, nature, ref.strip(), parent, v.variante or row.get("article") or parent)
+				if p and couvre(p, row):
+					origine = p["origine"] if p["origine"] in ("écran", "agent MCP") else "reprise"
+					origines[origine].add((nature, i))
+	if not origines:
+		return ""
+	total = len(set().union(*origines.values()))
+	return f"Lignes confirmées · {total} (" + ", ".join(f"{o} · {len(l)}" for o, l in sorted(origines.items())) + ")"
+
+
+def admissible(v, point, row):
+	return (v.langue == "fr" and v.statut == "Brouillon" and point["code"] in CONFIRMABLES and row
+		and (v.type_document == S.TYPES[0] or point["endroit"].startswith("sections.")))
+
+
+def propositions(v, contenu, constats):
 	resultat = []
 	for p in constats:
 		row = ligne(contenu, p["endroit"])
-		if p["code"] not in CONFIRMABLES or not row:
+		if not admissible(v, p, row):
 			continue
 		nature = p["endroit"].split(".")[0]
 		titre = row[NOMS[nature]]
@@ -116,42 +160,129 @@ def propositions(v, contenu, constats):
 	return resultat
 
 
-def confirmer(name, endroit, code, valeur, justification):
+def question(p):
+	return f'La fiche dit « {p["titre"]} — {p["texte"]} ». Confirmez-vous cette ligne pour {p["article"] or "toute la gamme"} ?'
+
+
+def _demande(d):
+	if not isinstance(d, dict) or set(d) != {"endroit", "code", "valeur", "paroles"}:
+		raise ValueError("Chaque confirmation demande endroit, code, valeur et paroles.")
+	if not all(isinstance(val, str) for val in d.values()) or not S.texte(d["paroles"], 2000):
+		raise ValueError("Citez dans paroles la réponse de la personne à cette ligne.")
+	return d
+
+
+def _cle_demande(d, document):
+	return S.empreinte([document, d])
+
+
+def _rejeu(demandes, v, derniere, actives):
+	# Un appel perdu peut désigner le brouillon précédent. Ne jamais en profiter pour écrire sur le suivant.
+	contenu = json.loads(derniere.contenu_json)
+	for d in demandes:
+		row = ligne(contenu, d["endroit"])
+		if not row or not any(a["origine"] == "agent MCP" and a.get("document_produit") == v.name
+				and a.get("cle_reprise") == _cle_demande(d, v.name)
+				and a["libelle"] in [ref.strip() for ref in row["source"].split(";")]
+				and cle(a) == (d["endroit"].split(".")[0], plan.cle(row[NOMS[a["nature"]]]),
+					derniere.variante or row.get("article") or "") and couvre(a, row) for a in actives):
+			return False
+	return True
+
+
+def _preparer(v, contenu, ouverts, demandes, origine, actives):
+	from . import contexte as C, diagnostic
+
+	proposes = {(p["endroit"], p["code"], p["valeur"]): p for p in propositions(v, contenu, ouverts)}
+	date = now_datetime()
+	lignes, preuves = [], {}
+	for d in demandes:
+		endroit = d["endroit"]
+		p = proposes.get((endroit, d["code"], d["valeur"]))
+		if not p:
+			raise ValueError("Ce constat ne peut plus être confirmé. Relisez le brouillon.")
+		row = ligne(contenu, endroit)
+		if p["article"]:
+			C.article_lisible(p["article"])
+		libelle = "Confirmation de l’entreprise du " + date.strftime("%d/%m/%Y à %H:%M:%S")
+		preuve_ligne = preuve(v, endroit, row, libelle, frappe.session.user, date, d["paroles"], origine)
+		preuve_ligne["cle_reprise"] = _cle_demande(d, v.name)
+		if cle(preuve_ligne) in preuves:
+			raise ValueError("Donnez une seule confirmation par ligne et par portée.")
+		preuves[cle(preuve_ligne)] = preuve_ligne
+		# Ne remplacer que la référence devenue invalide. Conserver les preuves documentaires.
+		ecartes = {e["valeur"] for e in ouverts if e["endroit"] == endroit
+			and e["code"] in ("source_inconnue", "confirmation_perimee")}
+		ecartes.update(a["libelle"] for a in actives if cle(a) == cle(preuve_ligne))
+		refs = [s.strip() for s in row["source"].split(";") if s.strip() and s.strip() not in ecartes]
+		row["source"] = S.texte(" ; ".join([*refs, libelle]), 600)
+		lignes.append(dict(p, libelle_endroit=diagnostic.situer(p, contenu)["libelle_endroit"],
+			portee=p["article"] or "Toute la gamme", libelle=libelle, question=question(p)))
+	return lignes, preuves.values()
+
+
+def _resultat(v, lignes, deja=False):
+	from . import diagnostic
+
+	bilan = diagnostic.pour_version(v)
+	appel = dict(document=v.name, type_document=v.type_document)
+	suite = dict(outil="diagnostiquer_fiche", arguments=appel)
+	if bilan["pret_a_valider"]:
+		suite = dict(outil="apercu_fiche", arguments=dict(appel, modele="actuel"))
+	return dict(applique=not deja, deja_confirme=deja, document=v.name, confirmations=lignes,
+		message="Déjà confirmé" if deja else "Confirmations enregistrées", diagnostic=bilan, suite=suite)
+
+
+def _traiter(name, demandes, appliquer, origine, genre=None):
 	from . import constats, contexte as C, redaction, service
 
 	if not isinstance(name, str) or not name.strip():
 		raise ValueError("Indiquez le nom de la version enregistrée.")
-	justification = S.texte(justification, 2000)
-	if not justification:
-		raise ValueError("Indiquez pourquoi vous confirmez cette ligne.")
 	parent = service.document(name, "write").dossier
-	if not habilite(parent):
+	if origine == "écran" and not habilite(parent):
 		raise frappe.PermissionError("La confirmation à l’écran demande un compte personnel avec écriture sur le dossier.")
 	d = service.dossier(parent, "write", verrou=True)
 	if d.etat_traitement in ("En attente", "En cours"):
 		raise ValueError("Attendez la fin du traitement du dossier avant de confirmer.")
 	frappe.db.get_value(C.DOCUMENT, name, "name", for_update=True)
 	v = service.document(name, "write")
+	if v.dossier != d.name or (genre and v.type_document != genre) or v.langue != "fr" or v.statut != "Brouillon":
+		raise ValueError("Choisissez le dernier brouillon français du type demandé.")
 	derniere = redaction.derniere(d, v.type_document, v.langue, v.variante)
-	if v.dossier != d.name or not derniere or derniere.name != v.name:
+	if not derniere:
+		raise ValueError("Relisez la dernière version avant de confirmer.")
+	actives_du_dossier = actives(d.name)
+	if origine == "agent MCP" and actives_du_dossier:
+		actuelle = service.document(derniere.name, "write")
+		if _rejeu(demandes, v, actuelle, actives_du_dossier):
+			return _resultat(actuelle, [], deja=True)
+	if derniere.name != v.name:
 		raise ValueError("Relisez la dernière version avant de confirmer.")
 	contenu = S.normaliser(json.loads(v.contenu_json), json.loads(v.contexte_json))
 	ouverts = constats.recalculer(v)["constats"]
-	if not any((p["endroit"], p["code"], p["valeur"]) == (endroit, code, valeur)
-			for p in propositions(v, contenu, ouverts)):
-		raise ValueError("Ce constat ne peut plus être confirmé. Relisez le brouillon.")
-	row = ligne(contenu, endroit)
-	date = now_datetime()
-	libelle = "Confirmation de l’entreprise du " + date.strftime("%d/%m/%Y à %H:%M:%S")
-	p = preuve(v, endroit, row, libelle, frappe.session.user, date, justification, "écran")
-	if p["article"]:
-		C.article_lisible(p["article"])
-	# Conserver les renvois documentaires valides, notamment les preuves de conformité.
-	ecartes = {e["valeur"] for e in ouverts if e["endroit"] == endroit
-		and e["code"] in ("source_inconnue", "confirmation_perimee")}
-	anciennes = actives(d.name)
-	ecartes.update(a["libelle"] for a in anciennes if cle(a) == cle(p))
-	refs = [s.strip() for s in row["source"].split(";") if s.strip() and s.strip() not in ecartes]
-	row["source"] = S.texte(" ; ".join([*refs, libelle]), 600)
-	enregistrer(p, anciennes)
-	return service.corriger(v.name, contenu)
+	lignes, preuves = _preparer(v, contenu, ouverts, demandes, origine, actives_du_dossier)
+	if not appliquer:
+		return dict(applique=False, deja_confirme=False, document=v.name, confirmations=lignes)
+	# Toutes les vérifications précèdent les insertions. Une exception annule la transaction Frappe.
+	for p in preuves:
+		enregistrer(p, actives_du_dossier)
+	nouveau = service.corriger(v.name, contenu)
+	if origine == "écran":
+		return nouveau
+	return _resultat(service.document(nouveau["name"]), lignes)
+
+
+def confirmer(name, endroit, code, valeur, justification):
+	if not S.texte(justification, 2000):
+		raise ValueError("Indiquez pourquoi vous confirmez cette ligne.")
+	return _traiter(name, [dict(endroit=endroit, code=code, valeur=valeur, paroles=justification)], 1, "écran")
+
+
+def confirmer_fiche(document, confirmations, appliquer=0, type_document=S.TYPES[0]):
+	if not frappe.session.user or frappe.session.user.casefold() == "guest":
+		raise frappe.PermissionError("Connexion requise.")
+	if type(appliquer) is not int or appliquer not in (0, 1):
+		raise ValueError("appliquer doit valoir 0 ou 1.")
+	if not isinstance(confirmations, list) or not 1 <= len(confirmations) <= 250:
+		raise ValueError("Donnez de 1 à 250 confirmations.")
+	return _traiter(document, [_demande(d) for d in confirmations], appliquer, "agent MCP", S.verifier_type(type_document))

@@ -8,7 +8,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 import pymupdf
 
-from . import apercu, constats, contexte as C, gamme_agent, latex, redaction, service, structure as S, variantes as V
+from . import apercu, confirmations, constats, contexte as C, gamme_agent, latex, redaction, service, structure as S, variantes as V
 
 
 def verifier_derniere(d, v):
@@ -97,8 +97,9 @@ def valider(document, empreinte, type_document=V.GENRE):
 		gamme_agent.oublier(d.name, v.variante)
 	compte, date = frappe.session.user, str(now_datetime())
 	message = f"Validation par l’agent MCP Articles · {escape(compte)} · {date} · aperçu {empreinte}"
-	if avertissements:
-		message += "<br>" + constats.note(avertissements)
+	for note in (confirmations.note_validation(v), constats.note(avertissements)):
+		if note:
+			message += "<br>" + note
 	v.add_comment("Comment", text=message)
 	return dict(resultat, deja_validee=False, agent="MCP Articles", compte=compte, date=date,
 		pdf=pdf["pdf"], pages=pdf["pages"], joint=joint)

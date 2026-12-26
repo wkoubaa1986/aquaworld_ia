@@ -960,6 +960,17 @@ class DocumentsProduit {
       ${d.constats.length?`<ol>${d.constats.map(p=>ligne(p,false)).join('')}</ol>`:''}
       ${d.leves.length?`<details><summary>Constats levés</summary><ul>${d.leves.map(p=>ligne(p,true)).join('')}</ul></details>`:''}</div>`;
   }
+  confirmationsHtml(lignes) {
+    if(!lignes.length)return '<p>Aucune confirmation enregistrée.</p>';
+    return lignes.map(p=>{
+      const origine=['écran','agent MCP'].includes(p.origine)?p.origine:'reprise';
+      return `<div style="overflow-wrap:anywhere;border-top:1px solid var(--border-color);padding:10px 0">
+        <b>${dpEsc(p.intitule)} · ${dpEsc(p.article||'Toute la gamme')} · ${dpEsc(p.etat)}</b>
+        <div>${dpEsc(p.document_produit)} · ${dpEsc(p.endroit)} · ${origine} · ${dpEsc(p.confirme_par)} · ${dpEsc(p.confirme_le)}</div>
+        <div style="white-space:pre-wrap">${dpEsc(p.texte)}</div>
+        <div style="white-space:pre-wrap"><b>Justification</b> · ${dpEsc(p.justification)}</div></div>`;
+    }).join('');
+  }
   confirmerLigne(i) {
     const version=this.current.doc.name,p=this.current.confirmables[i];
     const pret=()=>this.current?.doc.name===version&&!this.unsaved()&&!this.busy()&&!this.saving;
@@ -1001,6 +1012,7 @@ class DocumentsProduit {
       ${!doc.variante&&(c.variantes||[]).length>1?`<label class="dp-label">Gamme et configurations — texte d’introduction du tableau des variantes <button type="button" class="btn btn-default btn-xs dp-ia-gamme" style="margin-left:8px" ${doc.langue==='fr'?'':'disabled'}>✦ ${c.gamme?'Réécrire':'Rédiger'} avec l’IA…</button></label><p class="dp-muted">Ce texte présente comment la gamme se décline et ce que change chaque option ; il s’imprime sous le titre « Gamme et configurations », juste avant le tableau des variantes. Les nombres (variantes, valeurs par attribut) sont comptés par l’outil. Vide : le tableau seul.</p><textarea class="form-control dp-gamme" rows="5">${dpEsc(c.gamme||'')}</textarea>`:''}
       <label class="dp-label">Légendes des photos</label>${c.legendes.map((s,i)=>`<input class="form-control dp-doc-caption" data-index="${i}" style="margin-bottom:6px" value="${dpEsc(s)}">`).join('') || '<div class="dp-muted">Aucune illustration sélectionnée.</div>'}
       ${this.diagnosticHtml()}
+      <details class="dp-journal"><summary>Confirmations du dossier</summary><div></div></details>
       <label class="dp-label">Points à vérifier avant validation</label>
       <p class="dp-muted"><span class="dp-check-legende ouvert">Rouge</span> à traiter : donnez l’information à « ✦ Traiter avec l’IA », elle l’écrit au bon endroit du document — ou cliquez le point pour le marquer résolu à la main (barré). <span class="dp-check-legende traite">Vert</span> traité par l’IA : relisez ce qu’elle a écrit ; un clic sur ✔ le rouvre. × retire un point. Les points rouges bloquent la validation. Les contrôles de la version enregistrée sont distincts.</p>
       <ul class="dp-checks">${[...c.points_a_verifier.map(p=>[p,0,null]),...(c.points_traites||[]).map(t=>[t.texte,2,t]),...(c.points_resolus||[]).map(p=>[p,1,null])].map(([p,etat,t])=>`<li class="dp-check ${etat===1?'resolu':etat===2?'traite':''}" data-resolu="${etat}"${t?` data-action="${dpEsc(t.action||'')}" data-information="${dpEsc(t.information||'')}"`:''}><button type="button" class="dp-check-toggle" aria-pressed="${etat>0}" title="${etat?'Rouvrir ce point':'Marquer résolu'}">${etat?'✔':''}</button><span class="dp-check-corps"><span class="dp-check-text">${dpEsc(p)}</span>${t?`<span class="dp-check-action">✦ Traité par l’IA${t.action?' — '+dpEsc(t.action):''}</span>`:''}</span><button type="button" class="btn btn-xs btn-default dp-check-ia" ${doc.langue==='fr'?'':'disabled'} title="Donner l’information : l’IA l’écrit dans le document">✦ Traiter avec l’IA</button><button type="button" class="btn btn-xs btn-default dp-check-remove" title="Retirer ce point">×</button></li>`).join('')||'<li class="dp-muted dp-check-none">Aucun point saisi</li>'}</ul>
@@ -1009,6 +1021,13 @@ class DocumentsProduit {
       <div class="dp-review-pdf"><div class="dp-actions dp-preview-switch"><b>Pages PDF en direct</b><span class="dp-muted dp-review-live-status"></span>${doc.pdf?`<a class="btn btn-xs btn-default" href="${dpUrl(doc.pdf)}" target="_blank" rel="noopener">Ouvrir le PDF enregistré</a>`:''}</div>
       <div class="dp-review-live"></div></div></div>`);
     z.find('.dp-editor').on('input change',()=>{this.dirty=true;this.renderLayoutPreview();this.updateBar();this.planifierPages('review',1500);});
+    z.find('.dp-journal').on('toggle',async e=>{
+      const journal=e.currentTarget;
+      if(!journal.open)return;
+      const zone=$(journal).children('div').text('Chargement…');
+      try{zone.html(this.confirmationsHtml(await dpCall('confirmations_dossier',{name:this.name})));}
+      catch{zone.text('Journal indisponible. Vérifiez vos droits puis rouvrez la liste.');}
+    });
     z.find('.dp-confirmer').on('click',e=>this.confirmerLigne(Number(e.currentTarget.dataset.index)));
     this.liveReview=true;
     if(this.activeStep==='relire')this.planifierPages('review',300);

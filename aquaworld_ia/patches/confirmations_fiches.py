@@ -58,7 +58,7 @@ def execute():
 				if p["cle_reprise"] in connues:
 					continue
 				# Un rejeu ne déclasse jamais le geste d'une personne à l'écran.
-				if any(a["origine"] == "écran" and F.cle(a) == F.cle(p) for a in actives):
+				if any(a["origine"] in ("écran", "agent MCP") and F.cle(a) == F.cle(p) for a in actives):
 					p["etat"] = F.REMPLACE
 				F.enregistrer(p, actives)
 				connues.add(p["cle_reprise"])

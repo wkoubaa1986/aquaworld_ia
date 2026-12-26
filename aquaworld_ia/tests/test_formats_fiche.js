@@ -78,3 +78,13 @@ test('les constats bloquants restent visibles avec zéro point, les données son
   page.unsaved=()=>true;
   assert.ok(page.etatControles(2).some(x=>x.txt.includes('recalculer')));
 });
+
+test('le journal montre les origines, les paroles et les états en texte seul',()=>{
+  const {page}=ecran();
+  const lignes=['écran','agent MCP','V1'].map(origine=>({origine,document_produit:'V1',endroit:'sections.0',
+    intitule:'Filtre',texte:'<ligne>',confirme_par:'agent',confirme_le:'26/12',justification:'<script>',etat:'Remplacée'}));
+  const html=page.confirmationsHtml(lignes);
+  for(const terme of ['écran','agent MCP','reprise','Remplacée','26/12','Justification','V1','Filtre'])
+    assert.ok(html.includes(terme));
+  assert.doesNotMatch(html,/<script>|<ligne>/);
+});

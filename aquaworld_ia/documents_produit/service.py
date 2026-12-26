@@ -606,10 +606,20 @@ def lire_document(name, avec_controles=0):
 
 		bilan = resultat["diagnostic"] = diagnostic.pour_version(d)
 		resultat["confirmables"] = []
-		if "actualisation" not in bilan["resume"] and d.has_permission("write"):
+		if "actualisation" not in bilan["resume"] and d.has_permission("write") and confirmations.habilite(d.dossier):
 			contenu = S.normaliser(resultat["contenu"], resultat["contexte"])
 			resultat["confirmables"] = confirmations.propositions(d, contenu, bilan["constats"])
 	return resultat
+
+
+@frappe.whitelist()
+def confirmations_dossier(name):
+	from . import confirmations
+
+	d = dossier(name)
+	if not frappe.session.user or frappe.session.user.casefold() in confirmations.TECHNIQUES:
+		raise frappe.PermissionError("Journal réservé à la lecture par une personne.")
+	return confirmations.historique(d.name)
 
 
 @frappe.whitelist(methods=["POST"])

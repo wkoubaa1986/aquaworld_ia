@@ -880,6 +880,16 @@ Les comptes techniques sont exclus de ce bouton. Les références manuelles
 historiques sont reprises des versions validées par une personne. Sans trace de validation datée,
 l’auteur et la date restent « inconnu (avant le suivi) ». Une simple saisie de libellé ne crée aucune preuve.
 
+Ouvrez **Confirmations du dossier** sous les contrôles pour relire les lignes en vigueur et remplacées,
+leur texte, le document, la portée, la personne ou le compte, la date, l’origine et la justification.
+Le commentaire de validation indique le nombre de lignes confirmées et les origines, sans citer les paroles.
+
+Dans le circuit direct, demandez à l’agent de vous présenter les lignes et les valeurs avant de répondre.
+Il peut consigner votre réponse exacte avec `confirmer_fiche` pour ces seules lignes, sur le dernier
+brouillon français. Un accord général vaut uniquement pour les lignes énumérées. La simulation ne change
+rien. Une application groupée crée une seule version, à relire avant validation. Les rubriques du manuel
+sont admises, ses autres champs et les traductions sont exclus.
+
 ### Préparer une fiche avec le MCP Articles
 
 Quand le responsable active le circuit direct, les fiches portent sur des articles déjà publiés.

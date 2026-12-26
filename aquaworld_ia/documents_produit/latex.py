@@ -1341,8 +1341,13 @@ def generer_pdf(doc, valider=False):
 
 		avertissements = constats.avertissements_ecran(doc.dossier, contenu, ctx)
 	resultat = enregistrer_pdf(doc, tex, pdf, archive, valider)
+	if valider:
+		from . import confirmations, constats
+
+		notes = [confirmations.note_validation(doc), constats.note(avertissements)]
+		if any(notes):
+			doc.add_comment("Comment", text="Validation dans Documents produit · " + "<br>".join(filter(None, notes)))
 	if avertissements:
-		doc.add_comment("Comment", text="Validation dans Documents produit · " + constats.note(avertissements))
 		resultat["avertissements"] = avertissements
 	return resultat
 
