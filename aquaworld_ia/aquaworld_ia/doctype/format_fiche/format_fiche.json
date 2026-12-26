@@ -1,0 +1,115 @@
+{
+ "doctype": "DocType",
+ "name": "Format Fiche",
+ "module": "Aquaworld IA",
+ "engine": "InnoDB",
+ "field_order": [
+  "nom",
+  "version_format",
+  "actif",
+  "description",
+  "modele",
+  "entete",
+  "mise_en_page",
+  "plan",
+  "categories",
+  "regles"
+ ],
+ "fields": [
+  {
+   "fieldname": "nom",
+   "label": "Nom",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "version_format",
+   "label": "Version",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "default": "1",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "actif",
+   "label": "Actif",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "description",
+   "label": "Usage",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "modele",
+   "label": "Modèle de page",
+   "fieldtype": "Select",
+   "options": "\nune_page",
+   "description": "Vide pour la fiche détaillée, une_page pour la fiche 1 page."
+  },
+  {
+   "fieldname": "entete",
+   "label": "En-tête",
+   "fieldtype": "Link",
+   "options": "Letter Head"
+  },
+  {
+   "fieldname": "mise_en_page",
+   "label": "Mise en page",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "plan",
+   "label": "Plan des rubriques",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "categories",
+   "label": "Catégories de caractéristiques",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "regles",
+   "label": "Règles de rédaction",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1
+  },
+  {
+   "role": "Item Manager",
+   "read": 1,
+   "create": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "create": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "create": 1
+  },
+  {
+   "role": "Aquaworld IA",
+   "read": 1,
+   "create": 1
+  }
+ ],
+ "creation": "2026-12-26 11:27:00.000000",
+ "modified": "2026-12-26 11:27:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "search_fields": "nom,description"
+}
