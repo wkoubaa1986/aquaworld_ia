@@ -5,7 +5,7 @@ import json
 import frappe
 
 from . import contexte as C
-from . import gamme, medias, mise_en_page as M, plan as PL, service, structure as S, traitement, variantes as V
+from . import formats, gamme, medias, mise_en_page as M, plan as PL, service, structure as S, traitement, variantes as V
 
 TAILLE_PAGE = 50
 
@@ -72,6 +72,7 @@ def dossier_redaction(code, debut=0):
 		"gamme": gamme.axes(ctx["variantes"]), "consignes": ctx["consignes"],
 		"consignes_variantes": d.get("consignes_variantes") or "", "variante_modele": d.get("variante_modele"),
 		"connaissances_generales": bool(ctx.get("connaissances_generales")),
+		"format_applique": formats.diagnostic(d),
 		"plan": ctx.get("plan", []), "categories_caracteristiques": service.categories_caracteristiques(d),
 		"marque": ctx.get("marque_document") or ctx["article"]["brand"], "entete": d.get("entete") or "",
 		"modele": presentation.get("modele", ""), "mise_en_page": presentation,
@@ -102,6 +103,7 @@ def exemple(document):
 	return {
 		"document": v.name, "dossier": v.dossier, "code": code, "numero": v.numero, "langue": v.langue,
 		"statut": v.statut, "contenu": contenu, "format_fiche": _format(ctx, v.langue, v.rtl),
+		"format_applique": ctx.get("format_fiche"),
 		"presentation": {"mise_en_page": mise, "base_reutilisable": M.de_base(mise),
 			"entete": (ctx.get("entete") or {}).get("nom", ""), "logo_marque_avec_entete": bool(ctx.get("logo_marque_avec_entete"))},
 		"plan": PL.depuis_contenu(contenu), "plan_prevu": ctx.get("plan", []),

@@ -274,12 +274,16 @@ Le tableau des variantes et les photos sont ajoutés par le système.
 
 
 def generer(d, genre, ctx):
+	from . import formats
+
 	system = regles_redaction(d, genre, ctx)
 	# Les nombres de la gamme sont comptés ici et fournis à l'IA (gamme.py) ; ils n'entrent pas dans le contexte
 	# enregistré de la version.
 	categories = API.categories_caracteristiques(d)
 	requete = {"type_document": genre, "categories_caracteristiques": categories,
 		"contexte": {**{k: v for k, v in ctx.items() if k != "entete"}, **_contexte_gamme(ctx)}}
+	if genre == S.TYPES[0] and hasattr(d, "get") and d.get("format_fiche"):
+		requete["regles_format"] = formats.regles(d)
 	data = chat_json(
 		system,
 		json.dumps(requete, ensure_ascii=False),

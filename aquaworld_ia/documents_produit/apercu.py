@@ -8,7 +8,7 @@ import zipfile
 import frappe
 import pymupdf
 
-from . import contexte as C, medias, mise_en_page as M, redaction, service, structure as S, une_page as UP, variantes as V
+from . import contexte as C, formats, medias, mise_en_page as M, redaction, service, structure as S, une_page as UP, variantes as V
 
 
 def _nouvelle(d, article):
@@ -62,6 +62,7 @@ def empreinte_apercu(contenu, ctx, tex, archive):
 		images = {nom: hashlib.sha256(fichiers.read(nom)).hexdigest()
 			for nom in fichiers.namelist() if nom.startswith("images/")}
 	return S.empreinte({"contenu": contenu, "presentation": M.normaliser(ctx.get("mise_en_page")),
+		**({"format_fiche": ctx["format_fiche"]} if ctx.get("format_fiche") else {}),
 		"article": ctx["article"]["name"], "variante": ctx.get("variante"), "tex": tex, "images": images})
 
 
@@ -82,6 +83,7 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 	disposition = M.pour_document(d, V.GENRE)
 	actuel = disposition.get("modele", "")
 	choix = {"les_deux": ["", UP.CLE], "detaillee": [""], UP.CLE: [UP.CLE], "actuel": [actuel]}
+	f = formats.lire(d.get("format_fiche")) if d.get("format_fiche") else None
 	pdf_par_modele, compositions = [], []
 	for demande in choix[modele]:
 		presentation, (tex, pdf, archive) = service.composer_apercu(
@@ -94,6 +96,8 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 			"pages": nombre, "alerte": UP.alerte(mise, langue, rtl, nombre),
 			"empreinte": empreinte_apercu(c, presentation, tex, archive),
 		})
+		if f:
+			compositions[-1]["conformite"] = formats.conformite(f, c, presentation, nombre, langue, rtl)
 		pdf_par_modele.append((demande, pdf))
 	total = sum(x["pages"] for x in compositions)
 	if debut >= total:

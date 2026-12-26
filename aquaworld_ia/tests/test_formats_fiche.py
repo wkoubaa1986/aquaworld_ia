@@ -71,3 +71,82 @@ class TestVersions(unittest.TestCase):
 		d["format_fiche"] = "Filtre · v2"
 		self.assertEqual(v["format_fiche"], {"id": "Filtre · v1", "nom": "Filtre", "version": 1})
 		self.assertNotEqual(S.empreinte(mere), S.empreinte(M.appliquer(ctx, d, V.GENRE)))
+
+
+class TestApplication(unittest.TestCase):
+	def setUp(self):
+		self.f = {**F.normaliser({"nom": "Filtre", "modele": "une_page", "plan": ["Usage", "Pose"],
+			"categories": ["Dimensions", "Matière"], "regles": "Concis"}), **F.reference("Filtre · v2")}
+		self.d = frappe._dict(name="D", article="A", modified="hier", check_permission=Mock(), save=Mock(),
+			consignes="Conserver", consignes_variantes="Aussi", variantes=["V"], plans={"manuel": ["Pose"]},
+			mises_en_page={"fiche": {"qr_url": "https://exemple.invalid/a", "photo_grande": "/files/a.jpg"},
+				"manuel": {"taille_police": 12}})
+		self.enterContext(patch.object(F, "lire", return_value=self.f))
+		self.dernier = self.enterContext(patch.object(F, "dernier", return_value=self.f))
+
+	def test_apercu_puis_application_et_ecarts(self):
+		d = self.d
+		avant = dict(d)
+		r = F.appliquer(d, self.f["id"])
+		self.assertIn("plan", r["changements"])
+		self.assertEqual(avant, d)
+		d.save.assert_not_called()
+		F.appliquer(d, self.f["id"], 1, "hier")
+		d.save.assert_called_once()
+		self.assertEqual(F.diagnostic(d)["ecarts"], {})
+		self.assertEqual((d.consignes, d.consignes_variantes, d.variantes), ("Conserver", "Aussi", ["V"]))
+		self.assertEqual(json.loads(d.plans)["manuel"][0]["titre"], "Pose")
+		pages = json.loads(d.mises_en_page)
+		self.assertEqual(pages["manuel"]["taille_police"], 12)
+		self.assertEqual(pages["fiche"]["photo_grande"], "/files/a.jpg")
+		self.assertIn("qr_url", pages["fiche"])
+		pages["fiche"]["taille_police"] = 11
+		d.mises_en_page = pages
+		self.dernier.return_value = {**self.f, **F.reference("Filtre · v3")}
+		self.assertIn("mise_en_page", F.diagnostic(d)["ecarts"])
+		self.assertTrue(F.diagnostic(d)["ancienne_version"])
+		with self.assertRaises(ValueError):
+			F.appliquer(d, self.f["id"], 1, "hier")
+
+	def test_refus_concurrence_et_inactif(self):
+		for date in (None, "avant-hier"):
+			with self.assertRaises(frappe.TimestampMismatchError):
+				F.appliquer(self.d, self.f["id"], 1, date)
+		self.f["actif"] = 0
+		with self.assertRaises(ValueError):
+			F.appliquer(self.d, self.f["id"])
+		self.d.save.assert_not_called()
+
+	def test_conformite_plan_categories_modele_et_pages(self):
+		c = {"sections": [{"titre": x, "texte": "Texte"} for x in ("Usage", "Pose")],
+			"caracteristiques": [{"categorie": x} for x in self.f["categories"]]}
+		ctx = {"mise_en_page": self.f["mise_en_page"]}
+		self.assertTrue(F.conformite(self.f, c, ctx, 1)["conforme"])
+		for pages in (None, 0, 2):
+			self.assertFalse(F.conformite(self.f, c, ctx, pages)["conforme"])
+		self.assertFalse(F.conformite(self.f, c, ctx, 1, "ar", True)["conforme"])
+		c["sections"].reverse()
+		c["caracteristiques"].reverse()
+		c["caracteristiques"].append({"categorie": "Autre"})
+		self.assertGreaterEqual(len(F.conformite(self.f, c, {}, 1)["ecarts"]), 5)
+
+	def test_fiches_anciennes_hors_archives_et_droits(self):
+		from aquaworld_ia.documents_produit import service, contexte as C
+
+		def fiche(nom, variante="", statut="Validé", version=1):
+			return frappe._dict(name=nom, variante=variante, dossier="D", statut=statut, langue="fr",
+				contexte_json=json.dumps({"format_fiche": F.reference(f"Filtre · v{version}")}))
+
+		lot = [fiche("F3", statut="Brouillon", version=2), fiche("F2"), fiche("F1"), fiche("V2", "V"),
+			fiche("V1", "V"), fiche("X", "interdit")]
+		with patch.object(frappe, "get_list", return_value=lot), patch.object(service, "dossier", return_value=self.d), \
+				patch.object(C, "article_lisible", side_effect=[True, frappe.PermissionError]):
+			self.assertEqual([x["document"] for x in F.anciennes("Filtre")["fiches"]], ["F2", "V2"])
+
+	def test_variante_change_sans_faire_des_regles_une_preuve(self):
+		from aquaworld_ia.documents_produit import variantes as V
+
+		base = V.base_variante("F", True, "S")
+		self.assertNotIn("format_fiche", base)
+		self.assertNotEqual(base, V.base_variante("F", True, "S", format_fiche=self.f["id"]))
+		self.assertNotIn(999, V.nombres_connus({"regles_format": "999 mots"}))

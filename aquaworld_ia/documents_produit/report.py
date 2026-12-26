@@ -21,7 +21,7 @@ from aquaworld_ia.documents_produit.contexte import DOSSIER, DOCUMENT
 
 CHAMPS = ("article", "titre", "entete", "marque_document", "logo_marque_avec_entete", "consignes",
 	"consignes_variantes", "variante_modele", "connaissances_generales", "categories_caracteristiques",
-	"mises_en_page", "plans", "etat_traitement", "progression", "message_traitement")
+	"mises_en_page", "plans", "format_fiche", "etat_traitement", "progression", "message_traitement")
 TABLES = {"variantes": ("article",), "sources": ("fichier", "pages", "article"), "images": ("image", "legende", "article")}
 VERSION = ("name", "dossier", "type_document", "titre", "langue", "libelle_langue", "rtl", "numero", "statut",
 	"source_fr", "variante", "version_mere", "empreinte_variante", "contenu_json", "contexte_json", "empreinte_context",
@@ -72,7 +72,7 @@ def _bases(d, versions):
 		redaction = ligne["redaction"]
 		spec = V.base_specifiques(ligne["info"], ligne["photos"], p["observations"], redaction["commune"],
 			redaction["variante_modele"], "" if ligne["protegee"] else (d.consignes_variantes or "").strip())
-		fiche = V.base_variante(p["mere"].name, p["mere"].statut == "Validé", S.empreinte(spec), p["logo_galerie"])
+		fiche = V.base_variante(p["mere"].name, p["mere"].statut == "Validé", S.empreinte(spec), p["logo_galerie"], d.get("format_fiche"))
 		bases[a] = {"spec": spec, "fiche": fiche}
 	return bases
 

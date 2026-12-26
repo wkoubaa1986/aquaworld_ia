@@ -483,9 +483,9 @@ def enregistrer(name, data, modified=None):
 				frappe.throw(_("Mettez à jour le schéma de Dossier Produit avant de régler les variantes."))
 			d.set(k, data[k])
 	if "categories_caracteristiques" in data:
-		# Vide = la liste des Réglages. Une liste identique à celle-ci n'est pas recopiée dans le dossier.
+		# Les catégories d’un format restent figées même si elles coïncident avec les Réglages.
 		liste = S.lire_categories(data["categories_caracteristiques"] or "")
-		d.categories_caracteristiques = "" if not liste or liste == categories_caracteristiques() else "\n".join(liste)
+		d.categories_caracteristiques = "" if not liste or (not d.get("format_fiche") and liste == categories_caracteristiques()) else "\n".join(liste)
 	if "mises_en_page" in data:
 		d.mises_en_page = json.dumps(M.configuration(data["mises_en_page"]), ensure_ascii=False)
 	if "plans" in data:

@@ -102,3 +102,161 @@ def version_suivante(valeurs, precedente=None, appliquer=False):
 		doc.insert()
 		identifiant = doc.name
 	return {"applique": appliquer, "format": {**valeurs, **reference(identifiant)}}
+
+
+def regles(d):
+	return lire(d.get("format_fiche"))["regles"] if d.get("format_fiche") else ""
+
+
+def ecarts(d, f):
+	from . import service
+
+	controle = {
+		"mise_en_page": M.de_base(M.pour_document(d, S.TYPES[0])),
+		"plan": PL.pour_document(d, S.TYPES[0]),
+		"categories": service.categories_caracteristiques(d),
+		"entete": d.get("entete") or "",
+	}
+	return {k: {"actuel": v, "attendu": f[k]} for k, v in controle.items() if v != f[k]}
+
+
+def diagnostic(d):
+	if not d.get("format_fiche"):
+		return None
+	f = lire(d.get("format_fiche"))
+	recente = dernier(f["nom"])
+	return {**reference(f["id"]), "regles": f["regles"], "ecarts": ecarts(d, f),
+		"derniere": recente["id"], "actif": recente["actif"], "ancienne_version": recente["id"] != f["id"]}
+
+
+def affecter(d, f):
+	"""Ne toucher ni aux consignes, ni aux fichiers, ni aux réglages de la partie manuel."""
+	pages = M.configuration(d.get("mises_en_page"))
+	actuelle = pages.get("fiche", {})
+	base = M.de_base(actuelle)
+	propres = {k: v for k, v in actuelle.items() if k not in base}
+	pages["fiche"] = M.normaliser({**f["mise_en_page"], **propres})
+	plans = PL.configuration(d.get("plans"))
+	if f["plan"]:
+		plans["fiche"] = f["plan"]
+	else:
+		plans.pop("fiche", None)
+	d.mises_en_page = json.dumps(pages, ensure_ascii=False)
+	d.plans = json.dumps(plans, ensure_ascii=False) if plans else ""
+	d.categories_caracteristiques = "\n".join(f["categories"])
+	d.entete = f["entete"]
+	d.format_fiche = f["id"]
+
+
+def appliquer(d, identifiant, appliquer=0, modifie_le=None):
+	"""Le demandeur fournit le dossier chargé sous verrou pour une écriture."""
+	import frappe
+	from . import entetes
+
+	if type(appliquer) is not int or appliquer not in (0, 1):
+		raise ValueError("Choisissez 0 pour l’aperçu ou 1 pour enregistrer.")
+	d.check_permission("write" if d.name else "create")
+	f = lire(identifiant)
+	if dernier(f["nom"])["id"] != f["id"] or not f["actif"]:
+		raise ValueError("Sélectionnez la dernière version active du format.")
+	entetes.instantane(f["entete"])
+	if appliquer and d.get("etat_traitement") in ("En attente", "En cours"):
+		raise ValueError("Attendez la fin du traitement du dossier.")
+	if d.name and (appliquer or modifie_le) and str(d.modified) != modifie_le:
+		raise frappe.TimestampMismatchError("Dossier modifié. Reprenez l’aperçu avec modifie_le à jour.")
+	changements = ecarts(d, f)
+	if f["id"] != d.get("format_fiche"):
+		changements["format_fiche"] = {"actuel": d.get("format_fiche"), "attendu": f["id"]}
+	if appliquer and (changements or not d.name):
+		affecter(d, f)
+		if d.name:
+			d.save()
+		else:
+			d.insert()
+	return {"applique": bool(appliquer), "dossier": d.name, "article_parent": d.article,
+		"modifie_le": str(d.modified) if d.name else None, "format": reference(f["id"]),
+		"changements": changements, "regles": f["regles"], "variantes": len(d.variantes),
+		"note": "La mère et les variantes suivront à leur actualisation. L’en-tête et les catégories sont partagés avec le manuel. Les consignes et les versions existantes sont conservées."}
+
+
+def conformite(f, contenu, ctx, pages, langue="fr", rtl=False):
+	"""Vérifier le contenu final et le nombre de pages réellement composé. Aucun appel de rédaction."""
+	from . import une_page as UP, variantes as V
+
+	ecarts = []
+	sections = contenu.get("sections", [])
+	if f["plan"]:
+		ecarts.extend(PL.points(sections, f["plan"]))
+		if PL.ordonner(sections, f["plan"])[0] != sections:
+			ecarts.append("Respectez les titres et l’ordre des rubriques du format.")
+		sous = {PL.cle(r["titre"]): r["sous"] for r in f["plan"]}
+		for section in sections:
+			titre = section.get("titre", "")
+			if PL.sous_titres(section.get("texte")) != sous.get(PL.cle(titre), []):
+				ecarts.append(f"Vérifiez les sous-rubriques et leur ordre dans « {titre} ».")
+	lignes = contenu.get("caracteristiques", [])
+	for categorie in dict.fromkeys(c.get("categorie") for c in lignes):
+		if categorie and not S.categorie_admise(categorie, f["categories"]):
+			ecarts.append(f"Catégorie hors format « {categorie} ».")
+	if S.ranger_caracteristiques(lignes, f["categories"]) != lignes:
+		ecarts.append("Respectez l’ordre des catégories du format.")
+	mise = M.de_base(ctx.get("mise_en_page"))
+	attendue = f["mise_en_page"]
+	if ctx.get("variante"):
+		attendue = V.mise_en_page_variante({**ctx, "mise_en_page": attendue})["mise_en_page"]
+	modele = UP.CLE if UP.compose(mise, langue, rtl) else ""
+	if modele != f["modele"]:
+		ecarts.append("Le modèle composé diffère de celui du format.")
+	if mise != attendue:
+		ecarts.append("La mise en page s’écarte du format.")
+	if (ctx.get("entete") or {}).get("nom", "") != f["entete"]:
+		ecarts.append("L’en-tête diffère de celui du format.")
+	if pages is None:
+		ecarts.append("Nombre de pages à vérifier sur l’aperçu ou le PDF.")
+	elif pages < 1 or (f["modele"] == UP.CLE and pages != 1):
+		ecarts.append("Le nombre de pages ne respecte pas le format.")
+	return {"format": f["id"], "conforme": not ecarts, "ecarts": ecarts, "modele": modele, "pages": pages}
+
+
+def anciennes(nom, debut=0):
+	"""Dernière fiche et dernière validée par dossier, variante et langue. Pas les archives remplacées."""
+	import frappe
+	from . import contexte as C, service
+
+	if type(debut) is not int or debut < 0:
+		raise ValueError("Début invalide.")
+	f = dernier(nom)
+	if not f:
+		raise ValueError("Format introuvable.")
+	vues, dossiers = set(), {}
+	lignes, position, curseur = [], 0, 0
+	while True:
+		lot = frappe.get_list(C.DOCUMENT, filters={"type_document": S.TYPES[0]},
+			fields=["name", "dossier", "variante", "statut", "langue", "contexte_json"],
+			order_by="numero desc, creation desc, name desc", limit_start=curseur, limit_page_length=50)
+		for v in lot:
+			cle = (v.dossier, v.variante or "", v.langue)
+			if cle in vues and (v.statut != "Validé" or cle + ("Validé",) in vues):
+				continue
+			vues.add(cle)
+			if v.statut == "Validé":
+				vues.add(cle + ("Validé",))
+			ref = json.loads(v.contexte_json).get("format_fiche")
+			if not ref or ref["nom"] != f["nom"] or ref["version"] >= f["version"]:
+				continue
+			try:
+				if v.dossier not in dossiers:
+					dossiers[v.dossier] = service.dossier(v.dossier).article
+				if v.variante:
+					C.article_lisible(v.variante)
+			except (frappe.DoesNotExistError, frappe.PermissionError):
+				continue
+			if position >= debut:
+				if len(lignes) == 50:
+					return {"fiches": lignes, "debut_suivant": position}
+				lignes.append({"document": v.name, "dossier": v.dossier, "article": v.variante or dossiers[v.dossier],
+					"langue": v.langue, "statut": v.statut, "format": ref["id"], "derniere": f["id"]})
+			position += 1
+		if len(lot) < 50:
+			return {"fiches": lignes, "debut_suivant": None}
+		curseur += len(lot)

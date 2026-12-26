@@ -396,18 +396,20 @@ def empreinte_specifiques(info, photos, observations, commune="", modele="", con
 	return S.empreinte(base_specifiques(info, photos, observations, commune, modele, consignes))
 
 
-def base_variante(mere, mere_validee, specifiques, logo=None):
+def base_variante(mere, mere_validee, specifiques, logo=None, format_fiche=None):
 	"""Ce dont dépend toute la fiche : en plus, la version de la fiche du produit reprise, son statut et le logo de
 	la marque placé dans la galerie (clé absente sans logo). Le logo ne fait rien réécrire par l'IA."""
 	base = {"mere": mere, "validee": bool(mere_validee), "specifiques": specifiques}
+	if format_fiche:
+		base["format_fiche"] = format_fiche
 	if logo:
 		base["logo_galerie"] = [logo.get("image", ""), logo.get("hash", ""), logo.get("legende", "")]
 	return base
 
 
-def empreinte_variante(mere, mere_validee, info, photos, observations, commune="", logo=None, modele="", consignes=""):
+def empreinte_variante(mere, mere_validee, info, photos, observations, commune="", logo=None, modele="", consignes="", format_fiche=None):
 	specifiques = empreinte_specifiques(info, photos, observations, commune, modele, consignes)
-	return S.empreinte(base_variante(mere, mere_validee, specifiques, logo))
+	return S.empreinte(base_variante(mere, mere_validee, specifiques, logo, format_fiche))
 
 
 def valeurs_gamme(variantes):
@@ -474,7 +476,7 @@ def systeme(avec_modele=False):
 
 def corpus(requete):
 	"""Les deux consignes apportent des nombres. Le modèle sert uniquement à la présentation."""
-	base = {k: v for k, v in requete.items() if k != "variante_modele"}
+	base = {k: v for k, v in requete.items() if k not in ("variante_modele", "regles_format")}
 	if "variante_modele" in requete:
 		# La liste de choix de la gamme contient aussi les valeurs des autres configurations.
 		base["gamme"] = {k: v for k, v in base.get("gamme", {}).items() if k != "valeurs_attributs"}
@@ -615,14 +617,14 @@ def plan(d, articles=None):
 		instruction = "" if protegee else consignes
 		lignes[a] = {
 			"info": info, "photos": choisies,
-			"protegee": protegee,
+			"protegee": protegee, "format_fiche": d.get("format_fiche"),
 			"redaction": {"variante_modele": exemple, "consignes_variantes": S.empreinte(instruction) if instruction else "",
 				"photos": [p["empreinte"] for p in choisies],
 				"commune": commune, "observations": S.empreinte(_observations_photos(choisies, observations))},
 			"lues": sum(1 for p in choisies if p["empreinte"] in observations and not observations[p["empreinte"]].get("perimee")),
 			"empreinte_specifiques": empreinte_specifiques(info, choisies, observations, commune, exemple, instruction),
 			"empreinte": empreinte_variante(mere.name, mere.statut == "Validé", info, choisies, observations, commune, logo,
-				exemple, instruction) if mere else "",
+				exemple, instruction, d.get("format_fiche")) if mere else "",
 		}
 	return {"mere": mere, "observations": observations, "photos": photos, "lignes": lignes, "logo_galerie": logo}
 
@@ -637,6 +639,8 @@ def diagnostic_variante(avant, ligne, mere):
 		return "Variante choisie comme modèle, figée sur la version validée", "Conservée hors du lot", False
 	fiche = avant.get("fiche_variante") or {}
 	raisons = []
+	if (avant.get("format_fiche") or {}).get("id") != ligne.get("format_fiche"):
+		raisons.append("format de fiche")
 	if fiche.get("mere") != mere.name:
 		raisons.append("nouvelle version de la fiche du produit")
 	elif fiche.get("mere_validee", False) != (mere.statut == "Validé"):
@@ -852,7 +856,10 @@ def creer_fiches(d, articles, forcer, progression):
 
 	p = plan(d, articles)
 	fiches = dernieres_fiches(d.name)
+	from . import formats
+
 	categories = API.categories_caracteristiques(d)
+	regles = formats.regles(d)
 	a_faire, taches, reprises = [], [], {}
 	legendes_corrigees, legendes_initiales = {}, {}
 	for a in articles:
@@ -875,6 +882,8 @@ def creer_fiches(d, articles, forcer, progression):
 		taches.append({"article": a, "info": ligne["info"], "photos": ligne["photos"],
 			"requete": requete_specificites(ctx_mere, contenu_mere, ligne["info"], ligne["photos"], p["observations"],
 				categories, exemple, consignes)})
+		if regles:
+			taches[-1]["requete"]["regles_format"] = regles
 	if not a_faire:
 		return "Toutes les fiches sont à jour" + (f" · {len(echecs)} variante(s) hors de la fiche du produit" if echecs else "")
 
