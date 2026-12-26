@@ -41,6 +41,14 @@ class SourcesHeritees(unittest.TestCase):
 		self.assertFalse(self.verifier(V.SOURCE_PRODUIT, "Pompe NSF"))
 		self.assertIn("conformite_absente", {p["code"] for p in self.verifier(V.SOURCE_PRODUIT, "Produit NSF")})
 
+	def test_nombres_gardes_et_ajoutes(self):
+		self.assertFalse(self.verifier("Article A", "Pose de PP 5 µm"))
+		for source in ("Article A", "Article A ; Fiche du produit"):
+			points = self.verifier(source, "PP 5 µm et 8 µm")
+			self.assertEqual([p["valeur"] for p in points if p["code"] == "nombre_absent"], ["8"])
+			self.assertIn("contradiction_mere", {p["code"] for p in points})
+		self.assertIn("nombre_absent", {p["code"] for p in self.verifier("Article A", "PP 5 µm", "Autre")})
+
 	def test_reference_stable_a_la_synchronisation(self):
 		self.verifier("DOC-P-1 ; Article A", "PP 5 µm")
 		nouveau, _ = heritage.reprendre(self.c, self.ctx, "M2", self.m, self.m, dossier="D")

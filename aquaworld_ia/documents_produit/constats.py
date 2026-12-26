@@ -448,6 +448,10 @@ def _sources_propres(row, nature, originales, ctx, dossier, cache, codes):
 	return dict.fromkeys(cles, p)
 
 
+def _nombres_communs(nature, originales, codes):
+	return set().union(*(nombres(V.NUMERO_DE_LISTE.sub("", F.description(nature, r)), codes) for r in originales))
+
+
 def _preuve_propre(row, nature, originales, ctx, preuves, confirmations, codes):
 	"""Une valeur modifiée doit être présente dans l'article cité ou confirmée pour cette variante."""
 	from . import heritage
@@ -483,7 +487,7 @@ def _preuve_propre(row, nature, originales, ctx, preuves, confirmations, codes):
 			or PL.cle(valeur + " " + unite) in PL.cle(p["texte"]))
 	# Le texte commun peut déjà contenir des mesures justifiées par la mère. Seuls
 	# les nombres ajoutés doivent aussi figurer dans l'article de cette configuration.
-	communs = set().union(*(nombres(V.NUMERO_DE_LISTE.sub("", F.description(nature, r)), codes) for r in originales))
+	communs = _nombres_communs(nature, originales, codes)
 	return not nombres_absents([V.NUMERO_DE_LISTE.sub("", texte)], p["nombres"] | communs, codes, p["references"])
 
 
@@ -539,6 +543,10 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 					ouverts.append(constat("portee_source", endroit, source,
 						"Ajout sans preuve propre à la variante.", "Citez les données de cet article ou sa confirmation."))
 		connus = set().union(*(p["nombres"] for p in sources))
+		# Une adaptation de portée explicite garde les mesures communes. Un simple
+		# déplacement de justification sur une ligne sans portée n'est pas une adaptation.
+		if endroit in propres and row.get("article") == ctx["variante"]:
+			connus.update(_nombres_communs(nature, originales, codes))
 		cites = set().union(*(p.get("references", ()) for p in sources))
 		for n in nombres_absents([texte], connus, identifiants, cites):
 			scan = next((e["valeur"] for e in erreurs if e["code"] == "source_scannee"), None)
