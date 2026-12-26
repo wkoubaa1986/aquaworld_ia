@@ -602,14 +602,13 @@ def lire_document(name, avec_controles=0):
 		"contexte": json.loads(d.contexte_json),
 	}
 	if cint(avec_controles):
-		from . import confirmations, constats
+		from . import confirmations, diagnostic
 
-		try:
-			ouverts = constats.recalculer(d)["constats"]
+		bilan = resultat["diagnostic"] = diagnostic.pour_version(d)
+		resultat["confirmables"] = []
+		if "actualisation" not in bilan["resume"] and d.has_permission("write"):
 			contenu = S.normaliser(resultat["contenu"], resultat["contexte"])
-			resultat["confirmables"] = confirmations.propositions(d, contenu, ouverts)
-		except ValueError:
-			resultat["confirmables"] = []
+			resultat["confirmables"] = confirmations.propositions(d, contenu, bilan["constats"])
 	return resultat
 
 

@@ -1327,15 +1327,24 @@ def generer_pdf(doc, valider=False):
 	if valider and contenu["points_a_verifier"]:
 		raise ValueError("Résolvez les points à vérifier avant de valider le document.")
 	tex, pdf, archive = composer(contenu, ctx, doc.langue, doc.rtl, doc.numero, valider or doc.statut == "Validé")
+	avertissements = []
 	if valider and ctx.get("redaction_agent") and (doc.langue == "fr" or ctx["redaction_agent"].get("source_fr")):
 		import pymupdf
 		from . import constats
 
 		with pymupdf.open(stream=pdf, filetype="pdf") as lu:
-			ouverts = constats.recalculer(doc, len(lu))["constats"]
+			ouverts, avertissements = constats.trier(constats.recalculer(doc, len(lu))["constats"])
 		if ouverts:
 			raise ValueError("Constats ouverts sur cette fiche. " + ouverts[0]["raison"] + " " + ouverts[0]["solution"])
-	return enregistrer_pdf(doc, tex, pdf, archive, valider)
+	elif valider and doc.langue == "fr":
+		from . import constats
+
+		avertissements = constats.avertissements_ecran(doc.dossier, contenu, ctx)
+	resultat = enregistrer_pdf(doc, tex, pdf, archive, valider)
+	if avertissements:
+		doc.add_comment("Comment", text="Validation dans Documents produit · " + constats.note(avertissements))
+		resultat["avertissements"] = avertissements
+	return resultat
 
 
 def enregistrer_pdf(doc, tex, pdf, archive, valider=False):

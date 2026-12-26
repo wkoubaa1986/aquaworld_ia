@@ -11,7 +11,7 @@ import pymupdf
 from . import apercu, constats, contexte as C, gamme_agent, latex, redaction, service, structure as S, variantes as V
 
 
-def _derniere(d, v):
+def verifier_derniere(d, v):
 	if v.langue != "fr":
 		if not v.source_fr:
 			raise ValueError("La traduction exige une source française validée.")
@@ -38,10 +38,9 @@ def _derniere(d, v):
 		raise ValueError("Actualisez et validez d’abord la fiche du produit. Le dossier a changé.")
 	if (json.loads(v.contexte_json).get("fiche_variante") or {}).get("mere_validee") is False:
 		raise ValueError("Reprenez la variante avec enregistrer_fiches et reprendre=1 puis relisez son aperçu.")
-	C.article_lisible(v.variante).check_permission("write")
 
 
-def _composer(d, v, empreinte):
+def _composer(d, v, empreinte, avertissements):
 	contenu, ctx = service.contenu_apercu(v, d)
 	if contenu["points_a_verifier"]:
 		raise ValueError("Résolvez les points à vérifier avant de valider le document.")
@@ -59,9 +58,11 @@ def _composer(d, v, empreinte):
 	pdf, archive = latex.compiler(final, ressources)
 	with pymupdf.open(stream=pdf, filetype="pdf") as lu:
 		bilan = constats.recalculer(v, len(lu))
-	if bilan["constats"]:
-		p = bilan["constats"][0]
-		raise ValueError(f"Constats ouverts ({len(bilan['constats'])}). {p['raison']} {p['solution']}")
+	bloquants, alertes = constats.trier(bilan["constats"])
+	if bloquants:
+		p = bloquants[0]
+		raise ValueError(f"Constats ouverts ({len(bloquants)}). {p['raison']} {p['solution']}")
+	avertissements.extend(alertes)
 	return final, pdf, archive
 
 
@@ -79,9 +80,13 @@ def valider(document, empreinte, type_document=V.GENRE):
 	if (v.dossier != d.name or v.type_document != S.verifier_type(type_document)
 			or v.statut not in ("Brouillon", "Validé")):
 		raise ValueError("Choisissez une version du type demandé dans ce dossier.")
-	_derniere(d, v)
-	composition = _composer(d, v, empreinte)
-	resultat = dict(document=v.name, code=v.variante or d.article, dossier=d.name, statut="Validé", empreinte=empreinte)
+	verifier_derniere(d, v)
+	if v.variante and v.langue == "fr":
+		C.article_lisible(v.variante).check_permission("write")
+	avertissements = []
+	composition = _composer(d, v, empreinte, avertissements)
+	resultat = dict(document=v.name, code=v.variante or d.article, dossier=d.name, statut="Validé", empreinte=empreinte,
+		avertissements=avertissements)
 	if v.statut == "Validé":
 		return dict(resultat, deja_validee=True, pdf=v.pdf)
 	pdf = latex.enregistrer_pdf(v, *composition, valider=True)
@@ -91,6 +96,9 @@ def valider(document, empreinte, type_document=V.GENRE):
 	if joint:
 		gamme_agent.oublier(d.name, v.variante)
 	compte, date = frappe.session.user, str(now_datetime())
-	v.add_comment("Comment", text=f"Validation par l’agent MCP Articles · {escape(compte)} · {date} · aperçu {empreinte}")
+	message = f"Validation par l’agent MCP Articles · {escape(compte)} · {date} · aperçu {empreinte}"
+	if avertissements:
+		message += "<br>" + constats.note(avertissements)
+	v.add_comment("Comment", text=message)
 	return dict(resultat, deja_validee=False, agent="MCP Articles", compte=compte, date=date,
 		pdf=pdf["pdf"], pages=pdf["pages"], joint=joint)

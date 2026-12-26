@@ -1,5 +1,7 @@
 """Contrôles déterministes de la fiche finale, indépendants des points saisis par le rédacteur."""
 
+from datetime import date
+from html import escape
 import re
 import unicodedata
 
@@ -30,8 +32,64 @@ def mentions(valeur, motif=CONFORMITE):
 	return set(motif.findall(" ".join(I._textes(valeur))))
 
 
+# Une seule classification, y compris pour les contrôles du manuel et les anciennes traces.
+REGLES = {
+	"source_inconnue": ("bloquant", "reference_inconnue"),
+	"portee_source": ("bloquant", "autre_article"),
+	"source_interne": ("bloquant", "document_interne"),
+	"source_scannee": ("bloquant", "texte_illisible"),
+	"confirmation_perimee": ("bloquant", "donnee_modifiee"),
+	"confirmation_ancienne": ("avertissement", "plus_de_douze_mois"),
+	"nombre_absent": ("bloquant", "nombre_non_justifie"),
+	"conformite_absente": ("bloquant", "conformite_non_prouvee"),
+	"fiche_vide": ("bloquant", "contenu_manquant"),
+	"plan": ("bloquant", "rubriques_du_plan"),
+	"ordre_plan": ("bloquant", "ordre_des_rubriques"),
+	"format": ("bloquant", "ecart_au_format"),
+	"pages": ("bloquant", "depassement"),
+	"mere_non_validee": ("bloquant", "validation_mere"),
+	"point": ("bloquant", "point_ouvert"),
+	"actualisation": ("bloquant", "version_perimee"),
+	"etapes_absentes": ("bloquant", "etapes_manquantes"),
+	"portee_etape": ("bloquant", "autre_modele"),
+	"etape_vide": ("bloquant", "texte_manquant"),
+	"securite": ("bloquant", "securite_non_sourcee"),
+	"mesure": ("bloquant", "unite_ou_valeur"),
+	"manuel_fournisseur": ("bloquant", "appui_manquant"),
+	"consigne_sans_source": ("bloquant", "hors_rubrique"),
+}
+
+
+def qualifier(point):
+	gravite, cause = REGLES.get(point["code"], ("bloquant", point["code"]))
+	return dict(point, gravite=gravite, cause=cause)
+
+
 def constat(code, endroit, valeur, raison, solution):
-	return dict(code=code, endroit=endroit, valeur=str(valeur), raison=raison, solution=solution)
+	return qualifier(dict(code=code, endroit=endroit, valeur=str(valeur), raison=raison, solution=solution))
+
+
+def trier(points):
+	bloquants, avertissements = [], []
+	for point in points:
+		p = qualifier(point)
+		(avertissements if p["gravite"] == "avertissement" else bloquants).append(p)
+	return bloquants, avertissements
+
+
+def note(avertissements):
+	if not avertissements:
+		return ""
+	return "Avertissements · " + " · ".join(escape(p["endroit"] + " — " + p["raison"]) for p in avertissements)
+
+
+def ancienne(preuve):
+	try:
+		jour = date.fromisoformat(str(preuve.get("confirme_le"))[:10])
+	except ValueError:
+		return False
+	aujourdhui = date.today()
+	return (jour.year + 1, jour.month, jour.day) < (aujourdhui.year, aujourdhui.month, aujourdhui.day)
 
 
 def _champs(contenu, ctx):
@@ -89,6 +147,29 @@ def portee_admise(article, parent, cible):
 	return not article or article in (parent, cible)
 
 
+def _confirmations(dossier, refs):
+	if dossier and any(F.HISTORIQUE.fullmatch(ref) or ref.startswith("Confirmation de l’entreprise du ") for ref in refs):
+		return F.actives(dossier)
+	return []
+
+
+def avertissements_ecran(dossier, contenu, ctx):
+	"""Pour une rédaction de l'écran, signaler l'ancienneté sans imposer les contrôles de validation de l'agent."""
+	refs = {ref.strip() for nature in F.NOMS for row in contenu.get(nature, [])
+		for ref in (row.get("source") or "").split(";")}
+	preuves = _confirmations(dossier, refs)
+	if not preuves:
+		return []
+	alertes = []
+	parent = ctx["article"]["name"]
+	for nature in F.NOMS:
+		for i, row in enumerate(contenu.get(nature, [])):
+			portee = row.get("article") or ctx.get("variante") or parent
+			_, points = _sources(f"{nature}.{i}", row.get("source"), portee, parent, {}, row, preuves)
+			alertes.extend(trier(points)[1])
+	return alertes
+
+
 def _sources(endroit, source, portee, parent, preuves, row, confirmations):
 	if source is None:
 		return [p for cle, p in preuves.items() if (cle.startswith(("Article ", "Consignes"))
@@ -98,6 +179,9 @@ def _sources(endroit, source, portee, parent, preuves, row, confirmations):
 		p = preuves.get(cle)
 		if not p and row and (preuve := F.trouver(confirmations, row, endroit.split(".")[0], cle, parent, portee)):
 			if F.couvre(preuve, row):
+				if ancienne(preuve):
+					erreurs.append(constat("confirmation_ancienne", endroit, cle,
+						"Confirmation de plus de douze mois.", "Vérifiez que la donnée est toujours valable."))
 				valides.append(_donnee(portee, preuve["intitule"] + "\n" + (preuve["texte"] or ""), consigne=True))
 			else:
 				erreurs.append(constat("confirmation_perimee", endroit, cle,
@@ -276,9 +360,7 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 		if calcul := gamme.calcul(variantes):
 			preuves[gamme.CALCUL] = dict(portee=ctx["article"]["name"], texte="", lisible=True,
 				nombres=calcul, mentions=set())
-	confirmations = []
-	if dossier and any(F.HISTORIQUE.fullmatch(ref) or ref.startswith("Confirmation de l’entreprise du ") for ref in refs):
-		confirmations = F.actives(dossier)
+	confirmations = _confirmations(dossier, refs)
 	preuves.update(_pages(ctx, refs, cache if cache is not None else {}))
 	ouverts = list(_presentation(contenu, ctx, pages))
 	if S.verifier_type(type_document) == S.TYPES[1]:

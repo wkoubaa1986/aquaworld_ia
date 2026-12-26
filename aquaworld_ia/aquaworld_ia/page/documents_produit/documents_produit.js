@@ -167,7 +167,7 @@ class DocumentsProduit {
     const v=this.configValues(),d=this.data,versions=this.documentsActifs(),m=this.layoutValues();
     const marque=this.brandInfo,logo=marque&&dpUrl(marque.logo);
     const defaut=JSON.stringify({...dpLayoutDefault(),...m})===JSON.stringify(dpLayoutDefault());
-    const points=this.current&&this.current.doc.type_document===this.typeActif()?this.root.find('.dp-check:not(.resolu)').length:null;
+    const points=this.current&&this.current.doc.type_document===this.typeActif()?this.root.find('.dp-check[data-resolu="0"]').length:null;
     const fr=versions.filter(x=>x.langue==='fr').length,valides=versions.filter(x=>x.statut==='Validé').length;
     return {
       preparer:[
@@ -183,9 +183,19 @@ class DocumentsProduit {
         ...(d.dossier.etat_traitement?[{ok:!['Échec'].includes(d.dossier.etat_traitement),txt:d.dossier.etat_traitement}]:[])],
       relire:[
         {ok:versions.length>0,txt:versions.length?`${versions.length} version${versions.length>1?'s':''}`:'aucune version'},
-        ...(points!==null?[{ok:points===0,txt:points?`${points} point${points>1?'s':''} à vérifier`:'aucun point en attente'}]:[]),
+        ...(points!==null?this.etatControles(points):[]),
         {ok:valides>0,opt:true,txt:valides?`${valides} validée${valides>1?'s':''}`:'aucune validée'}],
     };
+  }
+  etatControles(points) {
+    const d=this.current.diagnostic;
+    const lignes=[{ok:!points,txt:`${points} point${points>1?'s':''} à vérifier`}];
+    if(d){
+      lignes.push({ok:!d.bloquants,txt:`${d.bloquants} constat${d.bloquants>1?'s':''} bloquant${d.bloquants>1?'s':''}`});
+      if(d.avertissements)lignes.push({opt:true,txt:`${d.avertissements} avertissement${d.avertissements>1?'s':''}`});
+    }else lignes.push({opt:true,txt:'Contrôles à charger'});
+    if(this.unsaved())lignes.push({opt:true,txt:'Enregistrer pour recalculer'});
+    return lignes;
   }
   renderSteps() {
     const etat=this.stepStatus();
@@ -198,6 +208,7 @@ class DocumentsProduit {
     const modif=this.unsaved(),manuel=this.activeTab==='manuel';
     bar.find('.dp-bar-state').text(this.saving?'Enregistrement…':this.busy()?'Traitement en cours…':modif?'Modifications non enregistrées':'Tout est enregistré').toggleClass('dp-bar-dirty',modif&&!this.busy()&&!this.saving);
     bar.find('.dp-save-all').prop('disabled',!modif||this.busy()||!this.data.peut_ecrire||!!this.switchingTab||!!this.saving).text(this.saving?'Enregistrement…':'Enregistrer');
+    this.root.find('.dp-confirmer').prop('disabled',modif||this.busy()||!!this.saving);
     const v=this.configValues();
     bar.find('.dp-bar-hint').text(v.sources.length||v.images.length?'':'Sans source ni photo, l’IA part des seules données de l’article.');
     bar.find('[data-generate]').text(manuel?'Créer le manuel':'Créer la fiche technique');
@@ -226,7 +237,7 @@ class DocumentsProduit {
           <li><strong>Rédiger.</strong> <b>Régler les modèles par outil</b> ouvre les réglages IA. Cliquez sur <b>${creer}</b> : l’IA rédige le contenu et enregistre une version française ; le coût estimé apparaît dans l’historique du dossier.
             <p>${manuel?'Les rubriques couvrent les étapes d’installation, de mise en service, d’utilisation, d’entretien et de dépannage selon les sources. Relisez en particulier les procédures, les réglages et les consignes de sécurité.':'L’IA prépare le titre, la présentation, les rubriques et les caractéristiques. La structure est prévue par l’outil ; les informations disponibles déterminent les rubriques remplies.'}</p>
           </li>
-          <li><strong>Relire et produire.</strong> Choisissez une version, corrigez le titre, la présentation, les rubriques, les caractéristiques et les légendes, puis <b>Enregistrer</b>. Traitez chaque <b>point à vérifier</b> et cliquez-le pour le marquer résolu (barré) ; seuls les points ouverts bloquent la validation. <b>Générer le PDF</b> compose le document sans appel IA ; <b>Valider et générer le PDF</b> fige la version. <b>Traduire</b> crée une version dans une autre langue, à relire avant son PDF.
+          <li><strong>Relire et produire.</strong> Choisissez une version, corrigez le titre, la présentation, les rubriques, les caractéristiques et les légendes, puis <b>Enregistrer</b>. Traitez chaque <b>point à vérifier</b> et cliquez-le pour le marquer résolu (barré) ; vérifiez les constats de la version enregistrée. Ceux qui sont bloquants empêchent aussi de valider une rédaction de l’agent. <b>Générer le PDF</b> compose le document sans appel IA ; <b>Valider et générer le PDF</b> fige la version. <b>Traduire</b> crée une version dans une autre langue, à relire avant son PDF.
             <p>Chaque rubrique se déplace avec <b>↑ ↓</b>. Sous son texte : <b>Ajouter une image ou un graphe</b> (fichier du dossier ou du PC, illustration générée par l’IA, ou graphe préparé par l’IA depuis les données du document) et <b>Ajouter un tableau</b> (vide, ou rédigé par l’IA). Chaque élément a sa <b>disposition</b> (à droite ou à gauche du texte, dessous, dessus), sa largeur et sa légende ; une image se retouche par l’IA, un graphe ou un tableau se modifie par l’IA avec une instruction.</p></li>
         </ol>
         <div class="dp-help-grid">
@@ -930,6 +941,25 @@ class DocumentsProduit {
     if(sequence!==this.loadSequence||dossier!==this.name||type!==this.typeActif()||current.doc.type_document!==type||(current.doc.variante||'')!==this.varianteOuverte())return;
     this.current=current;this.selectedVersions[this.cleVersions()]=name;this.dirty=false;this.root.find('.dp-versions').val(name);this.renderDocument();this.renderLayoutPreview();this.updateBar();
   }
+  diagnosticHtml() {
+    const {diagnostic:d,confirmables=[]}=this.current;
+    if(!d)return '<div class="dp-warning">Contrôles indisponibles. Rechargez la version.</div>';
+    const ligne=(p,leve)=>{
+      const i=leve?-1:confirmables.findIndex(c=>c.endroit===p.endroit&&c.code===p.code&&c.valeur===p.valeur);
+      const libelle=leve?'Levé':p.gravite==='avertissement'?'Avertissement':'Bloquant';
+      return `<li style="margin:8px 0;overflow-wrap:anywhere">
+        <b>${libelle} · ${dpEsc(p.libelle_endroit)}</b>${p.valeur?' · '+dpEsc(p.valeur):''}
+        ${p.source?'<br>Source · '+dpEsc(p.source):''}
+        <br>${dpEsc(leve?p.justification:p.raison+' '+p.solution)}
+        ${i>=0&&this.data.peut_ecrire?`<button type="button" class="btn btn-default btn-xs dp-confirmer" data-index="${i}">Confirmer cette ligne</button>`:''}</li>`;
+    };
+    return `<div class="dp-diagnostic ${d.bloquants?'dp-warning':''}" style="margin:14px 0">
+      <b>Contrôles de la version enregistrée</b>
+      <div>Bloquants · ${d.bloquants} &nbsp; Avertissements · ${d.avertissements} &nbsp; Levés · ${d.nombre_leves}</div>
+      ${d.bloquants?`<p>${d.controle_ecran?'Résolvez les constats bloquants avant validation.':'Ces constats bloquent la validation par l’agent. À l’écran, ils sont indicatifs.'}</p>`:''}
+      ${d.constats.length?`<ol>${d.constats.map(p=>ligne(p,false)).join('')}</ol>`:''}
+      ${d.leves.length?`<details><summary>Constats levés</summary><ul>${d.leves.map(p=>ligne(p,true)).join('')}</ul></details>`:''}</div>`;
+  }
   confirmerLigne(i) {
     const version=this.current.doc.name,p=this.current.confirmables[i];
     const pret=()=>this.current?.doc.name===version&&!this.unsaved()&&!this.busy()&&!this.saving;
@@ -970,10 +1000,10 @@ class DocumentsProduit {
       <label class="dp-label">Caractéristiques techniques</label><p class="dp-muted">Saisissez la valeur comme dans vos données (3,2 G, 75 GPD, 116 psi, 10") : le PDF l’imprime en unités métriques, calculées, avec la valeur d’origine entre parenthèses — « 12,1 L (3,2 G) ». Une référence, un texte, une valeur déjà métrique ou les pouces d’un raccord restent tels quels. La colonne Catégorie regroupe les lignes : le PDF affiche une bande par catégorie, dans l’ordre de la liste du dossier (étape Rédiger) ; une ligne sans catégorie va en fin de tableau.</p><div class="dp-table-wrap"><table class="dp-table dp-caracs"><thead><tr><th>Catégorie</th><th>Caractéristique</th><th>Valeur</th><th>Unité</th><th>Modèles concernés</th><th>Source</th><th></th></tr></thead><tbody>${c.caracteristiques.map((s,i)=>`<tr data-index="${i}" class="${i&&(s.categorie||'')!==(c.caracteristiques[i-1].categorie||'')?'dp-carac-groupe':''}"><td><input class="form-control input-sm dp-carac-categorie" data-key="categorie" list="dp-categories-liste" placeholder="—" title="Catégorie de cette ligne : choisissez dans la liste ou saisissez-en une. Vide : en fin de tableau." value="${dpEsc(s.categorie||'')}"></td><td><input class="form-control input-sm dp-carac-nom" data-key="nom" title="${dpEsc(s.nom)}" value="${dpEsc(s.nom)}"></td><td><input class="form-control input-sm" data-key="valeur" value="${dpEsc(s.valeur)}"></td><td><input class="form-control input-sm" data-key="unite" value="${dpEsc(s.unite)}"></td><td><select class="form-control input-sm" data-key="article">${scope(s.article)}</select></td><td><input class="form-control input-sm" data-key="source" value="${dpEsc(s.source)}"></td><td class="dp-carac-actions"><button type="button" class="btn btn-xs btn-default dp-carac-monter" title="Monter dans sa catégorie">↑</button><button type="button" class="btn btn-xs btn-default dp-carac-descendre" title="Descendre dans sa catégorie">↓</button><button class="btn btn-xs btn-default dp-remove-carac" title="Retirer cette ligne">×</button></td></tr>`).join('')}</tbody></table></div><datalist id="dp-categories-liste">${choixCategories.map(x=>`<option value="${dpEsc(x)}"></option>`).join('')}</datalist><button class="btn btn-default btn-xs dp-add-carac">Ajouter une caractéristique</button><button type="button" class="btn btn-default btn-xs dp-ia-organiser" style="margin-left:6px" ${doc.langue==='fr'?'':'disabled'} title="L’IA range les lignes dans les catégories du dossier. Elle ne change ni les noms, ni les valeurs ; vous voyez son classement avant de l’appliquer.">✦ Organiser par catégories…</button><button type="button" class="btn btn-default btn-xs dp-ia-caracs" style="margin-left:6px" ${doc.langue==='fr'?'':'disabled'} title="L’IA tire les valeurs d’un texte que vous collez, ou relit les sources du dossier">✦ Compléter avec l’IA…</button>
       ${!doc.variante&&(c.variantes||[]).length>1?`<label class="dp-label">Gamme et configurations — texte d’introduction du tableau des variantes <button type="button" class="btn btn-default btn-xs dp-ia-gamme" style="margin-left:8px" ${doc.langue==='fr'?'':'disabled'}>✦ ${c.gamme?'Réécrire':'Rédiger'} avec l’IA…</button></label><p class="dp-muted">Ce texte présente comment la gamme se décline et ce que change chaque option ; il s’imprime sous le titre « Gamme et configurations », juste avant le tableau des variantes. Les nombres (variantes, valeurs par attribut) sont comptés par l’outil. Vide : le tableau seul.</p><textarea class="form-control dp-gamme" rows="5">${dpEsc(c.gamme||'')}</textarea>`:''}
       <label class="dp-label">Légendes des photos</label>${c.legendes.map((s,i)=>`<input class="form-control dp-doc-caption" data-index="${i}" style="margin-bottom:6px" value="${dpEsc(s)}">`).join('') || '<div class="dp-muted">Aucune illustration sélectionnée.</div>'}
-      ${(this.current.confirmables||[]).map((p,i)=>`<div class="dp-warning">${dpEsc(p.titre)} · ${dpEsc(p.valeur)} <button type="button" class="btn btn-default btn-xs dp-confirmer" data-index="${i}">Confirmer cette ligne</button></div>`).join('')}
+      ${this.diagnosticHtml()}
       <label class="dp-label">Points à vérifier avant validation</label>
-      <p class="dp-muted"><span class="dp-check-legende ouvert">Rouge</span> à traiter : donnez l’information à « ✦ Traiter avec l’IA », elle l’écrit au bon endroit du document — ou cliquez le point pour le marquer résolu à la main (barré). <span class="dp-check-legende traite">Vert</span> traité par l’IA : relisez ce qu’elle a écrit ; un clic sur ✔ le rouvre. × retire un point. Seuls les points rouges bloquent la validation.</p>
-      <ul class="dp-checks">${[...c.points_a_verifier.map(p=>[p,0,null]),...(c.points_traites||[]).map(t=>[t.texte,2,t]),...(c.points_resolus||[]).map(p=>[p,1,null])].map(([p,etat,t])=>`<li class="dp-check ${etat===1?'resolu':etat===2?'traite':''}" data-resolu="${etat}"${t?` data-action="${dpEsc(t.action||'')}" data-information="${dpEsc(t.information||'')}"`:''}><button type="button" class="dp-check-toggle" aria-pressed="${etat>0}" title="${etat?'Rouvrir ce point':'Marquer résolu'}">${etat?'✔':''}</button><span class="dp-check-corps"><span class="dp-check-text">${dpEsc(p)}</span>${t?`<span class="dp-check-action">✦ Traité par l’IA${t.action?' — '+dpEsc(t.action):''}</span>`:''}</span><button type="button" class="btn btn-xs btn-default dp-check-ia" ${doc.langue==='fr'?'':'disabled'} title="Donner l’information : l’IA l’écrit dans le document">✦ Traiter avec l’IA</button><button type="button" class="btn btn-xs btn-default dp-check-remove" title="Retirer ce point">×</button></li>`).join('')||'<li class="dp-muted dp-check-none">Aucun point en attente</li>'}</ul>
+      <p class="dp-muted"><span class="dp-check-legende ouvert">Rouge</span> à traiter : donnez l’information à « ✦ Traiter avec l’IA », elle l’écrit au bon endroit du document — ou cliquez le point pour le marquer résolu à la main (barré). <span class="dp-check-legende traite">Vert</span> traité par l’IA : relisez ce qu’elle a écrit ; un clic sur ✔ le rouvre. × retire un point. Les points rouges bloquent la validation. Les contrôles de la version enregistrée sont distincts.</p>
+      <ul class="dp-checks">${[...c.points_a_verifier.map(p=>[p,0,null]),...(c.points_traites||[]).map(t=>[t.texte,2,t]),...(c.points_resolus||[]).map(p=>[p,1,null])].map(([p,etat,t])=>`<li class="dp-check ${etat===1?'resolu':etat===2?'traite':''}" data-resolu="${etat}"${t?` data-action="${dpEsc(t.action||'')}" data-information="${dpEsc(t.information||'')}"`:''}><button type="button" class="dp-check-toggle" aria-pressed="${etat>0}" title="${etat?'Rouvrir ce point':'Marquer résolu'}">${etat?'✔':''}</button><span class="dp-check-corps"><span class="dp-check-text">${dpEsc(p)}</span>${t?`<span class="dp-check-action">✦ Traité par l’IA${t.action?' — '+dpEsc(t.action):''}</span>`:''}</span><button type="button" class="btn btn-xs btn-default dp-check-ia" ${doc.langue==='fr'?'':'disabled'} title="Donner l’information : l’IA l’écrit dans le document">✦ Traiter avec l’IA</button><button type="button" class="btn btn-xs btn-default dp-check-remove" title="Retirer ce point">×</button></li>`).join('')||'<li class="dp-muted dp-check-none">Aucun point saisi</li>'}</ul>
       <div class="dp-actions"><input class="form-control input-sm dp-check-new" placeholder="Ajouter un point à vérifier…" maxlength="1000"><button type="button" class="btn btn-default btn-xs dp-check-add">Ajouter</button>${c.points_a_verifier.length>1?'<button type="button" class="btn btn-default btn-xs dp-check-all">Tout marquer résolu</button>':''}</div>
       <details style="margin-top:14px"><summary>Variantes et sources de cette version</summary><div class="dp-table-wrap"><table class="dp-table">${c.variantes.map(v=>`<tr><td>${dpEsc(v.article)}</td><td>${dpEsc(v.marque)}</td><td>${v.attributs.map(a=>dpEsc(a.nom+' : '+a.valeur)).join('<br>')}</td></tr>`).join('')}</table></div>${(ctx.preuves||[]).map(p=>`<details><summary>${dpEsc(p.source+' · '+p.fichier)}</summary><div style="white-space:pre-wrap;padding:10px">${dpEsc(p.texte)}</div></details>`).join('')}</details></div>
       <div class="dp-review-pdf"><div class="dp-actions dp-preview-switch"><b>Pages PDF en direct</b><span class="dp-muted dp-review-live-status"></span>${doc.pdf?`<a class="btn btn-xs btn-default" href="${dpUrl(doc.pdf)}" target="_blank" rel="noopener">Ouvrir le PDF enregistré</a>`:''}</div>
@@ -990,7 +1020,7 @@ class DocumentsProduit {
     const pointsChanges=()=>{this.dirty=true;this.updateBar();this.renderLayoutPreview();this.planifierPages('review',1500);};
     z.find('.dp-check-toggle,.dp-check-text').on('click',e=>{const li=$(e.currentTarget).closest('.dp-check'),ok=li.attr('data-resolu')==='0';li.attr('data-resolu',ok?'1':'0').toggleClass('resolu',ok).removeClass('traite').removeAttr('data-action data-information');li.find('.dp-check-action').remove();li.find('.dp-check-toggle').text(ok?'✔':'').attr({'aria-pressed':String(ok),title:ok?'Rouvrir ce point':'Marquer résolu'});pointsChanges();});
     z.find('.dp-check-ia').on('click',e=>this.traiterPointAvecIA($(e.currentTarget).closest('.dp-check').find('.dp-check-text').text().trim()));
-    z.find('.dp-check-remove').on('click',e=>{$(e.currentTarget).closest('.dp-check').remove();if(!z.find('.dp-check').length)z.find('.dp-checks').html('<li class="dp-muted dp-check-none">Aucun point en attente</li>');pointsChanges();});
+    z.find('.dp-check-remove').on('click',e=>{$(e.currentTarget).closest('.dp-check').remove();if(!z.find('.dp-check').length)z.find('.dp-checks').html('<li class="dp-muted dp-check-none">Aucun point saisi</li>');pointsChanges();});
     z.find('.dp-check-all').on('click',()=>{z.find('.dp-check[data-resolu="0"] .dp-check-toggle').trigger('click');});
     const ajouterPoint=()=>{const t=(z.find('.dp-check-new').val()||'').trim();if(!t)return;this.current.contenu=this.captureDocument();this.current.contenu.points_a_verifier.push(t);this.renderDocument();this.dirty=true;this.updateBar();};
     z.find('.dp-check-add').on('click',ajouterPoint);z.find('.dp-check-new').on('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ajouterPoint();}});

@@ -225,7 +225,7 @@ def voir_dossier(dossier: str) -> dict:
 
 
 def voir_version(document: str) -> dict:
-	from aquaworld_ia.documents_produit import service
+	from aquaworld_ia.documents_produit import diagnostic, service
 
 	v = service.document(_court(document))
 	try:
@@ -233,7 +233,12 @@ def voir_version(document: str) -> dict:
 	except (TypeError, ValueError):
 		contenu = {}
 	points = _points(v.contenu_json)
+	bilan = diagnostic.pour_version(v)
 	return {
+		"controles": {k: bilan[k] for k in ("resume", "bloquants", "avertissements", "nombre_leves",
+			"pret_a_valider", "controle_ecran")},
+		"premiers_constats": [{k: _court(p[k], 200) for k in ("libelle_endroit", "valeur", "gravite", "raison", "solution")}
+			for p in bilan["constats"][:8]],
 		"document": v.name, "dossier": v.dossier, "type": v.type_document, "langue": v.libelle_langue or v.langue,
 		"version": v.numero, "statut": v.statut, "pdf_fait": bool(v.pdf), "variante": v.variante or None,
 		"titre": _court(contenu.get("titre"), 160), "presentation": _court(contenu.get("resume"), 300),

@@ -830,7 +830,7 @@ Indiquez `type_document="Manuel d'utilisation"` sur chaque outil qui accepte ce 
    La pertinence d’une source et le sens des étapes restent à relire.
 5. Contrôler `apercu_fiche`, corriger avec `precedente`, enregistrer avec `appliquer=1`, puis relire toutes les
    pages de la version enregistrée avant `valider_fiches`. Fournir son empreinte et le type manuel.
-   Les constats, les points ouverts et une version dépassée bloquent la validation.
+   Les constats bloquants, les points ouverts et une version dépassée empêchent la validation.
 
 ### Traduire une fiche ou un manuel avec le MCP Articles
 
@@ -846,6 +846,25 @@ Corriger en fournissant aussi `precedente` pour la langue cible. Vérifier le se
 sur la version enregistrée avec `apercu_fiche(document, modele="actuel")`, puis la valider avec sa propre
 empreinte. Une nouvelle rédaction française impose de repartir de la nouvelle source. Le PDF de la traduction
 se télécharge sur sa version. Le PDF joint à l’article de variante reste celui du français.
+
+### Comprendre un refus de validation
+
+Dans **Relire et produire**, ouvrez la version à vérifier. Le bandeau distingue les points à vérifier,
+les constats bloquants et les avertissements. La fiche détaille l’emplacement, la valeur, la source,
+la raison et la correction proposée. Dépliez **Constats levés** pour les justifications retenues.
+Enregistrez vos changements avant de relire les contrôles. Résoudre un point ne lève aucun constat.
+
+Les points ouverts empêchent toujours la validation. À l’écran, les constats bloquants empêchent aussi
+de valider les rédactions de l’agent. Pour les autres rédactions, les constats restent indicatifs à l’écran.
+Par le MCP, les constats bloquants empêchent toute validation. Une confirmation de plus de douze mois
+avec une date connue et une valeur inchangée donne un avertissement, conservé dans le commentaire
+de validation. L’âge seul ne périme pas la donnée.
+
+L’outil de lecture `diagnostiquer_fiche` fournit les mêmes contrôles pour un `document` ou pour la dernière
+version française d’un `code`. Précisez `type_document` pour un manuel. Les constats portent aussi
+`gravite`, `cause`, `libelle_endroit` et `source_citee`. Les compteurs et le résumé par code portent sur
+toute la version. `pret_a_valider` signale que les contrôles et les points sont en ordre. La relecture
+des pages, les droits et la vérification finale de l’empreinte restent indispensables.
 
 ### Confirmer une donnée de l’entreprise
 

@@ -96,7 +96,7 @@ def suivi(dossier):
 			ctx, contenu = json.loads(v.contexte_json), json.loads(v.contenu_json)
 			infos[a], contenus[a] = ligne["info"], contenu
 			trace = ctx.get("redaction_agent") or {}
-			points = list(trace.get("constats", []))
+			points = [constats.qualifier(e) for e in trace.get("constats", [])]
 			if v.pdf and v.get("pdf_agent_pages"):
 				points.extend(e for e in constats._presentation(contenu, ctx, v.pdf_agent_pages) if e not in points)
 			for texte in contenu["points_a_verifier"]:
@@ -114,7 +114,7 @@ def suivi(dossier):
 				r["etat"] = "échec"
 			elif r["validee"]:
 				r["etat"] = "validée"
-			elif points:
+			elif constats.trier(points)[0]:
 				r["etat"] = "constats"
 			else:
 				r["etat"] = "PDF prêt" if r["pdf_pret"] else "enregistrée"

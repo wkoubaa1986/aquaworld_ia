@@ -100,3 +100,36 @@ class TestValidation(unittest.TestCase):
 		V.joindre_pdf_article.assert_called_once_with(self.v)
 		A.gamme_agent.oublier.assert_called_once_with("D", "V")
 		droit.assert_called_with("write")
+
+	def test_avertissement_rendu_et_note_par_les_deux_validations(self):
+		self.ctx["redaction_agent"] = {"auteur": "agent"}
+		self.v.contexte_json = json.dumps(self.ctx)
+		p = A.constats.constat("confirmation_ancienne", "sections.0", "Source", "Ancienne", "Vérifier")
+		self.enterContext(patch.object(A.constats, "recalculer", return_value=dict(constats=[p], leves=[])))
+		with pymupdf.open() as pdf:
+			pdf.new_page()
+			self.enterContext(patch.object(A.latex, "compiler", return_value=(pdf.tobytes(), b"")))
+		texte, images = A.latex.preparer(self.c, self.ctx)
+		e = apercu.empreinte_sources(self.c, self.ctx, texte, images)
+		r = A.valider("F", e)
+		self.assertEqual(r["avertissements"], [p])
+		self.assertIn("Ancienne", self.v.add_comment.call_args.kwargs["text"])
+		self.v.add_comment.reset_mock()
+		self.v.statut = "Brouillon"
+		r = A.latex.generer_pdf(self.v, valider=True)
+		self.assertEqual(r["avertissements"], [p])
+		self.assertIn("Ancienne", self.v.add_comment.call_args.kwargs["text"])
+
+	def test_ecran_conserve_le_perimetre_historique_hors_redaction_agent(self):
+		from aquaworld_ia.documents_produit import confirmations as F
+
+		self.c["sections"][0].update(source="Saisie manuelle", texte="Essai CE")
+		self.v.contenu_json = json.dumps(self.c)
+		p = F.preuve(self.v, "sections.0", self.c["sections"][0], "Saisie manuelle", "direction",
+			"2020-04-04", "mesuré", "V")
+		with patch.object(F, "actives", return_value=[p]), patch.object(A.latex, "composer", return_value=("", b"", b"")), \
+				patch.object(A.latex, "enregistrer_pdf", return_value={}) as sauver:
+			r = A.latex.generer_pdf(self.v, valider=True)
+		sauver.assert_called_once()
+		self.assertEqual(r["avertissements"][0]["code"], "confirmation_ancienne")
+		self.assertIn("douze mois", self.v.add_comment.call_args.kwargs["text"])

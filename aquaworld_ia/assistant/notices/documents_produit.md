@@ -14,7 +14,7 @@ Fiche et manuel partagent sources, photos, marque et en-tête. Chaque onglet a s
 
 Règles utiles
 - Chaque rédaction, correction ou PDF crée une nouvelle version ; les anciennes restent.
-- Une version ne se valide que si tous ses points à vérifier sont résolus et enregistrés.
+- Résoudre et enregistrer les points. Relire les constats dans voir_version ou diagnostiquer_fiche. Les bloquants empêchent aussi la validation MCP et celle des rédactions de l’agent à l’écran. Les avertissements restent en commentaire.
 - Mise en page, logo, en-tête ou photos changés : refaire le PDF suffit. Marque commerciale changée ou variantes ajoutées : nouvelle rédaction.
 - Fiche 1 page : « Sous-titre » et « Points clés » se saisissent à Relire. Si l’aperçu fait 2 pages, raccourcir. Choisir le modèle avant de rédiger : l’IA écrit court.
 - Tableau des caractéristiques : rangé par catégories ; **Compléter avec l’IA…** ajoute des lignes à partir d’une information donnée, **Organiser** range les lignes dans les catégories.
@@ -39,7 +39,7 @@ Avec `preparer_action`, préparer la création du dossier, le PDF, la validation
 
 Dans Présenter, **Comparer et appliquer…** montre les changements du format. Action `appliquer_format` avec nom et format_fiche de voir_dossier. Les consignes restent. Les versions faites ne changent pas. Seul System Manager choisit le défaut des nouveaux dossiers.
 
-MCP Articles direct si activé, hors session sur article publié. dossier_redaction, voir_media_fiche, formats_fiche, enregistrer_format_fiche, preparer_dossier_produit, enregistrer_fiches, suivre_documents_produit. Un manuel par gamme, format_manuel, article sur les étapes propres à un modèle. Citer la page fournisseur ou une consigne de l’entreprise. Traduire le français validé avec source_fr et langue, conserver les avertissements. Relire apercu_fiche puis valider_fiches avec empreinte et zéro constat, mère avant variantes. Reprise avec reprendre=1. IA du site sur demande expresse (ia_du_site=1).
+MCP Articles direct si activé, hors session sur article publié. dossier_redaction, voir_media_fiche, formats_fiche, enregistrer_format_fiche, preparer_dossier_produit, enregistrer_fiches, suivre_documents_produit. Un manuel par gamme, format_manuel, article sur les étapes propres à un modèle. Citer la page fournisseur ou une consigne de l’entreprise. Traduire le français validé avec source_fr et langue, conserver les avertissements. Relire apercu_fiche puis valider_fiches avec empreinte et zéro blocage, mère avant variantes. Reprise avec reprendre=1. IA du site sur demande expresse (ia_du_site=1).
 
 Dernier brouillon français enregistré, **Confirmer cette ligne** avec justification et historique. Vérifier texte et portée. System Manager ou Confirmation Fiches Produit uniquement. Jamais par un agent ni pour prouver une certification.
 

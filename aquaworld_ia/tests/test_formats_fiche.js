@@ -56,3 +56,25 @@ test('lecture seule et modifications non enregistrées',async()=>{
   await page.comparerFormat();
   assert.equal(appels.length,0);
 });
+
+test('les constats bloquants restent visibles avec zéro point, les données sont échappées',()=>{
+  const {page}=ecran();
+  const p={endroit:'sections.0',code:'source_inconnue',libelle_endroit:'Rubrique 1 — <test>',
+    valeur:'<fausse>',source:'<source>',gravite:'bloquant',raison:'Inconnue',solution:'Corriger'};
+  page.current={diagnostic:{bloquants:1,avertissements:1,nombre_leves:1,controle_ecran:true,
+    constats:[p,{...p,code:'confirmation_ancienne',gravite:'avertissement'}],leves:[{...p,justification:'<preuve>'}]},
+    confirmables:[p]};
+  const etat=page.etatControles(0);
+  assert.ok(etat.some(x=>!x.ok&&x.txt==='1 constat bloquant'));
+  assert.ok(etat.some(x=>x.txt==='1 avertissement'));
+  assert.doesNotMatch(JSON.stringify(etat),/aucun point en attente/i);
+  const html=page.diagnosticHtml();
+  assert.match(html,/Constats levés/);
+  assert.match(html,/résolvez les constats bloquants/i);
+  assert.doesNotMatch(html,/<test>|<source>|<fausse>|<preuve>/);
+  assert.equal((html.match(/dp-confirmer/g)||[]).length,1);
+  page.data.peut_ecrire=false;
+  assert.doesNotMatch(page.diagnosticHtml(),/dp-confirmer/);
+  page.unsaved=()=>true;
+  assert.ok(page.etatControles(2).some(x=>x.txt.includes('recalculer')));
+});
