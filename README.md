@@ -837,6 +837,21 @@ La variante choisie comme modèle est protégée. Lire les photos avec `voir_med
 Les erreurs sont indiquées par variante. Les PDF des brouillons enregistrés partent en file après l’écriture.
 Retrouver les versions dans `suivre_documents_produit`. Renvoyer le même lot réessaie les PDF manquants.
 
+Pour une gamme entière, lire `dossier_redaction(code, limite=10)` puis reprendre `debut_suivant` dans
+`debut` avec `commun=0`. La partie commune et la fiche mère se lisent une seule fois.
+Les paquets de variantes distinctes peuvent partir ensemble. Une seconde écriture simultanée sur la même
+variante est refusée. Attendre la fin de tout traitement lancé depuis l’écran. Un seul travailleur de fond
+compose les PDF demandés sur le site, par groupes de trois. Une fiche enregistrée peut donc attendre son PDF.
+
+Avec `suivre_documents_produit(dossiers=["…"], gamme=1)`, lire le tableau, `reste`, les `constats` regroupés et
+les `ecarts` à examiner entre fiches. Les différences de rubriques et de lignes peuvent être voulues.
+Pour les attributs, comparer chaque fiche aux valeurs de son propre article. Les refus avant création sont
+mémorisés sept jours dans le cache. Les échecs de PDF restent sur les versions concernées.
+Pour ne reprendre que les PDF manquants, donner à `enregistrer_fiches` les entrées
+`{"code":"F-B","reprendre":1}` avec `appliquer=1`. Une version périmée demande une nouvelle rédaction.
+Comparer les premières pages de 1 à 12 PDF prêts avec `apercu_fiche(planche=["…","…"])`.
+La planche ne remplace pas la relecture des pages complètes.
+
 Consultez `formats_fiche()` puis `formats_fiche(identifiant=…)`. Avec `anciennes_versions=1`, retrouvez
 les dernières fiches et les dernières validées encore sur une révision antérieure, par produit, variante et langue.
 Pour créer un format, donnez à `enregistrer_format_fiche` des `valeurs` dont le nom, avec éventuellement le

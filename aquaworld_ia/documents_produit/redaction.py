@@ -50,25 +50,38 @@ def _article(a, selection):
 		selectionne=a.name in selection, source="Article " + a.name)
 
 
-def dossier_redaction(code, debut=0):
+def dossier_redaction(code, debut=0, limite=None, commun=1):
+	limite = TAILLE_PAGE if limite is None else limite
+	if type(limite) is not int or not 1 <= limite <= TAILLE_PAGE or type(commun) is not int or commun not in (0, 1):
+		raise ValueError("Choisissez une limite de 1 à 50 et commun à 0 ou 1.")
 	if type(debut) is not int or debut < 0:
 		raise ValueError("Début invalide.")
 	d, a = ouvrir(code)
-	ctx = contexte_fiche(d)
-	selection = {v["name"] for v in ctx["variantes"]}
+	selection = {v.article for v in d.variantes}
 	# Inclure les variantes hors sélection. Un dossier ne peut en cocher que 250.
 	codes = frappe.get_list("Item", filters={"variant_of": d.article}, pluck="name",
 		order_by="name", limit_page_length=0)
-	page = codes[debut:debut + TAILLE_PAGE]
+	page = codes[debut:debut + limite]
 	articles = [_article(C.article_lisible(nom), selection) for nom in page]
+	paquet = dict(code=a.name, dossier=d.name or None, modifie_le=str(d.modified) if d.name else None,
+		variantes=articles, total_variantes=len(codes),
+		debut_suivant=debut + len(page) if debut + len(page) < len(codes) else None)
+	if not commun:
+		medias.inventaire({"images": [], "sources": []}, articles)
+		paquet["versions"] = frappe.get_list(C.DOCUMENT, filters={"dossier": d.name, "langue": "fr",
+			"variante": ["in", page], "type_document": V.GENRE}, fields=["name", "numero", "variante", "statut"],
+			order_by="numero desc, creation desc", limit_page_length=0) if d.name and page else []
+		dernieres = {}
+		for v in paquet["versions"]:
+			dernieres.setdefault(v.variante, v)
+		paquet["versions"] = list(dernieres.values())
+		return paquet
+	ctx = contexte_fiche(d)
 	parent = _article(C.article_lisible(d.article), {d.article})
 	inventaire = medias.inventaire(ctx, [parent, *articles])
 	presentation = M.pour_document(d, V.GENRE)
 	return {
-		"code": a.name, "dossier": d.name or None, "modifie_le": str(d.modified) if d.name else None,
-		"article": parent, **inventaire,
-		"variantes": articles, "total_variantes": len(codes), "selection": sorted(selection),
-		"debut_suivant": debut + len(page) if debut + len(page) < len(codes) else None,
+		**paquet, "article": parent, **inventaire, "selection": sorted(selection),
 		"gamme": gamme.axes(ctx["variantes"]), "consignes": ctx["consignes"],
 		"consignes_variantes": d.get("consignes_variantes") or "", "variante_modele": d.get("variante_modele"),
 		"connaissances_generales": bool(ctx.get("connaissances_generales")),
@@ -78,7 +91,11 @@ def dossier_redaction(code, debut=0):
 		"modele": presentation.get("modele", ""), "mise_en_page": presentation,
 		"versions": _courantes(d, ctx, set(page)),
 		"regles": {"fiche": traitement.regles_redaction(d, V.GENRE, ctx),
-			"variante": V.systeme(bool(d.get("variante_modele")))},
+			"variante": V.systeme(bool(d.get("variante_modele"))),
+			"preuves_agent": "Pour enregistrer_fiches, citez la source d’origine même sur une ligne adaptée. "
+				"Références exactes uniquement, séparées par un point-virgule : Article REF, S1 p.3, Consignes, "
+				"Consignes variantes. Une fiche modèle ou une photo ne prouve aucun chiffre. "
+				"Une consigne ne prouve aucune certification. Ne créez pas de consigne pour lever un constat."},
 		"schema": S.schema_fiche(),
 	}
 

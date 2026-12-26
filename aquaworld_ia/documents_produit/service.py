@@ -612,11 +612,12 @@ def mere_corrigee(v):
 
 
 def nouvelle_version(parent, genre, contenu, ctx, langue="fr", libelle="Français", rtl=0, source_fr=None,
-		variante=None, version_mere=None, empreinte_variante=None, numero_minimum=0):
+		variante=None, version_mere=None, empreinte_variante=None, numero_minimum=0, verrou_variante=False):
 	"""Les versions se numérotent par document : type, langue et, pour une fiche de variante, la variante.
 	`numero_minimum` : une version apportée d'un autre site (transfert.appliquer_dossier) garde le numéro sous
 	lequel elle y est connue, s'il est libre."""
-	dossier(parent, "write", True)
+	# Le lot agent a déjà pris un verrou partagé sur le dossier et exclusif sur la ligne de la variante.
+	dossier(parent, "write", not (verrou_variante and variante))
 	if genre == S.TYPES[0] and langue == "fr" and not variante and not numero_minimum:
 		ctx = {"correction_humaine": False, **ctx}
 	contenu = S.normaliser(contenu, ctx)
@@ -646,6 +647,7 @@ def nouvelle_version(parent, genre, contenu, ctx, langue="fr", libelle="Françai
 		}
 	)
 	v.flags.document_produit_interne = True
+	v.flags.verifier_numero = True
 	v.insert()
 	return v
 

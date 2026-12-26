@@ -43,4 +43,4 @@ Actions que tu peux préparer (avec `preparer_action`) : créer le dossier d’u
 
 Dans Présenter, **Comparer et appliquer…** montre les changements du format. Action `appliquer_format` avec nom et format_fiche de voir_dossier. Les consignes restent. Les versions faites ne changent pas. Seul System Manager choisit le défaut des nouveaux dossiers.
 
-MCP Articles sans IA du site — dossier_redaction, voir_media_fiche, formats_fiche, enregistrer_format_fiche puis preparer_dossier_produit. enregistrer_fiches pour la mère protégée ou ses variantes par lots. apercu_fiche compare les pages. Tout constat exige correction ou preuve relisible. Exemple validé via documents_produit(validees=1) puis lire_document_produit(exemple=1).
+MCP Articles sans IA du site — dossier_redaction, voir_media_fiche, formats_fiche, enregistrer_format_fiche puis preparer_dossier_produit. enregistrer_fiches pour la mère protégée ou ses variantes par lots. Suivre avec suivre_documents_produit(gamme=1). apercu_fiche compare les pages ou une planche. Tout constat exige correction ou preuve relisible. Exemple validé via documents_produit(validees=1) puis lire_document_produit(exemple=1).

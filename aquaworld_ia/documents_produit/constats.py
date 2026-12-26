@@ -91,7 +91,7 @@ def portee_admise(article, parent, cible):
 
 def _sources(endroit, source, portee, parent, preuves):
 	if source is None:
-		return [p for cle, p in preuves.items() if not PAGE.fullmatch(cle) and p["portee"] in (parent, portee)], []
+		return [p for cle, p in preuves.items() if cle.startswith(("Article ", "Consignes")) and p["portee"] in (parent, portee)], []
 	valides, erreurs = [], []
 	for cle in dict.fromkeys(s.strip() for s in source.split(";")):
 		p = preuves.get(cle)
@@ -141,6 +141,10 @@ def _pages(ctx, references, cache):
 	resultat = {}
 	for i, src in enumerate(ctx.get("sources", []), 1):
 		cles = {ref: int(m[2]) - 1 for ref in references if (m := PAGE.fullmatch(ref)) and int(m[1]) == i}
+		photo = f"S{i} photo"
+		if photo in references:
+			# Une source image n’a aucune couche de texte. Seule sa portée est connue.
+			resultat[photo] = _donnee(src.get("article") or ctx["article"]["name"], "")
 		if not cles:
 			continue
 		fichier = src["fichier"]
@@ -244,7 +248,8 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 		connus = set().union(*(p["nombres"] for p in sources))
 		for n in nombres_absents([unicodedata.normalize("NFKC", texte).replace("−", "-")], connus):
 			scan = next((e["valeur"] for e in erreurs if e["code"] == "source_scannee"), None)
-			solution = f"Demandez à l’entreprise de confirmer {I.formater(n)} de {scan} dans les consignes écrites." if scan else CITER
+			solution = (f"Demandez à l’entreprise de confirmer {I.formater(n)} de {scan} dans les consignes écrites."
+				if scan else CITER)
 			ouverts.append(constat("nombre_absent", endroit, I.formater(n),
 				"Nombre absent des données applicables à cet endroit.", solution))
 		for m in sorted(mentions(texte)):

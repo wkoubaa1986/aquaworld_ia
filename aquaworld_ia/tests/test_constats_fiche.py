@@ -92,3 +92,8 @@ class TestConstats(unittest.TestCase):
 		r = K.examiner(c, self.ctx, justifications=[j, dict(j, valeur="CE")])
 		self.assertEqual([p["code"] for p in r["constats"]], ["conformite_absente"])
 		self.assertEqual([p["valeur"] for p in r["leves"]], ["120"])
+
+	def test_source_image_inexploitable_comme_preuve(self):
+		self.ctx["sources"] = [{"article": "A", "fichier": "photo"}]
+		r = self.verifier(dict(self.ligne, texte="99 W", source="S1 photo", article="A"))
+		self.assertEqual({e[0] for e in r}, {"source_scannee", "nombre_absent"})

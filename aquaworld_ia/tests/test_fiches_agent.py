@@ -18,7 +18,7 @@ class TestFichesAgent(unittest.TestCase):
 			(frappe, "has_permission", Mock()), (frappe, "db", Mock()), (frappe, "get_doc", self.creer),
 			(redaction, "ouvrir", Mock(return_value=(self.d, frappe._dict(name="M")))),
 			(redaction, "contexte_fiche", Mock(return_value=self.ctx)),
-			(service, "dossier", Mock(return_value=self.d)), (service, "document", Mock(side_effect=self.docs.__getitem__)),
+			(service, "dossier", Mock(return_value=self.d)), (service, "document", Mock(side_effect=lambda n, *a: self.docs[n])),
 			(V, "mere_courante", Mock(return_value=None)), (traitement, "chat_json", Mock(side_effect=AssertionError)),
 			(V.O, "lire_manquantes", Mock(side_effect=AssertionError)),
 		):
@@ -77,12 +77,13 @@ class TestFichesAgent(unittest.TestCase):
 	def preparer_lot(self, codes=("V1", "V2")):
 		infos = {a: {"name": a, "item_name": "Filtre", "attributs": []} for a in codes}
 		self.ctx["variantes"] = list(infos.values())
-		self.d.variantes = [frappe._dict(article=a) for a in codes]
+		self.d.variantes = [frappe._dict(article=a, name="ligne-" + a) for a in codes]
 		agent.enregistrer("M", self.contenu, appliquer=1)
 		m = self.docs["DOC-1"]
 		m.statut = "Validé"
 		V.mere_courante.return_value = m
-		frappe.db.get_value.return_value = m.contenu_json
+		frappe.db.get_value.side_effect = lambda dt, nom, *a, **k: nom[6:] if dt == "Dossier Produit Variante" else m.contenu_json
+		frappe.db.sql.side_effect = lambda q, *a, **k: [self.d] if "lock in share mode" in q else [(len(self.docs),)]
 		for module, nom, objet in (
 			(V, "dernieres_fiches", Mock(return_value={})), (V, "logo_du_dossier", Mock(return_value=None)),
 			(V.O, "photos_articles", lambda articles: {a: [] for a in articles}), (V.O, "charger", lambda photos: {}),
@@ -105,7 +106,7 @@ class TestFichesAgent(unittest.TestCase):
 		self.assertEqual(r["pdf_demandes"], ["DOC-2", "DOC-3"])
 		frappe.enqueue.assert_called_once()
 		self.assertTrue(frappe.enqueue.call_args.kwargs["enqueue_after_commit"])
-		frappe.db.rollback.assert_called_once_with(save_point="variante_agent")
+		frappe.db.rollback.assert_not_called()
 		frappe.db.commit.assert_not_called()
 		f = json.loads(self.docs["DOC-2"].contenu_json)
 		self.assertEqual([s["texte"] for s in f["sections"]], ["Cuve bleue", "Eau"])
@@ -151,3 +152,90 @@ class TestFichesAgent(unittest.TestCase):
 				latex.generer_pdf(v, valider=True)
 			sauver.assert_not_called()
 		self.assertEqual(v.statut, "Brouillon")
+
+	def test_45_variantes_un_conflit_et_reprise_sans_reecriture(self):
+		codes = [f"V{i}" for i in range(45)]
+		self.preparer_lot(codes)
+		lire = frappe.db.get_value.side_effect
+
+		def occupe(dt, nom, *args, **kw):
+			if dt == "Dossier Produit Variante":
+				self.assertEqual(kw, {"for_update": True, "wait": False})
+				if nom == "ligne-V5":
+					raise frappe.QueryTimeoutError()
+			return lire(dt, nom, *args, **kw)
+
+		frappe.db.get_value.side_effect = occupe
+		lot = [{"code": a, "specificites": {}} for a in codes]
+		r = agent.enregistrer("M", variantes=lot, appliquer=1)
+		self.assertIn("en cours", r["variantes"][5]["erreur"])
+		self.assertEqual(len(r["pdf_demandes"]), 44)
+		frappe.enqueue.assert_called_once()
+		self.assertFalse(any(c.args[-1] is True for c in service.dossier.call_args_list[2:]))
+		for v in list(self.docs.values())[1:]:
+			V.dernieres_fiches.return_value[v.variante] = v
+			v.pdf = "ok" if v.variante != "V6" else None
+		frappe.db.get_value.side_effect = lire
+		r = agent.enregistrer("M", variantes=[lot[5], {"code": "V6", "reprendre": 1}, lot[7]], appliquer=1)
+		self.assertEqual(len(r["pdf_demandes"]), 2)
+		self.assertEqual(len(self.docs), 46)
+		self.assertTrue(r["variantes"][1]["identique"])
+
+	def test_perte_d_acces_a_une_variante(self):
+		self.preparer_lot()
+		agent.C.article_lisible = Mock(side_effect=lambda a: a if a != "V1" else self.refuser())
+		lot = [{"code": a, "specificites": {}} for a in ("V1", "V2")]
+		r = agent.enregistrer("M", variantes=lot, appliquer=1)
+		self.assertIn("Accès refusé", r["variantes"][0]["erreur"])
+		self.assertTrue(r["variantes"][1]["applique"])
+
+	@staticmethod
+	def refuser():
+		raise frappe.PermissionError()
+
+	def test_erreur_insertion_isolee(self):
+		self.preparer_lot()
+		creer = service.nouvelle_version
+
+		def inserer(*args, **kw):
+			if kw["variante"] == "V1":
+				raise ValueError("Échec d’insertion")
+			return creer(*args, **kw)
+
+		with patch.object(service, "nouvelle_version", side_effect=inserer):
+			lot = [{"code": a, "specificites": {}} for a in ("V1", "V2")]
+			r = agent.enregistrer("M", variantes=lot, appliquer=1)
+			self.assertEqual(r["variantes"][0]["erreur"], "Échec d’insertion")
+			self.assertTrue(r["variantes"][1]["applique"])
+			frappe.db.rollback.assert_called_once_with(save_point="variante_agent")
+
+	def test_paquets_en_parallele_verrou_exclusif_par_ligne(self):
+		from concurrent.futures import ThreadPoolExecutor
+		from threading import Barrier, Event, Lock
+
+		self.preparer_lot()
+		lire = frappe.db.get_value.side_effect
+		verrous = {r.name: Lock() for r in self.d.variantes}
+		ensemble, liberer = Barrier(3, timeout=5), Event()
+
+		def verrou(dt, nom, *args, **kw):
+			if dt == "Dossier Produit Variante":
+				if not verrous[nom].acquire(blocking=kw["wait"]):
+					raise frappe.QueryTimeoutError()
+				ensemble.wait()
+				if not liberer.wait(5):
+					raise ValueError("Écriture non libérée")
+			return lire(dt, nom, *args, **kw)
+
+		def envoyer(code):
+			return agent.enregistrer("M", variantes=[{"code": code, "specificites": {}}], appliquer=1)["variantes"][0]
+
+		frappe.db.get_value.side_effect = verrou
+		with ThreadPoolExecutor(max_workers=2) as pool:
+			ecritures = [pool.submit(envoyer, a) for a in ("V1", "V2")]
+			ensemble.wait()
+			try:
+				self.assertIn("en cours", envoyer("V1")["erreur"])
+			finally:
+				liberer.set()
+			self.assertTrue(all(f.result()["applique"] for f in ecritures))

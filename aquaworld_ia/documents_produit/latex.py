@@ -1227,9 +1227,8 @@ def compiler(tex, fichiers):
 		return pdf, archive.getvalue()
 
 
-def composer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, date=None):
-	"""Compose en mémoire, pour le PDF enregistré comme pour son aperçu sans écriture. `date` : celle que la fiche
-	1 page imprime en pied (aujourd'hui par défaut)."""
+def preparer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, date=None):
+	"""Prépare le texte et les fichiers avant compilation. Les lectures Frappe se font ici."""
 	from aquaworld_ia.documents_produit import une_page
 	from aquaworld_ia.documents_produit.entetes import rendre
 
@@ -1310,6 +1309,11 @@ def composer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, date=
 		tex = une_page.source(contenu, ctx, langue, numero, valide, assets, date)
 	else:
 		tex = source(contenu, ctx, langue, bool(rtl), numero, valide, assets)
+	return tex, fichiers
+
+
+def composer(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, date=None):
+	tex, fichiers = preparer(contenu, ctx, langue, rtl, numero, valide, date)
 	pdf, archive = compiler(tex, fichiers)
 	return tex, pdf, archive
 
@@ -1327,6 +1331,11 @@ def generer_pdf(doc, valider=False):
 			ouverts = constats.recalculer(doc, len(lu))["constats"]
 		if ouverts:
 			raise ValueError("Constats ouverts sur cette fiche. " + ouverts[0]["raison"] + " " + ouverts[0]["solution"])
+	return enregistrer_pdf(doc, tex, pdf, archive, valider)
+
+
+def enregistrer_pdf(doc, tex, pdf, archive, valider=False):
+	ctx = json.loads(doc.contexte_json)
 	prefixe = doc.name + "-" + doc.langue
 	urls = {}
 	for champ, suffixe, b in (

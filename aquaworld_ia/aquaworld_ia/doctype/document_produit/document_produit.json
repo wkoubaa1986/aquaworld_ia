@@ -22,6 +22,9 @@
   "pdf",
   "source_latex",
   "archive_latex",
+  "pdf_agent_demande_par",
+  "pdf_agent_erreur",
+  "pdf_agent_pages",
   "contenu_json",
   "contexte_json",
   "empreinte_context"
@@ -140,6 +143,31 @@
    "read_only": 1
   },
   {
+   "fieldname": "pdf_agent_demande_par",
+   "fieldtype": "Data",
+   "label": "Demande de PDF en attente",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "pdf_agent_erreur",
+   "fieldtype": "Small Text",
+   "label": "Dernier échec de composition",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "pdf_agent_pages",
+   "fieldtype": "Int",
+   "label": "Pages du PDF composé",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "contenu_json",
    "fieldtype": "Long Text",
    "label": "Contenu structuré",
@@ -214,7 +242,7 @@
   }
  ],
  "creation": "2026-11-04 10:00:00.000000",
- "modified": "2026-11-12 10:00:00.000000",
+ "modified": "2026-12-26 11:52:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "sort_field": "modified",
