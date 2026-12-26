@@ -526,14 +526,18 @@ class TestMosaiqueSousLaPresentation(unittest.TestCase):
 		assets = {"images": [f"images/image-{i}.png" for i in range(n)], "qr": "images/qr.png"}
 		return L.source(contenu_mere(ctx) | {"legendes": [f"Vue {i}" for i in range(n)]}, ctx, assets=assets)
 
-	def test_la_mosaique_se_reduit_au_lieu_de_changer_de_forme(self):
+	def test_mesure_du_bloc_avec_qr_et_repli_explicite(self):
 		self.assertEqual(L.MOSAIQUE_MIN, 20)
-		tex = self.source(4)                                                     # 3 vues + le QR : 3 petites cases
-		self.assertIn(r"\Needspace{118mm}\docsection{Le produit en images}", tex)  # 3 × 20 + 2 × 11 + 8 + 28 : tient dans 134 mm
-		self.assertIn(r"\dpmesuremosaique{22}{3}{55}{20}", tex)                   # jusqu'à 55 mm s'il y a la place, 20 au moins
-		self.assertNotIn("dpchoixgalerie", tex); self.assertNotIn("ifdpgrille", tex)
+		tex = self.source(4)
+		self.assertIn(r"\dpmini=20mm \dpmaxi=55mm", tex)
+		self.assertIn(r"\setbox\dptitre=\vbox{\docsection{Le produit en images}}", tex)
+		self.assertIn(r"\dpagrandir\nointerlineskip\box\dpbloc", tex)
+		self.assertNotIn(r"\Needspace{118mm}", tex)
 		self.assertEqual([tex.count(f"images/image-{i}.png") for i in (1, 2, 3)], [1, 1, 1])
-		self.assertIn(r"\Needspace{87mm}\docsection{Le produit en images}", self.source(3))   # 2 petites cases
+		self.assertEqual(tex.count("images/qr.png"), 1)
+		ancien = self.source(4, regrouper_photos_qr=0)
+		self.assertIn(r"\dpmesuremosaique{22}{3}{55}{20}", ancien)
+		self.assertNotIn(r"\dpagrandir", ancien)
 
 	def test_legendes_centrees_par_defaut(self):
 		tex = self.source(3)

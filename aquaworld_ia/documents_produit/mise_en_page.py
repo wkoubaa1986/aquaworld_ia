@@ -12,12 +12,17 @@ ORDRE = ["presentation", "rubriques", "caracteristiques", "variantes", "illustra
 # après la présentation). ORDRE reste l'ancien défaut : un dossier qui le porte tel quel n'a jamais été réordonné.
 ORDRE_DEFAUT = ["presentation", "illustrations", "rubriques", "caracteristiques", "variantes"]
 TYPES = {"Fiche technique": "fiche", "Manuel d'utilisation": "manuel"}
+ALIAS = {
+	"hauteur_photo_principale": "hauteur_photo", "largeur_photo_principale": "largeur_photo",
+	"nombre_colonnes_galerie": "colonnes_photos", "taille_qr_code": "qr_taille",
+}
 MARQUE_DEFAUTS = {
 	"position_marque": "avant_titre", "alignement_marque": "gauche",
 	"largeur_logo": 32, "afficher_nom_marque": 0,
 	"logo_x": 150, "logo_y": 8,
 }
-PHOTOS_DEFAUTS = {"photos_variantes": 0, "colonnes_photos": 1, "hauteur_vignettes": 55, "style_galerie": "mosaique", "photo_grande": "",
+PHOTOS_DEFAUTS = {"regrouper_photos_qr": 1, "conserver_galerie_sur_une_page": 1,
+	"photos_variantes": 0, "colonnes_photos": 1, "hauteur_vignettes": 55, "style_galerie": "mosaique", "photo_grande": "",
 	"tableau_variantes": "croise", "largeur_grande": 62, "legendes_galerie": 1, "legende_alignement": "centre", "legende_couleur": "texte",
 	"largeur_mosaique": 100, "libelle_croise": "nom_sans_parent", "style_titres": "simple", "sommaire": 0,
 	"alignement_galerie": "gauche", "largeur_galerie": 100, "galerie_pleine_page": 0, "largeurs_photos": {},
@@ -102,6 +107,12 @@ def normaliser(valeur=None):
 		valeur = {}
 	if not isinstance(valeur, dict):
 		raise ValueError("Mise en page invalide.")
+	valeur = dict(valeur)
+	for alias, cle in ALIAS.items():
+		if alias in valeur:
+			if cle in valeur:
+				raise ValueError(f"Indiquez {cle} ou {alias} une seule fois.")
+			valeur[cle] = valeur.pop(alias)
 	defauts = {
 		"position_photo": "apres", "largeur_photo": 65, "hauteur_photo": 65,
 		"alignement_titre": "gauche", "couleur": "#087E8B", "ordre": list(ORDRE_DEFAUT),
@@ -180,7 +191,8 @@ def normaliser(valeur=None):
 					propre[fichier] = largeur
 			v = propre
 		else:
-			admis = {"photos_variantes": (0, 1, 2), "colonnes_photos": (1, 2, 3, 4), "hauteur_vignettes": range(25, 91),
+			admis = {"regrouper_photos_qr": (0, 1), "conserver_galerie_sur_une_page": (0, 1),
+				"photos_variantes": (0, 1, 2), "colonnes_photos": (1, 2, 3, 4), "hauteur_vignettes": range(25, 91),
 				"style_galerie": ("grille", "mosaique", "libre"), "tableau_variantes": ("liste", "croise"), "largeur_grande": range(30, 76),
 				"legendes_galerie": (0, 1), "legende_alignement": ("gauche", "centre", "droite"), "largeur_mosaique": range(50, 101), "libelle_croise": ("reference", "nom", "nom_sans_parent"), "style_titres": ("simple", "souligne", "barre", "fond"), "sommaire": (0, 1, 2),
 				"legende_couleur": ("texte", "titres", "gris"), "alignement_galerie": ("gauche", "centre"), "largeur_galerie": range(50, 101),

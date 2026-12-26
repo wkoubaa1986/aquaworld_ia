@@ -1236,16 +1236,12 @@ Choisir la **Photo principale**, saisir les légendes et régler l’ordre avec 
 On peut regrouper les autres vues avec la référence et les attributs de leur variante,
 et afficher les galeries sur une à quatre colonnes, avec la hauteur des vignettes (25–90 mm,
 55 par défaut) pour les galeries à plusieurs colonnes — trois ou quatre par ligne à 30–40 mm
-font tenir une douzaine de photos sur une page (06/11/2026). **Disposition des galeries** :
-*Grille régulière*, ou *Une grande photo + trois petites à côté* (mosaïque, 06/11/2026) : la première
-photo de la galerie en grand à gauche (62 % de la largeur), les trois suivantes empilées à droite,
-leur hauteur calculée d’après les proportions réelles de la grande pour aligner les bas ; les photos
-suivantes continuent en grille (au moins deux colonnes). **Grande photo de la mosaïque** désigne la
-photo en grand (sinon la première de la galerie) ; le QR code placé dans les illustrations compte
-comme une petite vignette (il complète la colonne s’il y a moins de trois autres photos). La photo
-principale (★) reste dans le bloc de présentation et ne fait pas partie de la galerie. Avec une
-seule autre photo et pas de QR, galerie ordinaire. **Largeur de la grande photo** (30–75 % de la
-ligne, 62 par défaut) règle la mosaïque pour tenir sur une page. **Légendes des photos** (06/11/2026) :
+conviennent à de nombreuses vues. Les trois dispositions proposées sont la grille régulière, la galerie
+libre (une largeur par photo) et la mosaïque. Dans la mosaïque, **Grande photo de la mosaïque** désigne
+la vue à gauche (par défaut la première de la galerie). **Largeur de la grande photo** la règle entre
+30 et 75 % de la ligne, 62 % par défaut. La photo principale (★) appartient à la présentation.
+
+**Légendes des photos** (06/11/2026) :
 affichées ou masquées (la légende du QR reste), alignement (gauche, centrées, droite) et couleur
 (comme le texte, couleur des titres, gris) — réglages par onglet, dans la mise en page. Les vues communes apparaissent
 dans les illustrations ; les variantes sans autre vue restent dans un tableau compact.
@@ -1309,21 +1305,26 @@ UN appel par variante — celui des spécificités, étendu). La réponse porte,
 titre proposé par l’IA). Le nom est raccourci s’il le faut, jamais la référence ni la marque. Le titre d’une version
 passe de 140 à 255 caractères (`Document Produit.titre`, migration).
 
-**Photos sous l’image principale** (`latex.MOSAIQUE_MIN`). La mosaïque de « Le produit en images » se réduit pour
-tenir dans la place qui reste sur la page, jusqu’à une hauteur minimale des petites photos ; en dessous, tout le bloc
-part page suivante. Avec trois petites cases (deux vues et le QR), ce minimum de 26 mm demandait 136 mm sous la
-présentation alors qu’il en restait 134 : une demi-page vide sur la plupart des fiches de variante. Premier
-correctif, une grille compacte de remplacement — retour de l’utilisateur : « pourquoi tu ne gardes pas la grille en
-changeant sa taille ? ». La mosaïque reste donc la mosaïque et se réduit davantage : minimum de **20 mm** (118 mm
-pour trois petites cases). La fiche du produit AP-M, où elle tenait déjà, ne change pas.
+**Photos, logo et QR sur la même page A4** (26/12/2026). Dans la fiche détaillée, laissez
+« Le produit en images » juste après la présentation et placez le QR dans les illustrations.
+La page du sommaire, les sauts demandés, le choix « Page entière », l’ordre des blocs et les autres
+positions du QR restent prioritaires. Un logo placé dans la zone de marque garde sa position.
+Le logo de la galerie est reconnu par son adresse ou son contenu parmi les photos communes.
+Il accompagne les vues de chaque variante, une fois. Ajouter ou retirer ce logo demande une actualisation
+des variantes sans nouvelle rédaction.
 
-**Le logo de la marque dans la galerie des variantes** (`variantes.logo_de_galerie`, « pourquoi la marque, lorsque je
-la mets, ne figure pas sur la mosaïque ? »). Sur la fiche du produit, le logo AquaJad est dans la mosaïque parce que
-son fichier est l’une des photos du dossier ; une fiche de variante ne prenait que les photos de sa variante. Quand
-le logo de la marque du dossier (reconnu à son adresse ou à son contenu) figure parmi les photos communes du
-dossier, il suit désormais les photos de chaque variante, en dernier : dernière petite case de la mosaïque — sur une
-variante qui a déjà quatre photos, la mosaïque est pleine et le QR passe juste en dessous (choix de l’utilisateur).
-Ajouter ou retirer le logo des photos du dossier fait passer les fiches « à actualiser », sans appel IA.
+Avec le regroupement actif, le moteur mesure la place restante après le titre, le sommaire éventuel
+et les bandeaux de l’en-tête. Il réserve le logo, le QR carré et sa légende. Il essaie la disposition
+choisie avec les légendes réelles, puis une grille plus dense (jusqu’à quatre colonnes) et, si nécessaire,
+réduit la photo principale. Les dimensions des photos sont des maxima. Les proportions sont conservées.
+Le minimum de **20 mm** concerne la case, une vue panoramique peut être moins haute.
+Le QR garde sa taille de 15 à 40 mm même quand on masque les légendes des photos.
+
+Si la galerie entière ne tient plus à ce minimum, la photo principale, les premières vues, le logo
+et le QR restent ensemble. Les autres vues continuent en grille sur la page suivante, chacune
+avec sa légende. Un résumé trop long pour tenir avec ce premier groupe peut se répartir sur
+plusieurs pages avant les photos. Aucune vue n’est retirée. Le modèle « Fiche 1 page » garde son habillage.
+Les PDF validés restent tels quels. Relire le nouvel aperçu avant de valider un brouillon.
 
 **Légendes centrées par défaut** (`mise_en_page.PHOTOS_DEFAUTS["legende_alignement"]` = « centre », « gauche »
 avant ; « pourquoi les légendes des photos ne sont pas centrées en dessous de la photo ? ») : les photos sont

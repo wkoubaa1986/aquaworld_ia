@@ -22,7 +22,7 @@ from aquaworld_ia.documents_produit import contexte as C
 from aquaworld_ia.documents_produit import mise_en_page as M
 from aquaworld_ia.documents_produit import plan as PL
 from aquaworld_ia.documents_produit import structure as S
-from aquaworld_ia.documents_produit import unites
+from aquaworld_ia.documents_produit import galerie as G, unites
 
 ECHAPPE = {
 	"\\": r"\textbackslash{}",
@@ -243,7 +243,7 @@ ZEBRE = r"\rowcolors{2}{aquaclair}{aquamoyen}"
 # présentation, il en restait 134 — tout le bloc partait page suivante et laissait une demi-page vide. Retour de
 # l'utilisateur sur une grille de remplacement : « pourquoi tu ne gardes pas la grille en changeant sa taille ? » —
 # la mosaïque reste donc la mosaïque, elle se réduit davantage (le QR, 22 mm, y tient encore).
-MOSAIQUE_MIN = 20
+MOSAIQUE_MIN = G.MINIMUM
 # Couleurs des valeurs de l'attribut restant dans le tableau croisé (carré + légende) : lisibles sur fond clair.
 PALETTE_CROISE = ("C00000", "1F5FBF", "2E7D32", "E65100", "6A1B9A", "00838F", "6D4C41", "546E7A")
 
@@ -684,16 +684,19 @@ def source(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, assets=
 			return ""
 		return r"{" + legende_style + legende_couleur + r"\small " + t(texte_legende) + r"\par}"
 
-	def photo(index, largeur, hauteur, portee=True, sur_axe=False):
+	def photo(index, largeur, hauteur, portee=True, sur_axe=False, compact=False):
 		"""`sur_axe` : l'image est centrée en hauteur sur sa ligne de base (ses légendes pendent dessous), pour qu'un
 		bloc voisin centré `[c]` soit au milieu de l'image seule, légendes non comptées."""
 		# `hauteur` : des millimètres, ou une dimension LaTeX (« \dppetite ») calculée à la composition.
 		image = (r"\includegraphics[width=" + f"{largeur:.2f}" + r"\linewidth,height=" + (hauteur if isinstance(hauteur, str) else str(hauteur) + "mm")
 			+ ",keepaspectratio]{" + assets["images"][index] + "}")
-		lignes = [
-			(r"{\centering$\vcenter{\hbox{" + image + r"}}$\par}") if sur_axe else (r"\begin{center}" + image + r"\end{center}"),
-			legende(contenu["legendes"][index]),
-		]
+		if sur_axe:
+			image = r"{\centering$\vcenter{\hbox{" + image + r"}}$\par}"
+		elif compact:
+			image = r"{\centering " + image + r"\par}"
+		else:
+			image = r"\begin{center}" + image + r"\end{center}"
+		lignes = [image, legende(contenu["legendes"][index])]
 		if portee and ctx["images"][index].get("article") and disposition.get("legendes_galerie", 1):
 			lignes.append(legende(labels["portee"] + " : " + ctx["images"][index]["article"]))
 		return "\n".join(x for x in lignes if x)
@@ -1089,25 +1092,37 @@ def source(contenu, ctx, langue="fr", rtl=False, numero=1, valide=False, assets=
 	if illustrations or qr_illustrations:
 		if disposition.get("galerie_pleine_page"):
 			blocs["illustrations"].append(r"\clearpage")   # le bloc commence sur une page neuve (07/11/2026)
-		# « Le produit en images » est une section à part entière (12/11/2026) : son titre est toujours imprimé — avant,
-		# une galerie d'une photo par ligne n'en avait pas.
-		style_bloc = M.valeur(disposition, "style_galerie")
-		cases = len(illustrations) + (1 if qr_illustrations else 0)
-		if style_bloc == "mosaique" and cases >= 2 and illustrations:
-			# Assez de place pour le titre et la mosaïque à sa hauteur minimale, sinon page suivante ; au-delà, la
-			# mosaïque prend la place qui reste (voir galerie).
-			petites = min(3, cases - 1)
-			besoin = MOSAIQUE_MIN * petites + (11 if disposition.get("legendes_galerie", 1) else 4) * (petites - 1) + 8 + 28
-			blocs["illustrations"].append(r"\Needspace{" + str(besoin) + r"mm}\docsection{" + t(labels["illustrations"]) + "}")
-		elif regrouper or disposition.get("colonnes_photos", 1) > 1 or style_bloc == "libre" or (qr_illustrations and not illustrations):
-			# Le titre ne reste pas seul en bas de page quand la première rangée ne tient pas dessous.
-			blocs["illustrations"].append(r"\needspace{60mm}\docsection{" + t(labels["illustrations"]) + "}")
+		if qr_illustrations and M.valeur(disposition, "regrouper_photos_qr"):
+			# Un saut ou un ordre explicitement choisi reste prioritaire.
+			ordre = disposition["ordre"]
+			grouper = (assets.get("images") and ordre.index("illustrations") == ordre.index("presentation") + 1
+				and "illustrations" not in disposition.get("sauts_page", []) and not disposition.get("galerie_pleine_page"))
+			bloc = G.composer(disposition, ctx, illustrations, t(labels["illustrations"]), qr_illustrations,
+				lambda *args, **kw: photo(*args, **kw, compact=True), resume if grouper else None, empaqueter)
+			if grouper:
+				blocs["presentation"] = [bloc]
+			else:
+				blocs["illustrations"].append(bloc)
 		else:
-			# Une photo par ligne : de grands blocs insécables. Un titre ordinaire attire le saut de page avant lui dès
-			# que tout le bloc ne tient pas, et laissait la moitié de la page vide ; ce titre-ci ne l'attire pas — la
-			# page se remplit (titre et première photo), la suite passe à la page suivante.
-			blocs["illustrations"].append(r"\docsectionsouple{" + t(labels["illustrations"]) + "}")
-		blocs["illustrations"].extend(galerie(illustrations, extra=qr_illustrations))
+			# « Le produit en images » est une section à part entière (12/11/2026) : son titre est toujours imprimé — avant,
+			# une galerie d'une photo par ligne n'en avait pas.
+			style_bloc = M.valeur(disposition, "style_galerie")
+			cases = len(illustrations) + (1 if qr_illustrations else 0)
+			if style_bloc == "mosaique" and cases >= 2 and illustrations:
+				# Assez de place pour le titre et la mosaïque à sa hauteur minimale, sinon page suivante ; au-delà, la
+				# mosaïque prend la place qui reste (voir galerie).
+				petites = min(3, cases - 1)
+				besoin = MOSAIQUE_MIN * petites + (11 if disposition.get("legendes_galerie", 1) else 4) * (petites - 1) + 8 + 28
+				blocs["illustrations"].append(r"\Needspace{" + str(besoin) + r"mm}\docsection{" + t(labels["illustrations"]) + "}")
+			elif regrouper or disposition.get("colonnes_photos", 1) > 1 or style_bloc == "libre" or (qr_illustrations and not illustrations):
+				# Le titre ne reste pas seul en bas de page quand la première rangée ne tient pas dessous.
+				blocs["illustrations"].append(r"\needspace{60mm}\docsection{" + t(labels["illustrations"]) + "}")
+			else:
+				# Une photo par ligne : de grands blocs insécables. Un titre ordinaire attire le saut de page avant lui dès
+				# que tout le bloc ne tient pas, et laissait la moitié de la page vide ; ce titre-ci ne l'attire pas — la
+				# page se remplit (titre et première photo), la suite passe à la page suivante.
+				blocs["illustrations"].append(r"\docsectionsouple{" + t(labels["illustrations"]) + "}")
+			blocs["illustrations"].extend(galerie(illustrations, extra=qr_illustrations))
 		if disposition.get("galerie_pleine_page"):
 			blocs["illustrations"].append(r"\clearpage")   # la page lui est réservée : les blocs suivants repartent sur une page neuve
 	for cle in disposition["ordre"]:
