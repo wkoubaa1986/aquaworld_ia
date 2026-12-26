@@ -10,6 +10,7 @@ générée ne porte ni chiffre ni texte : les libellés vont dans la légende, t
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import PurePosixPath
 import json
 import re
 import unicodedata
@@ -81,10 +82,15 @@ def identifiants(ctx, dossier=None, document=None):
 		for src in ctx.get(champ) or []:
 			if not isinstance(src, dict):
 				continue
-			ajouter(src.get("nom"))
+			noms = [src.get("nom")]
 			for k in ("fichier", "image"):
 				if isinstance(src.get(k), str):
-					ajouter(unquote(src[k].rsplit("/", 1)[-1]))
+					noms.append(unquote(src[k].rsplit("/", 1)[-1]))
+			for nom in noms:
+				ajouter(nom)
+				if champ in ("images", "photos") and isinstance(nom, str):
+					# Même légende de repli que observations.choisir_photos.
+					ajouter(PurePosixPath(nom).stem)
 	return frozenset(valeurs)
 
 

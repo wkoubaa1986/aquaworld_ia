@@ -891,8 +891,11 @@ Les comptes techniques sont exclus de ce bouton. Les références manuelles
 historiques sont reprises des versions validées par une personne. Sans trace de validation datée,
 l’auteur et la date restent « inconnu (avant le suivi) ». Une simple saisie de libellé ne crée aucune preuve.
 
-Ouvrez **Confirmations du dossier** sous les contrôles pour relire les lignes en vigueur et remplacées,
-leur texte, le document, la portée, la personne ou le compte, la date, l’origine et la justification.
+Ouvrez **Confirmations du dossier** sous les contrôles pour relire les lignes en vigueur et remplacées.
+La liste indique la portée, le document, la personne ou le compte, la date, l’origine et les éventuels
+sigle et objet. Dépliez **Texte confirmé et justification** sur la ligne voulue, y compris au téléphone.
+Dans les légendes, le nom d’une photo du dossier avec ou sans extension sert d’identifiant.
+Ses chiffres ne prouvent aucune valeur technique. Les valeurs ajoutées à la légende restent contrôlées.
 Le commentaire de validation indique le nombre de lignes confirmées et les origines, sans citer les paroles.
 Les confirmations ne se suppriment pas isolément. La suppression du dossier emporte son journal.
 

@@ -87,4 +87,11 @@ test('le journal montre les origines, les paroles et les états en texte seul',(
   for(const terme of ['écran','agent MCP','reprise','Remplacée','26/12','Justification','V1','Filtre'])
     assert.ok(html.includes(terme));
   assert.doesNotMatch(html,/<script>|<ligne>/);
+  assert.equal(html.match(/<details><summary>/g).length,3);
+  const info=page.confirmationsHtml([{...lignes[1],genre:'conformité',sigle:'NSF',objet:'Composant',
+    composant:'Filtre',article:'REFERENCE',texte:'Texte long',justification:'Explication'}]);
+  const [visible,details]=info.split('<details>');
+  for(const terme of ['NSF','Composant','Filtre','REFERENCE','agent MCP','26/12'])assert.ok(visible.includes(terme));
+  assert.doesNotMatch(visible,/Texte long|Explication/);
+  assert.match(details,/Texte long[\s\S]+Explication/);
 });

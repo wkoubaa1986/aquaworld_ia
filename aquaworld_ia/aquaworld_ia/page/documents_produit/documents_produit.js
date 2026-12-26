@@ -964,12 +964,14 @@ class DocumentsProduit {
     if(!lignes.length)return '<p>Aucune confirmation enregistrée.</p>';
     return lignes.map(p=>{
       const origine=['écran','agent MCP'].includes(p.origine)?p.origine:'reprise';
-      return `<div style="overflow-wrap:anywhere;border-top:1px solid var(--border-color);padding:10px 0">
+      return `<article>
         <b>${dpEsc(p.intitule)} · ${dpEsc(p.article||'Toute la gamme')} · ${dpEsc(p.etat)}</b>
         <div>${dpEsc(p.document_produit)} · ${dpEsc(p.endroit)} · ${origine} · ${dpEsc(p.confirme_par)} · ${dpEsc(p.confirme_le)}</div>
         ${p.genre==='conformité'?`<div>${dpEsc(p.sigle)} · ${dpEsc(p.objet)} ${dpEsc(p.composant||'')}</div>`:''}
-        <div style="white-space:pre-wrap">${dpEsc(p.texte)}</div>
-        <div style="white-space:pre-wrap"><b>Justification</b> · ${dpEsc(p.justification)}</div></div>`;
+        <details><summary>Texte confirmé et justification</summary>
+          <div>${dpEsc(p.texte)}</div>
+          <div><b>Justification</b> · ${dpEsc(p.justification)}</div>
+        </details></article>`;
     }).join('');
   }
   confirmerLigne(i) {

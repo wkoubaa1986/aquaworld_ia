@@ -36,6 +36,16 @@ class TestConstats(unittest.TestCase):
 			caracteristiques=[{"nom": "Pression", "valeur": "42", "unite": "bar", "source": "Article M"}])
 		self.assertEqual({x[2] for x in r}, {"789", "0", "100", "RoHS", "FDA", "72", "13", "42"})
 
+	def test_noms_des_photos_sans_extension_ni_affirmation_ni_preuve(self):
+		acc, pack = "SP-M-AJ-6-UA-SM-Acc", "SP-P-V-6-UA-SM-Pack"
+		self.ctx["images"] = [{"nom": acc + ".jpg"}, {"image": "/files/" + pack + ".png"}]
+		self.ctx["article"]["description"] = "Accessoires " + acc
+		self.assertFalse(self.verifier(legendes=[acc, pack]))
+		self.assertFalse(self.verifier(legendes=[acc + ".jpg", pack + ".png"]))
+		self.assertEqual(self.verifier(legendes=[acc + " à 6 bar", pack], resume="6 bar"),
+			{("nombre_absent", "legendes.0", "6"), ("nombre_absent", "resume", "6")})
+		self.assertTrue(self.verifier(legendes=[acc.replace("6", "7"), pack]))
+
 	def test_consigne_et_plan(self):
 		self.assertFalse(self.verifier(dict(self.ligne, source="Consignes", texte="120 L")))
 		self.assertIn(("conformite_absente", "sections.0", "CE"),
