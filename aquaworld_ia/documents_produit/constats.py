@@ -4,7 +4,6 @@ from collections import Counter
 from datetime import date
 from html import escape
 import re
-import unicodedata
 
 import frappe
 
@@ -15,16 +14,31 @@ CONFORMITE = re.compile(r"(?<!\w)(CE(?!\w)|(?i:NSF|ISO|RoHS|WQA|FDA)(?![a-zA-Z])
 CITER = "Corrigez la valeur ou citez l’article, une page avec texte ou une consigne écrite qui la confirme."
 
 
-def nombres_absents(textes, connus):
+# Un terme technique inconnu n'est dispensé de la comparaison numérique que s'il est cité à l'identique.
+_MOT = re.compile(r"(?<![\w.+-])[a-z0-9]+(?:[-_][a-z0-9]+)*(?![\w-])", re.I)
+
+
+def _references(texte):
+	return {m.casefold() for m in _MOT.findall(texte)
+		if any(c.isdigit() for c in m) and ("-" in m or any(c.isalpha() for c in m))}
+
+
+def nombres_absents(textes, connus, codes=frozenset(), cites=()):
 	from . import illustrations as I
 
-	return I.nombres_inconnus([n for t in textes for n in I._nombres(t)], connus)
+	valeurs = []
+	for texte in textes:
+		texte = I.sans_identifiants(texte, codes)
+		if cites:
+			texte = _MOT.sub(lambda m: " " if m[0].casefold() in cites else m[0], texte)
+		valeurs.extend(I.valeurs_numeriques(texte))
+	return I.nombres_inconnus(valeurs, connus)
 
 
-def nombres(texte):
+def nombres(texte, codes=frozenset()):
 	from . import illustrations as I
 
-	return set(I._nombres(unicodedata.normalize("NFKC", texte).replace("−", "-")))
+	return set(I._nombres(texte, codes))
 
 
 def mentions(valeur, motif=CONFORMITE):
@@ -127,26 +141,31 @@ def _champs(contenu, ctx):
 			yield f"{k}.{i}", textes(valeurs), ligne.get("article") or cible, ligne.get("source") or ""
 
 
-def _donnee(portee, texte, consigne=False):
-	return {"portee": portee, "texte": texte, "lisible": bool(texte.strip()), "nombres": nombres(texte),
+def _donnee(portee, texte, consigne=False, codes=frozenset()):
+	from . import illustrations as I
+
+	utile = I.sans_identifiants(texte, codes)
+	return {"portee": portee, "texte": texte, "lisible": bool(texte.strip()), "nombres": set(I.valeurs_numeriques(utile)),
+		"references": _references(utile),
 		"mentions": set() if consigne else {m.upper() for m in mentions(texte)}}
 
 
-def donnees(ctx, consignes_variantes=""):
+def donnees(ctx, consignes_variantes="", codes=None):
 	from . import illustrations as I
 
 	parent = ctx["article"]["name"]
+	codes = I.identifiants(ctx) if codes is None else codes
 	resultat = {}
 	for article in [ctx["article"], *ctx["variantes"]]:
 		a = article["name"]
 		texte = "\n".join(I._textes({k: article.get(k) for k in ("name", "brand", "item_name", "description", "attributs")}))
 		if a == parent and ctx.get("marque_document"):
 			texte += "\n" + ctx["marque_document"]
-		resultat["Article " + a] = _donnee(a, texte)
+		resultat["Article " + a] = _donnee(a, texte, codes=codes)
 	if ctx.get("consignes"):
-		resultat["Consignes"] = _donnee(parent, ctx["consignes"], True)
+		resultat["Consignes"] = _donnee(parent, ctx["consignes"], True, codes)
 	if ctx.get("variante") and consignes_variantes:
-		resultat["Consignes variantes"] = _donnee(ctx["variante"], consignes_variantes, True)
+		resultat["Consignes variantes"] = _donnee(ctx["variante"], consignes_variantes, True, codes)
 	return resultat
 
 
@@ -177,7 +196,7 @@ def avertissements_ecran(dossier, contenu, ctx):
 	return alertes
 
 
-def _sources(endroit, source, portee, parent, preuves, row, confirmations):
+def _sources(endroit, source, portee, parent, preuves, row, confirmations, codes=frozenset()):
 	if source is None:
 		return [p for cle, p in preuves.items() if (cle.startswith(("Article ", "Consignes"))
 			or (endroit == "gamme" and cle == gamme.CALCUL)) and p["portee"] in (parent, portee)], []
@@ -193,7 +212,7 @@ def _sources(endroit, source, portee, parent, preuves, row, confirmations):
 					# Une déclaration ne vaut que pour son sigle. Ni les autres mentions ni les chiffres.
 					valides.append(dict(portee=portee, nombres=set(), mentions={preuve["sigle"].upper()}))
 				else:
-					valides.append(_donnee(portee, preuve["intitule"] + "\n" + (preuve["texte"] or ""), consigne=True))
+					valides.append(_donnee(portee, preuve["intitule"] + "\n" + (preuve["texte"] or ""), consigne=True, codes=codes))
 			else:
 				erreurs.append(constat("confirmation_perimee", endroit, cle,
 					"La confirmation portait sur « " + (preuve["texte"] or preuve["intitule"])[:300] + " ».",
@@ -241,7 +260,7 @@ def _presentation(contenu, ctx, pages):
 			"Validez d’abord la fiche du produit puis actualisez la variante.")
 
 
-def _pages(ctx, references, cache):
+def _pages(ctx, references, cache, codes):
 	"""Texte natif des seules pages citées. Cache borné à l’appel, partagé entre variantes."""
 	import pymupdf
 	from . import contexte as C
@@ -269,15 +288,15 @@ def _pages(ctx, references, cache):
 					for ref, n in absentes.items():
 						if n in selection:
 							texte = pdf[n].get_text("text", sort=True).strip()
-							cache[cle, ref] = _donnee(src.get("article") or ctx["article"]["name"], texte)
+							cache[cle, ref] = texte
 			except (ValueError, RuntimeError, OSError, frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError):
 				# Jamais de preuve par défaut en cas de fichier inaccessible, illisible ou hors sélection.
 				pass
 			for ref in absentes:
 				cache.setdefault((cle, ref), None)
 		for ref in cles:
-			if cache[cle, ref]:
-				resultat[ref] = cache[cle, ref]
+			if cache[cle, ref] is not None:
+				resultat[ref] = _donnee(src.get("article") or ctx["article"]["name"], cache[cle, ref], codes=codes)
 	return resultat
 
 
@@ -344,7 +363,8 @@ def recalculer(v, pages=None):
 	contenu = S.normaliser(json.loads(v.contenu_json), ctx)
 	if genre == S.TYPES[1]:
 		service.verifier_images(contenu, ctx, manuel=True)
-	return examiner(contenu, ctx, d.get("consignes_variantes"), pages, trace.get("justifications"), type_document=genre, dossier=d.name)
+	return examiner(contenu, ctx, d.get("consignes_variantes"), pages, trace.get("justifications"),
+		type_document=genre, dossier=d.name, document=v.name)
 
 
 def verifier(contenu, ctx, consignes_variantes="", pages=None):
@@ -352,10 +372,11 @@ def verifier(contenu, ctx, consignes_variantes="", pages=None):
 
 
 def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=None, cache=None,
-		type_document=V.GENRE, dossier=None):
+		type_document=V.GENRE, dossier=None, document=None):
 	from . import illustrations as I
 
-	preuves = donnees(ctx, consignes_variantes)
+	codes = I.identifiants(ctx, dossier, document)
+	preuves = donnees(ctx, consignes_variantes, codes)
 	justifications = _justifications([] if justifications is None else justifications)
 	champs = list(_champs(contenu, ctx))
 	portees = {endroit: portee for endroit, _, portee, _ in champs}
@@ -372,7 +393,7 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 			preuves[gamme.CALCUL] = dict(portee=ctx["article"]["name"], texte="", lisible=True,
 				nombres=calcul, mentions=set())
 	confirmations = _confirmations(dossier, refs)
-	preuves.update(_pages(ctx, refs, cache if cache is not None else {}))
+	preuves.update(_pages(ctx, refs, cache if cache is not None else {}, codes))
 	ouverts = list(_presentation(contenu, ctx, pages))
 	if S.verifier_type(type_document) == S.TYPES[1]:
 		from . import manuel_agent
@@ -380,10 +401,11 @@ def examiner(contenu, ctx, consignes_variantes="", pages=None, justifications=No
 		ouverts.extend(manuel_agent.controles(contenu, ctx, preuves))
 	for endroit, texte, portee, source in champs:
 		sources, erreurs = _sources(endroit, source, portee, ctx["article"]["name"], preuves,
-			F.ligne(contenu, endroit), confirmations)
+			F.ligne(contenu, endroit), confirmations, codes)
 		ouverts.extend(erreurs)
 		connus = set().union(*(p["nombres"] for p in sources))
-		for n in nombres_absents([unicodedata.normalize("NFKC", texte).replace("−", "-")], connus):
+		cites = set().union(*(p.get("references", ()) for p in sources))
+		for n in nombres_absents([texte], connus, codes, cites):
 			scan = next((e["valeur"] for e in erreurs if e["code"] == "source_scannee"), None)
 			solution = (f"Demandez à l’entreprise de confirmer {I.formater(n)} de {scan} dans les consignes écrites."
 				if scan else CITER)

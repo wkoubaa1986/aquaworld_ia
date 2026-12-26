@@ -9,8 +9,11 @@ générée ne porte ni chiffre ni texte : les libellés vont dans la légende, t
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import re
+import unicodedata
+from urllib.parse import unquote
 
 import frappe
 
@@ -19,15 +22,11 @@ from aquaworld_ia.documents_produit.traitement import REGLES_COMMUNES, fonctionn
 from aquaworld_ia.ia import journal
 from aquaworld_ia.ia.chat import chat_json
 
-NOMBRE = re.compile(r"[+-]?\d+(?:[  \xa0]\d{3})*(?:[.,]\d+)?")
+NOMBRE = re.compile(r"(?:(?<!\w)[+-])?\d+(?:[  \xa0]\d{3})*(?:[.,]\d+)?")
 # Retirer les identifiants des affirmations ET des preuves. Ne pas englober 75GPD, 5-10 bar ou 1/4".
 _FICHIER = re.compile(
 	r'(?:«[^«»\n]+|"[^"\n]+|(?<![\w./-])[\w./-]+)\.(?:pdf|jpe?g|png|webp|gif|svg|tiff?|xlsx?|docx?|pptx?|csv|zip|dxf|dwg|step|stp)\b',
 	re.I,
-)
-_REFERENCE = re.compile(
-	r"(?<![\w.-])(?!(?:ISO|NSF)\d)(?:[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)+|[A-Z]+\d+[A-Z0-9]*"
-	r"|\d{4}-\d{2,3}(?:GPD)?)(?![\w-])"
 )
 _RANG = re.compile(r"\b[ée]tape\s+(?:n[°ºo]\s*)?\d{1,3}\b(?=\s*(?:[:.)–—-](?!\d)|$))", re.I | re.M)
 FORMATS = {"carre": "1024x1024", "paysage": "1536x1024", "portrait": "1024x1536"}
@@ -39,12 +38,81 @@ REGLE_NOMBRES = ("Chaque nombre que tu écris est recopié tel quel depuis la ru
 
 # ---- nombres connus : pur, testé ----------------------------------------------------------------------------
 
-def _nombres(texte):
+def identifiants(ctx, dossier=None, document=None):
+	"""Codes effectivement présents dans le contexte ou la requête, sans consulter le site."""
+	valeurs = set()
+
+	def ajouter(valeur):
+		if isinstance(valeur, str) and valeur.strip():
+			valeurs.add(unicodedata.normalize("NFKC", valeur.strip()))
+
+	def article(a):
+		if not isinstance(a, dict):
+			ajouter(a)
+			return
+		for champ in ("name", "item_code", "reference", "supplier_part_no", "manufacturer_part_no",
+				"default_manufacturer_part_no", "reference_fournisseur", "reference_fabricant",
+				"ref_fournisseur", "ref_fabricant", "code_fournisseur", "code_fabricant"):
+			ajouter(a.get(champ))
+		for fournisseur in a.get("supplier_items") or []:
+			ajouter(fournisseur.get("supplier_part_no"))
+
+	ajouter(dossier)
+	ajouter(document)
+	if not isinstance(ctx, dict):
+		return frozenset(valeurs)
+	if isinstance(ctx.get("contexte"), dict):
+		valeurs.update(identifiants(ctx["contexte"]))
+	# Dans les requêtes de rédaction, « document » peut aussi contenir du texte libre.
+	for champ, prefixe in (("dossier", "DPR-"), ("document", "DOC-P-")):
+		valeur = ctx.get(champ)
+		if isinstance(valeur, str) and valeur.startswith(prefixe) and not re.search(r"\s", valeur):
+			ajouter(valeur)
+	for champ in ("source_fr", "version_mere"):
+		ajouter(ctx.get(champ))
+	ajouter((ctx.get("fiche_variante") or {}).get("mere"))
+	article(ctx.get("article"))
+	article(ctx.get("variante"))
+	if isinstance(ctx.get("gamme"), dict):
+		article(ctx["gamme"].get("article"))
+	for a in ctx.get("variantes") or []:
+		article(a)
+	for champ in ("sources", "images", "photos", "preuves"):
+		for src in ctx.get(champ) or []:
+			if not isinstance(src, dict):
+				continue
+			ajouter(src.get("nom"))
+			for k in ("fichier", "image"):
+				if isinstance(src.get(k), str):
+					ajouter(unquote(src[k].rsplit("/", 1)[-1]))
+	return frozenset(valeurs)
+
+
+@lru_cache(maxsize=32)
+def _motif_codes(codes):
+	# Un code court ne doit pas masquer une partie d’un autre modèle.
+	mots = [re.escape(code) for code in sorted(codes, key=len, reverse=True) if re.search(r"\d", code)]
+	if mots:
+		return re.compile(r"(?<![\w-])(?:" + "|".join(mots) + r")(?![\w-])", re.I)
+
+
+def sans_identifiants(texte, codes=frozenset()):
 	from .variantes import NUMERO_DE_LISTE
 
-	texte = _FICHIER.sub(" ", str(texte or ""))
-	texte = _RANG.sub(" ", NUMERO_DE_LISTE.sub("", texte))
-	for m in NOMBRE.findall(_REFERENCE.sub(" ", texte)):
+	texte = unicodedata.normalize("NFKC", str(texte or "")).replace("−", "-")
+	if codes and (motif := _motif_codes(codes)):
+		texte = motif.sub(" ", texte)
+	texte = _FICHIER.sub(" ", texte)
+	return _RANG.sub(" ", NUMERO_DE_LISTE.sub("", texte))
+
+
+def _nombres(texte, codes=frozenset()):
+	return valeurs_numeriques(sans_identifiants(texte, codes))
+
+
+def valeurs_numeriques(texte):
+	"""Lire le texte après retrait des codes et, dans une affirmation, des références déjà citées."""
+	for m in NOMBRE.findall(texte):
 		try:
 			yield S.nombre(m)
 		except ValueError:
@@ -66,8 +134,9 @@ def _textes(valeur):
 def corpus_nombres(contenu, ctx, instruction=""):
 	"""L'ensemble des nombres connus : document à l'écran, contexte (sans en-tête ni mise en page), instruction."""
 	connus = set()
+	codes = identifiants(ctx if ctx is not None else contenu)
 	for t in _textes([contenu, {k: v for k, v in (ctx or {}).items() if k not in CLES_HORS_PROMPT}, instruction]):
-		connus.update(_nombres(t))
+		connus.update(_nombres(t, codes))
 	return connus
 
 
@@ -80,8 +149,9 @@ def nombres_inconnus(valeurs, connus):
 	return manquants
 
 
-def nombres_du_tableau(tableau):
-	return [n for ligne in tableau for c in ligne for n in _nombres(c)]
+def nombres_du_tableau(tableau, ctx=None):
+	codes = identifiants(ctx)
+	return [n for ligne in tableau for c in ligne for n in _nombres(c, codes)]
 
 
 def formater(n):
@@ -187,7 +257,7 @@ def tableau_ia(d, genre, ctx, contenu, index, instruction):
 	if not isinstance(data, dict) or not data.get("tableau"):
 		raise ValueError("L’IA n’a pas renvoyé de tableau. Reformulez l’instruction.")
 	tableau = S.rubrique({"titre": s["titre"], "tableau": data["tableau"]}, lambda v: v or "")["tableau"]
-	_refuser_inconnus(nombres_du_tableau(tableau), contenu, ctx, instruction, "tableau")
+	_refuser_inconnus(nombres_du_tableau(tableau, ctx), contenu, ctx, instruction, "tableau")
 	return {"tableau": tableau, "points_a_verifier": _points(data)}
 
 

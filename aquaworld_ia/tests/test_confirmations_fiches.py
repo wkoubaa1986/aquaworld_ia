@@ -253,3 +253,16 @@ class TestConfirmations(unittest.TestCase):
 			sections=[dict(titre="Filtration", texte="CE", source="Article M")]), self.ctx)
 		points = F.propositions(self.v, c, K.verifier(c, self.ctx))
 		self.assertEqual([p["endroit"] for p in points], ["sections.0"])
+
+	def test_suppression_uniquement_avec_le_dossier(self):
+		from aquaworld_ia import hooks
+		from aquaworld_ia.aquaworld_ia.doctype.dossier_produit.dossier_produit import DossierProduit
+		from aquaworld_ia.aquaworld_ia.doctype.confirmation_fiche_produit.confirmation_fiche_produit import ConfirmationFicheProduit
+
+		self.assertIn(F.TABLE, hooks.ignore_links_on_delete)
+		with patch.object(frappe, "db", Mock()):
+			with self.assertRaises(frappe.PermissionError):
+				ConfirmationFicheProduit.on_trash(self.preuve)
+			frappe.db.delete.assert_not_called()
+			DossierProduit.after_delete(frappe._dict(name="D"))
+			frappe.db.delete.assert_called_once_with(F.TABLE, {"dossier": "D"})

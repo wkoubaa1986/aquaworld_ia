@@ -894,6 +894,7 @@ l’auteur et la date restent « inconnu (avant le suivi) ». Une simple saisie 
 Ouvrez **Confirmations du dossier** sous les contrôles pour relire les lignes en vigueur et remplacées,
 leur texte, le document, la portée, la personne ou le compte, la date, l’origine et la justification.
 Le commentaire de validation indique le nombre de lignes confirmées et les origines, sans citer les paroles.
+Les confirmations ne se suppriment pas isolément. La suppression du dossier emporte son journal.
 
 Dans le circuit direct, demandez à l’agent de vous présenter les lignes et les valeurs avant de répondre.
 Il peut consigner votre réponse exacte avec `confirmer_fiche` pour ces seules lignes, sur le dernier
@@ -927,8 +928,11 @@ Dans « Gamme et configurations », le serveur accepte le nombre de variantes, l
 axe et les bornes des attributs numériques calculés par `dossier_redaction.gamme`. Par exemple, il relève
 le minimum et le maximum des étapes dans les configurations. Pour employer ces chiffres dans une rubrique
 ou une caractéristique, citer `Calcul ERPNext`. Une valeur saisie dans le tableau de la fiche ne modifie
-aucun calcul. Les numéros de liste ou d’étape, références et noms de fichiers ne fournissent aucune
-valeur technique. Dans « Étape 3 — prévoir 5 étapes », il faut toujours justifier 5.
+aucun calcul. Les numéros de liste ou d’étape et les noms de fichiers ne fournissent aucune valeur technique.
+Le serveur reconnaît les références par les codes du dossier, des articles, des fournisseurs et des fabricants
+présents dans les données. Il les écarte aussi des preuves. Les autres nombres restent contrôlés, y compris
+dans « IP65 » ou « AC220V ». Un article indiquant « AC220V » peut justifier « 220 V ».
+Dans « Étape 3 — prévoir 5 étapes », il faut toujours justifier 5.
 
 Indiquer dans `source` la référence exacte, par exemple `Article F-B`, `S1 p.3`, `Consignes` ou
 `Consignes variantes`. Séparer plusieurs sources par un point-virgule. Utiliser uniquement des consignes

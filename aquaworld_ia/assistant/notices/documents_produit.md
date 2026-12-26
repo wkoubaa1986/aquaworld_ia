@@ -44,4 +44,4 @@ MCP Articles direct si activé, hors session sur article publié. dossier_redact
 Dernier brouillon français enregistré, **Confirmer cette ligne** avec justification et historique. Vérifier texte et portée. Compte personnel avec droit d’écriture du dossier. Pour chaque sigle, distinguer produit complet, composant nommé et simple définition. Ni photo ni consigne ne prouvent une conformité.
 - **Confirmations du dossier** montre aussi les réponses citées par l’agent MCP Articles. La personne confirme les lignes et valeurs présentées via confirmer_fiche.
 
-La gamme justifie ses décomptes et bornes calculés. Ailleurs, citer Calcul ERPNext sur la ligne. Les références et numéros de liste ou d’étape ne prouvent aucun chiffre.
+La gamme justifie ses décomptes et bornes calculés. Ailleurs, citer Calcul ERPNext sur la ligne. Les codes connus et rangs ne prouvent aucun chiffre. Contrôler aussi IP65 et DC24V.

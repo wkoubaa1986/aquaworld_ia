@@ -69,7 +69,7 @@ def _points_gamme(texte_gamme, requete):
 	from aquaworld_ia.documents_produit import illustrations as I
 	from aquaworld_ia.documents_produit.variantes import nombres_connus
 
-	inconnus = G.nombres_a_confirmer(texte_gamme, nombres_connus(requete))
+	inconnus = G.nombres_a_confirmer(texte_gamme, nombres_connus(requete), I.identifiants(requete))
 	if not inconnus:
 		return []
 	return ["Nombres de « Gamme et configurations » absents des données, à confirmer : " + ", ".join(I.formater(n) for n in inconnus[:20])]
@@ -107,7 +107,8 @@ def traiter_point(d, genre, ctx, contenu, point, information, destination=None):
 	from aquaworld_ia.documents_produit import illustrations as I
 	from aquaworld_ia.documents_produit.variantes import nombres_connus
 
-	inconnus = I.nombres_inconnus([n for t in textes for n in I._nombres(t)], nombres_connus(user))
+	codes = I.identifiants(user)
+	inconnus = I.nombres_inconnus([n for t in textes for n in I._nombres(t, codes)], nombres_connus(user))
 	if inconnus:
 		restes.append("Nombres écrits par l’IA absents de votre information et du document, à confirmer : " + ", ".join(I.formater(n) for n in inconnus[:20]))
 	P.marquer_traite(nouveau, point, action, information)
@@ -150,7 +151,8 @@ def completer_caracteristiques(d, genre, ctx, contenu, information=""):
 	restes += ["Source à confirmer : " + nouveau["caracteristiques"][c["index"]]["nom"][:200]
 		for c in changements if nouveau["caracteristiques"][c["index"]].get("source") == "Source à confirmer"]
 	# Un nombre écrit par l'IA doit venir du texte collé, du document ou des sources : sinon, un point à vérifier.
-	inconnus = I.nombres_inconnus([n for t in textes for n in I._nombres(t)], nombres_connus(user))
+	codes = I.identifiants(user)
+	inconnus = I.nombres_inconnus([n for t in textes for n in I._nombres(t, codes)], nombres_connus(user))
 	if inconnus:
 		restes.append("Nombres écrits par l’IA dans les caractéristiques, absents de votre texte et des sources, à confirmer : "
 			+ ", ".join(I.formater(n) for n in inconnus[:20]))

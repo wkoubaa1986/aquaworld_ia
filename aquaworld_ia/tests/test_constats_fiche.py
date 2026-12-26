@@ -138,12 +138,47 @@ class TestConstats(unittest.TestCase):
 		self.assertFalse(K.examiner(c, self.ctx, justifications=[j])["leves"])
 
 	def test_references_fichiers_et_rangs_ne_sont_ni_valeurs_ni_preuves(self):
-		for t in ("AP-M-AJ-8-MAUA-SM", "3012-400", "PFC-1812-75G", "ABC123", "PJ_2026-03.pdf",
+		for t in ("PJ_2026-03.pdf",
 				"« Vue de la pompe 2026 03.jpg »", "Étape 3 : rincer", "3.", "31) Laver", "étape n° 4"):
 			with self.subTest(t=t):
 				self.assertFalse(K.nombres(t))
 		self.assertEqual(K.nombres("Étape 3 : 5 étapes à 14 bar.\n2) -6,5 °C et 75GPD. 1/4"), {5, 14, -6.5, 75, 1, 4})
 		self.assertEqual(K.nombres("1 234,5 L, 3.2 G, 125 mm, 24V, 350–500 W"), {1234.5, 3.2, 125, 24, 350, 500})
+		self.ctx["variantes"].append(dict(name="AP-M-AJ-8-MAUA-SM", item_name="Filtre", attributs=[]))
 		self.ctx["article"]["description"] = "Pompe-001.jpg et AP-M-AJ-8-MAUA-SM"
+		self.assertFalse(self.verifier(dict(self.ligne, texte="Article AP-M-AJ-8-MAUA-SM")))
 		self.assertEqual(self.verifier(dict(self.ligne, texte="Étape 3 : 8 étapes")),
 			{("nombre_absent", "sections.0", "8")})
+
+	def test_les_references_inconnues_restent_controlees(self):
+		for t, attendus in (("ABC123", {123}), ("PFC-1812-75G", {1812, 75}), ("3012-400", {3012, 400}),
+				("Moteur DC24V", {24}), ("Alimentation AC220V 50Hz", {220, 50}), ("Indice IP65", {65}),
+				("Raccords PN16 DN20", {16, 20}), ("Lampe UV254 de 11W", {254, 11}),
+				("Membrane 1812-75GPD", {1812, 75}), ("Débit 2000-250 L/h", {2000, 250}),
+				("Filtre PP5 puis GAC10", {5, 10})):
+			with self.subTest(t=t):
+				self.assertEqual(K.nombres(t), attendus)
+				self.ctx["article"]["description"] = ""
+				self.assertEqual({int(p[2]) for p in self.verifier(dict(self.ligne, texte=t))}, attendus)
+				self.ctx["article"]["description"] = t.lower()
+				self.assertFalse(self.verifier(dict(self.ligne, texte=t)))
+		self.ctx["article"]["description"] = "AC220V IP65"
+		self.assertFalse(self.verifier(dict(self.ligne, texte="220 V")))
+		self.assertEqual(self.verifier(dict(self.ligne, texte="IP68")), {("nombre_absent", "sections.0", "68")})
+		for valeur in ("IP650", "IP65.jpg", "IP65 photo 2026.pdf"):
+			self.ctx["article"]["description"] = "« " + valeur + " »"
+			self.assertTrue(self.verifier(dict(self.ligne, texte="IP65")))
+		self.ctx["variantes"][0]["description"] = "IP65"
+		self.assertTrue(self.verifier(dict(self.ligne, texte="IP65", source="Article A", article="AB")))
+
+	def test_identifiants_des_donnees_uniquement_et_des_deux_cotes(self):
+		self.ctx["article"].update(supplier_part_no="ABC123", manufacturer_part_no="PFC-1812-75G")
+		self.ctx["sources"] = [dict(nom="Source 312 version 4.abc", fichier="/files/a.abc")]
+		self.ctx.update(dossier="DPR-2026-00015", document="DOC-P-2026-00013")
+		texte = "ABC123 PFC-1812-75G DPR-2026-00015 DOC-P-2026-00013 Source 312 version 4.abc"
+		self.assertFalse(self.verifier(dict(self.ligne, texte=texte)))
+		self.ctx["article"]["description"] = texte
+		self.assertFalse(K.donnees(self.ctx)["Article M"]["nombres"])
+		self.assertTrue(self.verifier(dict(self.ligne, texte="75 GPD")))
+		self.assertTrue(self.verifier(dict(self.ligne, texte="DOC-P-2026-00014")))
+		self.assertTrue(self.verifier(dict(self.ligne, texte="ABC1234")))

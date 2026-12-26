@@ -24,6 +24,13 @@ def _contenu():
 
 
 class TestNombresConnus(unittest.TestCase):
+	def test_identifiant_connu_et_valeurs_accolees(self):
+		ctx = dict(article=dict(name="AP-M-AJ-8-MAUA-SM", description="Alimentation AC220V"))
+		self.assertEqual(I.corpus_nombres({}, ctx), {220})
+		self.assertEqual(I.nombres_du_tableau([["AP-M-AJ-8-MAUA-SM", "IP65"]], ctx), [65])
+		self.assertEqual(list(I._nombres("DC24V IP65 -5 °C")), [24, 65, -5])
+
+
 	def test_corpus_et_inconnus(self):
 		ctx, c = _contenu()
 		connus = I.corpus_nombres(c, ctx, "ajoute 7 étages à 130,5 GPD")

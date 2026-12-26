@@ -232,6 +232,13 @@ class TestDerivation(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			V.specificites_depuis_reponse({"resume": "", "caracteristiques": []}, requete, self.info, self.photos)
 
+	def test_references_de_la_requete_et_tension(self):
+		requete = dict(variante=dict(reference="AP-M-AJ-8-MAUA-SM", description="Alimentation AC220V"),
+			gamme=dict(article="F-45"))
+		self.assertEqual(V.nombres_connus(requete), {220})
+		spec = V.specificites_depuis_reponse(dict(resume="F-45 ou AP-M-AJ-8-MAUA-SM, 220 V"), requete, self.info, [])
+		self.assertFalse(spec["points_a_verifier"])
+
 	def test_mention_de_conformite_lue_sur_une_photo(self):
 		observations = {**self.observations, "e-face": O.normaliser({"vue": "face", "textes_lus": ["CE", "ecoPurium"]})}
 		requete = V.requete_specificites(self.ctx_mere, self.mere, self.info, self.photos, observations)

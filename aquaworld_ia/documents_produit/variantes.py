@@ -225,7 +225,7 @@ def normaliser_specificites(data, article, photos, attributs=(), rubriques=(), c
 		"retirees": retirees, "points_a_verifier": list(dict.fromkeys(points)), "points_resolus": resolus}
 
 
-def verifier_nombres(spec, connus, strict=False):
+def verifier_nombres(spec, connus, strict=False, codes=frozenset()):
 	"""Chaque nombre des spécificités doit exister dans les données fournies à l'IA (article, variante, observations,
 	fiche du produit, consignes). Avec un modèle, refuser la réponse. Sinon un point bloque la validation."""
 	from aquaworld_ia.documents_produit import illustrations as I
@@ -237,7 +237,7 @@ def verifier_nombres(spec, connus, strict=False):
 		textes += [c.get("unite", "") for c in spec["caracteristiques"]]
 	from . import constats
 
-	inconnus = constats.nombres_absents(textes, connus)
+	inconnus = constats.nombres_absents(textes, connus, codes)
 	if inconnus and strict:
 		raise ValueError("Nombre absent des données de cette variante : " + ", ".join(I.formater(n) for n in inconnus[:20]))
 	if inconnus:
@@ -511,7 +511,9 @@ def nombres_connus(requete):
 		connus.update(NOMBRES_EN_LETTRES[m] for m in re.findall(r"[a-zà-ÿ]+", t.lower()) if m in NOMBRES_EN_LETTRES)
 	# Un décompte annoncé par la configuration (« 7 Stages ») admet ses rangs : « étape n° 6 » n'est pas une valeur inventée.
 	variante = requete.get("variante") if isinstance(requete, dict) else None
-	rangs = [n for a in (variante or {}).get("attributs", []) for n in I._nombres(a.get("valeur", "")) if isinstance(n, int) and 1 < n <= 20]
+	codes = I.identifiants(requete)
+	rangs = [n for a in (variante or {}).get("attributs", []) for n in I._nombres(a.get("valeur", ""), codes)
+		if isinstance(n, int) and 1 < n <= 20]
 	if rangs:
 		connus.update(range(1, max(rangs) + 1))
 	return connus
@@ -548,7 +550,11 @@ def specificites_depuis_reponse(data, requete, info, photos, marques_connues=())
 		spec.update(titre_et_legendes(data, requete, info, photos, marques_connues))
 	if not spec["resume"] and not spec["sections"]:
 		raise ValueError("L’IA n’a rien rédigé pour cette variante.")
-	return verifier_mentions(verifier_nombres(spec, nombres_connus(requete), strict=bool(requete.get("variante_modele"))), requete)
+	from . import illustrations as I
+
+	spec = verifier_nombres(spec, nombres_connus(requete), strict=bool(requete.get("variante_modele")),
+		codes=I.identifiants(requete))
+	return verifier_mentions(spec, requete)
 
 
 # ---- état du dossier et lot : avec le site ------------------------------------------------------------------

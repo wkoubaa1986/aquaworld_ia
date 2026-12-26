@@ -76,9 +76,9 @@ def axes(variantes):
 	return resultat
 
 
-def nombres_a_confirmer(texte, connus):
+def nombres_a_confirmer(texte, connus, codes=frozenset()):
 	"""Les nombres du texte absents de `connus` (données fournies à l'IA) -> liste, dans l'ordre. `connus` vient de
 	variantes.nombres_connus : chiffres et nombres écrits en lettres."""
 	from aquaworld_ia.documents_produit import illustrations as I
 
-	return I.nombres_inconnus(I._nombres(texte or ""), connus)
+	return I.nombres_inconnus(I._nombres(texte or "", codes), connus)

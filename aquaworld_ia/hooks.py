@@ -46,3 +46,6 @@ permission_query_conditions = {
     "Dossier Produit": "aquaworld_ia.documents_produit.permissions.dossier_query",
     "Document Produit": "aquaworld_ia.documents_produit.permissions.document_query",
 }
+
+# Journal dépendant du dossier, supprimé par DossierProduit.after_delete une fois les autres liens vérifiés.
+ignore_links_on_delete = ["Confirmation Fiche Produit"]
