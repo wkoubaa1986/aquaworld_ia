@@ -211,6 +211,7 @@ def conformite(f, contenu, ctx, pages, langue="fr", rtl=False, *, verifier_pages
 	ecarts = []
 	sections = contenu.get("sections", [])
 	if f["plan"] and langue == "fr":
+		sections = V.sans_specificites(sections, ctx)
 		ecarts.extend(PL.points(sections, f["plan"]))
 		if PL.ordonner(sections, f["plan"])[0] != sections:
 			ecarts.append("Respectez les titres et l’ordre des rubriques du format.")

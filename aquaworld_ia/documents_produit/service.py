@@ -319,7 +319,9 @@ def charger(name):
 				)
 	return {
 		"dossier": d.as_dict(),
-		"formats": formats.catalogue() if frappe.has_permission(formats.DOCTYPE, "read") else [],
+		# Copie de travail ouverte avant l'arrivée des formats (Sessions Articles) : elle tourne avec ce code, sans la table.
+		"formats": formats.catalogue() if frappe.db.exists("DocType", formats.DOCTYPE)
+			and frappe.has_permission(formats.DOCTYPE, "read") else [],
 		"format_applique": formats.diagnostic(d),
 		"contexte": ctx,
 		"variantes": C.variantes_disponibles(d.article),

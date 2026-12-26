@@ -95,6 +95,8 @@ class TestValidation(unittest.TestCase):
 			A.valider("F", "a" * 64)
 		A.latex.save_file.assert_not_called()
 		droit.side_effect = None
+		self.enterContext(patch.object(A.gamme_agent, "oublier"))
 		self.assertTrue(A.valider("F", "a" * 64)["joint"])
 		V.joindre_pdf_article.assert_called_once_with(self.v)
+		A.gamme_agent.oublier.assert_called_once_with("D", "V")
 		droit.assert_called_with("write")

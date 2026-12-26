@@ -38,6 +38,15 @@ def fichier_lisible(url, *, silencieux=False):
 		frappe.flags.mute_messages = muet_avant
 
 
+def produit_ici(url):
+	"""Un PDF composé par cette application (brouillon ou validé, pièce de l'article comprise) : il répète ce que l'agent a
+	écrit, il ne prouve rien. Reconnu par son lien, son rattachement ou son contenu, même renommé et renvoyé."""
+	if frappe.db.exists(DOCUMENT, {"pdf": url}) or frappe.db.exists("File", {"file_url": url, "attached_to_doctype": DOCUMENT}):
+		return True
+	empreintes = [h for h in frappe.get_all("File", filters={"file_url": url}, pluck="content_hash") if h]
+	return bool(empreintes and frappe.db.exists("File", {"content_hash": ["in", empreintes], "attached_to_doctype": DOCUMENT}))
+
+
 def lisible_par_rattachement(doc, user=None):
 	"""Un fichier que l'utilisateur ne possède pas mais qu'il peut déjà obtenir par son lien (16/11/2026 : sur un site
 	où les droits de File sont « lecture si propriétaire », un employé n'ouvrait aucun dossier produit qu'il n'avait

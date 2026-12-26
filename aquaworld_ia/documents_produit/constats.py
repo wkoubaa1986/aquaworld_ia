@@ -101,6 +101,9 @@ def _sources(endroit, source, portee, parent, preuves):
 		elif not portee_admise(p["portee"], parent, portee):
 			erreurs.append(constat("portee_source", endroit, cle, f"Cette source ne justifie que {p['portee']}.",
 				"Corrigez la portée ou choisissez une source applicable à cet article."))
+		elif p.get("interne"):
+			erreurs.append(constat("source_interne", endroit, cle, "Ce PDF est une fiche composée ici : il ne prouve rien.",
+				"Citez l’article, une page du fournisseur ou une consigne écrite de l’entreprise."))
 		elif not p["lisible"]:
 			erreurs.append(constat("source_scannee", endroit, cle, "Page sans texte relisible par le serveur.",
 				f"Demandez à l’entreprise de confirmer par écrit la valeur et la page {cle} dans les consignes, puis citez Consignes."))
@@ -115,6 +118,7 @@ def _presentation(contenu, ctx, pages):
 		yield constat("fiche_vide", "sections", "", "Aucune rubrique ni caractéristique.",
 			"Renseignez au moins une rubrique ou une caractéristique documentée.")
 	if plan:
+		sections = V.sans_specificites(sections, ctx)
 		for erreur in PL.points(sections, plan):
 			raison = erreur.split(". ")[0]
 			yield constat("plan", "sections", raison.partition(" : ")[2], raison, "Suivez le plan du dossier.")
@@ -149,6 +153,9 @@ def _pages(ctx, references, cache):
 		if not cles:
 			continue
 		fichier = src["fichier"]
+		if C.produit_ici(fichier):
+			resultat.update({ref: dict(_donnee(src.get("article") or ctx["article"]["name"], ""), interne=True) for ref in cles})
+			continue
 		cle = (fichier, src.get("pages"), src.get("hash"), src.get("article"))
 		absentes = {ref: n for ref, n in cles.items() if (cle, ref) not in cache}
 		if absentes:

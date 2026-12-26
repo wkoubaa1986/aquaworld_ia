@@ -22,7 +22,13 @@ def memoriser(dossier, code, avant, resultat):
 		valeur = {"document": avant.name if avant else None, "raison": resultat["erreur"]}
 		frappe.db.after_commit.add(lambda: frappe.cache.set_value(cle, valeur, expires_in_sec=604800))
 	else:
-		frappe.db.after_commit.add(lambda: frappe.cache.delete_value(cle))
+		oublier(dossier, code)
+
+
+def oublier(dossier, code):
+	"""La variante est enregistrée ou validée : le refus d’un essai d’avant (deux envois en même temps) n’a plus d’objet."""
+	cle = _cle(dossier, code)
+	frappe.db.after_commit.add(lambda: frappe.cache.delete_value(cle))
 
 
 def comparer(contenus, infos):

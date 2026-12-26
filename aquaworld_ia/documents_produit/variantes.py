@@ -72,6 +72,11 @@ NOMBRES_EN_LETTRES = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "ci
 
 # ---- dérivation : pur, testé --------------------------------------------------------------------------------
 
+def sans_specificites(sections, ctx):
+	"""Les rubriques à comparer au plan : celle que `deriver` place en tête d'une variante n'y figure jamais. PURE."""
+	return [s for s in sections if s.get("titre") != TITRE_SPECIFICITES] if ctx.get("variante") else sections
+
+
 def titre_variante(info, marque=""):
 	"""« Référence — nom de la variante — marque », comme la fiche du produit (demande 16/11/2026)."""
 	return S.titre_reference(info["name"], info.get("item_name") or "", marque or info.get("brand") or "")

@@ -11,6 +11,7 @@ class TestConstats(unittest.TestCase):
 				{"name": "AB", "item_name": "Vert", "attributs": [], "description": "72 W NSF"}],
 			"images": [], "sources": [], "consignes": "Capacité 120 L. CE"}
 		self.ligne = dict(titre="Usage", texte="Eau", source="Article M")
+		self.ici = self.enterContext(patch("aquaworld_ia.documents_produit.contexte.produit_ici", return_value=False))
 
 	def verifier(self, ligne=None, **champs):
 		c = S.normaliser(dict(titre="Filtre", sections=[self.ligne if ligne is None else ligne], **champs), self.ctx)
@@ -81,6 +82,30 @@ class TestConstats(unittest.TestCase):
 					{1: ["source_inconnue", "nombre_absent"], 2: [], 3: ["source_scannee", "nombre_absent"]}[page])
 				if page == 3:
 					self.assertIn("16 de S1 p.3", resultat[-1]["solution"])
+
+	def test_notre_propre_pdf_ne_prouve_rien(self):
+		"""Relecture du 26/12/2026 : le PDF d'un brouillon de l'agent, mis en source, levait « nombre absent »."""
+		self.ctx["sources"] = [{"fichier": "/private/files/fiche.pdf", "pages": "1", "article": ""}]
+		self.ici.return_value = True
+		c = S.normaliser(dict(titre="Filtre", sections=[dict(self.ligne, texte="11400 bar", source="S1 p.1")]), self.ctx)
+		j = dict(endroit="sections.0", valeur="11400", source="S1 p.1", raison="Vu dans la fiche")
+		with patch("aquaworld_ia.documents_produit.contexte.octets") as lire:
+			r = K.examiner(c, self.ctx, justifications=[j])
+			lire.assert_not_called()
+		self.assertEqual([p["code"] for p in r["constats"]], ["source_interne", "nombre_absent"])
+		self.assertFalse(r["leves"])
+
+	def test_rubrique_des_specificites_hors_du_plan(self):
+		"""La rubrique que le serveur ajoute lui-même à une variante n'est pas un écart au plan ; une autre, si."""
+		from aquaworld_ia.documents_produit import variantes as V
+
+		self.ctx["plan"] = plan.normaliser(["Usage"])
+		sections = [dict(self.ligne, titre=V.TITRE_SPECIFICITES), self.ligne]
+		codes = lambda s: {p["code"] for p in K.verifier(S.normaliser(dict(titre="Filtre", sections=s), self.ctx), self.ctx)}
+		self.assertIn("plan", codes(sections))                       # la fiche du produit
+		self.ctx["variante"] = "A"
+		self.assertFalse(codes(sections) & {"plan", "ordre_plan"})
+		self.assertIn("plan", codes([dict(self.ligne, titre="Intrus"), self.ligne]))
 
 	def test_justification_par_consigne_et_fausse_resolution(self):
 		c = S.normaliser(dict(titre="Filtre", sections=[dict(self.ligne, texte="120 L CE")],

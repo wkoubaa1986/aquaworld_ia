@@ -23,6 +23,7 @@ class TestManuel(unittest.TestCase):
 			(frappe, "session", frappe._dict(user="agent")), (frappe, "db", Mock()), (frappe, "get_doc", self.creer),
 			(frappe, "has_permission", Mock()), (frappe, "get_all", self.liste), (frappe, "get_list", Mock(return_value=[])),
 			(C, "article_lisible", Mock(return_value=self.a)), (C, "contexte", Mock(return_value=self.ctx)),
+			(C, "produit_ici", Mock(return_value=False)),
 			(service, "dossier", Mock(return_value=self.d)), (service, "categories_caracteristiques", Mock(return_value=[])),
 			(service, "document", lambda nom, *a: self.docs[nom]), (service, "presentation_actuelle", lambda ctx, *a: ctx),
 			(redaction, "ouvrir", Mock(return_value=(self.d, self.a))), (redaction.medias, "photos", lambda codes: {"PRO": []}),
