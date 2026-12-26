@@ -215,15 +215,23 @@ def _preparer(d, p, v, mere, choix, cache):
 	return r, (nouveau, ctx, liens)
 
 
-def synchroniser_variantes(code, variantes=None, domaines=None, appliquer=0):
-	choix = actualisation.selection(domaines, CHOIX)
-	d = actualisation.ouvrir(code, None, appliquer)
+def selection(d, variantes):
 	cochees = [r.article for r in d.variantes]
 	if variantes is None or variantes == []:
 		variantes = cochees
 	if (not isinstance(variantes, list) or not all(isinstance(a, str) and a for a in variantes)
 			or len(set(variantes)) != len(variantes) or len(variantes) > 250):
 		raise ValueError("Indiquez une liste de références distinctes du dossier.")
+	return variantes
+
+
+def synchroniser_variantes(code, variantes=None, domaines=None, appliquer=0):
+	d = actualisation.ouvrir(code, None, appliquer)
+	return synchroniser(d, selection(d, variantes), actualisation.selection(domaines, CHOIX), appliquer)
+
+
+def synchroniser(d, variantes, choix, appliquer, *, bilan=None):
+	cochees = {r.article for r in d.variantes}
 	m = V.derniere_validee(d.name)
 	if not m:
 		raise ValueError("Validez d’abord la fiche du produit.")
@@ -240,7 +248,7 @@ def synchroniser_variantes(code, variantes=None, domaines=None, appliquer=0):
 			if a not in fiches:
 				raise ValueError("Aucune fiche à reprendre. Rédigez la variante.")
 			v = service.document(fiches[a].name, "write" if appliquer else "read")
-			if appliquer:
+			if appliquer or bilan:
 				C.article_lisible(a).check_permission("write")
 			r, pret = _preparer(d, p, v, mere, choix, cache)
 			if pret and appliquer:
@@ -249,6 +257,8 @@ def synchroniser_variantes(code, variantes=None, domaines=None, appliquer=0):
 				r.update(document=nouv.name, numero=nouv.numero)
 				gamme_agent.oublier(d.name, a)
 			r["applique"] = bool(pret and appliquer)
+			if bilan:
+				bilan(r, v, pret, nouv if r["applique"] else None)
 			if r["classe"] == "specificites":
 				echecs.append(dict(code=a, raison=r["raison_actualisation"]))
 			else:

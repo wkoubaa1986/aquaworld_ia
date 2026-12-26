@@ -17,3 +17,4 @@ class DossierProduit(Document):
 		from aquaworld_ia.documents_produit.confirmations import TABLE
 
 		frappe.db.delete(TABLE, {"dossier": self.name})
+		frappe.db.delete("Rapport Lot Fiches", {"dossier": self.name})

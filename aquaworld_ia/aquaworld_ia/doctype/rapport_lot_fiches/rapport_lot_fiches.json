@@ -1,0 +1,21 @@
+{
+ "doctype": "DocType",
+ "name": "Rapport Lot Fiches",
+ "module": "Aquaworld IA",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "field_order": ["dossier", "cle", "jeton_lot", "rapport"],
+ "fields": [
+  {"fieldname":"dossier","fieldtype":"Data","label":"Dossier produit","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"cle","fieldtype":"Data","label":"Empreinte de la demande","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"jeton_lot","fieldtype":"Data","label":"Empreinte des aperçus","read_only":1,"search_index":1},
+  {"fieldname":"rapport","fieldtype":"Long Text","label":"Rapport","read_only":1}
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "creation": "2026-12-26 18:46:00.000000",
+ "modified": "2026-12-26 18:46:00.000000",
+ "owner": "Administrator",
+ "modified_by": "Administrator"
+}

@@ -40,3 +40,49 @@ class Actualiser(unittest.TestCase):
 		self.article.return_value.check_permission.side_effect = frappe.PermissionError()
 		with self.assertRaises(frappe.PermissionError):
 			L.actualiser_fiche(code="M", appliquer=1)
+
+
+class Synchroniser(unittest.TestCase):
+	def setUp(self):
+		from aquaworld_ia.tests import test_synchronisation_fiches as sync
+
+		self.t = sync.TestSynchronisation()
+		self.t.setUp()
+		self.addCleanup(self.t.doCleanups)
+		self.t.nouvelle()
+		self.commenter = self.enterContext(patch.object(L, "commenter"))
+		self.enterContext(patch.object(frappe, "session", frappe._dict(user="auteur")))
+		self.enterContext(patch.object(frappe, "get_doc", return_value=Mock(name="R")))
+		self.enterContext(patch.object(L.R, "conserver"))
+		self.enterContext(patch.object(L.constats, "recalculer", return_value={"constats": []}))
+
+	def test_simulation_sans_ecriture_rejeu_et_reprise(self):
+		r = L.synchroniser_variantes("M", [])
+		self.assertEqual(r["classes"], {"rattachement": 3})
+		self.assertEqual(r["suivant"], L.SYNC)
+		self.commenter.assert_not_called()
+		frappe.get_doc.assert_not_called()
+		with patch.object(L.Y.service, "nouvelle_version", side_effect=lambda *a, **kw:
+				self.t.creer(*a, **kw) if kw["variante"] != "B" else self.refuser()):
+			r = L.synchroniser_variantes(**r["suite"]["arguments"])
+		self.assertEqual(r["succes"], ["A", "C"])
+		self.assertEqual(r["echecs"][0]["code"], "B")
+		r = L.synchroniser_variantes("M", appliquer=1)
+		self.assertEqual(r["succes"], ["B"])
+		r = L.synchroniser_variantes("M", appliquer=1)
+		self.assertEqual(r["classes"], {"a_jour": 3})
+		self.assertEqual(r["suivant"], "valider_fiches_lot")
+		self.assertEqual(r["suite"]["arguments"]["toutes"], 1)
+
+	def refuser(self):
+		raise frappe.PermissionError()
+
+	def test_file_longue_et_verrou(self):
+		with patch.object(L, "SEUIL_SYNC", 2), patch.object(L.service, "programmer", return_value="token") as file:
+			r = L.synchroniser_variantes("M", appliquer=1)
+			self.assertEqual(r["suivant"], "suivre_lot_fiches")
+			file.assert_called_once()
+			self.commenter.assert_not_called()
+		with patch.object(L.R, "occupe", return_value=True), patch.object(L.R, "dernier", return_value=None):
+			with self.assertRaisesRegex(ValueError, "traitement"):
+				L.synchroniser_variantes("M", appliquer=1)

@@ -1105,6 +1105,20 @@ def lancer(name, action, document_name=None, langue=None, libelle=None, rtl=0, a
 			document_name = v.name
 	if action in ("fiche", "manuel", "les_deux", "traduire", "photos", "variantes"):
 		journal.verifier_plafond()
+	token = programmer(d, "aquaworld_ia.documents_produit.traitement.executer",
+		action=action,
+		document_name=document_name,
+		langue=langue,
+		libelle=libelle,
+		rtl=cint(rtl),
+		articles=articles if lot else None,
+		forcer=cint(forcer),
+	)
+	return {"token": token}
+
+
+def programmer(d, methode, **options):
+	"""Traitement natif ou lot MCP, sur le même dossier déjà verrouillé et libre."""
 	token = frappe.generate_hash(length=20)
 	d.etat_traitement = "En attente"
 	d.progression = 0
@@ -1113,24 +1127,9 @@ def lancer(name, action, document_name=None, langue=None, libelle=None, rtl=0, a
 	d.debut_traitement = now_datetime()
 	d.utilisateur_traitement = frappe.session.user
 	d.save()
-	frappe.enqueue(
-		"aquaworld_ia.documents_produit.traitement.executer",
-		queue="long",
-		timeout=3600,
-		enqueue_after_commit=True,
-		job_id="documents-produit-" + token,
-		name=name,
-		token=token,
-		action=action,
-		document_name=document_name,
-		langue=langue,
-		libelle=libelle,
-		rtl=cint(rtl),
-		utilisateur=frappe.session.user,
-		articles=articles if lot else None,
-		forcer=cint(forcer),
-	)
-	return {"token": token}
+	frappe.enqueue(methode, queue="long", timeout=3600, enqueue_after_commit=True,
+		job_id="documents-produit-" + token, name=d.name, token=token, utilisateur=frappe.session.user, **options)
+	return token
 
 
 @frappe.whitelist()
