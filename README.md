@@ -802,6 +802,51 @@ Un responsable **System Manager** peut choisir dans **Aquaworld IA Réglages** l
 dossiers**. Le choix reste fixé à la version indiquée jusqu’à son remplacement. Si ce champ est vide, la présentation
 de base habituelle s’applique. Aucun dossier existant ne reçoit automatiquement de format.
 
+### Préparer un manuel de gamme avec le MCP Articles
+
+Sur un article publié, le circuit direct permet à l’agent de rédiger un **Manuel d’utilisation** de Document Produit,
+sans ouvrir de session Articles et sans utiliser l’IA du site. L’outil Manuel Article reste séparé.
+Indiquez `type_document="Manuel d'utilisation"` sur chaque outil qui accepte ce paramètre. Le défaut reste
+`Fiche technique`. L’écran du studio garde ses commandes de rédaction et de traduction par l’IA du site.
+
+1. Lire `dossier_redaction` sur le code parent, puis les photos et pages avec `voir_media_fiche`.
+   Pour un exemple, chercher avec `documents_produit(validees=1)` puis `lire_document_produit(exemple=1)`.
+   Reprendre uniquement la présentation de l’exemple.
+2. Choisir dans `formats_fiche` ou créer avec `enregistrer_format_fiche`. Le format de départ reprend la
+   mise en page de base du manuel et propose Présentation, Sécurité, Installation, Mise en service, Utilisation,
+   Entretien et Dépannage. Comparer puis appliquer avec `preparer_dossier_produit`, en fournissant
+   `valeurs.format_manuel` seul et `modifie_le` pour un dossier existant. Cette opération conserve le plan de la
+   fiche, les photos, le QR, l’en-tête et les catégories. Le manuel a une seule présentation, sur autant de pages
+   que nécessaire. Les versions existantes gardent leur format.
+3. Rédiger un seul manuel pour la gamme avec `enregistrer_fiches(code, contenu)`. Une étape limitée à un modèle
+   porte son code dans `sections[].article`. Répéter la rubrique pour chaque modèle concerné. Dans `image`,
+   indiquer une illustration du dossier telle que `I1` ou une page sélectionnée telle que `S1 p.3`.
+   Une photo ou un scan sans texte peut illustrer une étape. Il ne justifie aucune consigne.
+4. Dans `source`, citer une page lisible du fournisseur, `Article REF` ou `Consignes`. Conserver les mesures
+   avec leurs unités. Pour les instructions sensibles, notamment installation, électricité, pression, produits
+   chimiques et entretien, reprendre les phrases complètes de la source. Placer les instructions dans les rubriques.
+   Sans manuel fournisseur lisible, demander une consigne écrite de l’entreprise dans le dossier, la reprendre
+   et la citer. L’agent peut garder un brouillon en attendant. Le serveur compare les textes et les valeurs.
+   La pertinence d’une source et le sens des étapes restent à relire.
+5. Contrôler `apercu_fiche`, corriger avec `precedente`, enregistrer avec `appliquer=1`, puis relire toutes les
+   pages de la version enregistrée avant `valider_fiches`. Fournir son empreinte et le type manuel.
+   Les constats, les points ouverts et une version dépassée bloquent la validation.
+
+### Traduire une fiche ou un manuel avec le MCP Articles
+
+Partir du dernier français validé à jour. Lire son `contenu` complet avec `lire_document_produit`.
+Traduire les textes libres et les libellés, en gardant la structure, les lignes, les sous-titres introduits par
+`##`, les tableaux, les références, les marques, les nombres, les unités, les sources et les images.
+Garder mot pour mot les lignes d’avertissement et le texte des rubriques de sécurité. Le contrôle automatique
+ne juge pas la qualité linguistique de la traduction.
+
+Donner à `apercu_fiche` puis à `enregistrer_fiches` le code parent, le type, `source_fr` (nom de la version
+française), `langue` (par exemple `en` ou `ar`) et `contenu` traduit. La variante éventuelle vient du français.
+Corriger en fournissant aussi `precedente` pour la langue cible. Vérifier le sens de lecture et les polices
+sur la version enregistrée avec `apercu_fiche(document, modele="actuel")`, puis la valider avec sa propre
+empreinte. Une nouvelle rédaction française impose de repartir de la nouvelle source. Le PDF de la traduction
+se télécharge sur sa version. Le PDF joint à l’article de variante reste celui du français.
+
 ### Préparer une fiche avec le MCP Articles
 
 Quand le responsable active le circuit direct, les fiches portent sur des articles déjà publiés.
