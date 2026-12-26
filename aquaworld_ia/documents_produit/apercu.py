@@ -59,8 +59,12 @@ def _preparer(document, code, contenu):
 def empreinte_apercu(contenu, ctx, tex, archive):
 	"""Contenu intégral, présentation et ressources effectivement composées. Ignorer les horodatages du ZIP/PDF."""
 	with zipfile.ZipFile(io.BytesIO(archive)) as fichiers:
-		images = {nom: hashlib.sha256(fichiers.read(nom)).hexdigest()
-			for nom in fichiers.namelist() if nom.startswith("images/")}
+		return empreinte_sources(contenu, ctx, tex, {nom: fichiers.read(nom)
+			for nom in fichiers.namelist() if nom.startswith("images/")})
+
+
+def empreinte_sources(contenu, ctx, tex, fichiers):
+	images = {nom: hashlib.sha256(octets).hexdigest() for nom, octets in fichiers.items()}
 	return S.empreinte({"contenu": contenu, "presentation": M.normaliser(ctx.get("mise_en_page")),
 		**({"format_fiche": ctx["format_fiche"]} if ctx.get("format_fiche") else {}),
 		"article": ctx["article"]["name"], "variante": ctx.get("variante"), "tex": tex, "images": images})

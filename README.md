@@ -804,6 +804,12 @@ de base habituelle s’applique. Aucun dossier existant ne reçoit automatiqueme
 
 ### Préparer une fiche avec le MCP Articles
 
+Quand le responsable active le circuit direct, les fiches portent sur des articles déjà publiés.
+Leur préparation, leur rédaction et leur validation ont lieu sur la source publiée, sans session Articles.
+Le compte doit avoir les droits requis sur le dossier et les versions, ainsi que l’écriture sur la variante
+pour y joindre le PDF. Les articles, leurs photos et leurs tarifs suivent toujours leur propre circuit de revue.
+L’IA payante du site exige une demande expresse et `ia_du_site=1`, y compris pour les variantes.
+
 L’agent peut rédiger lui-même la première fiche française et ses corrections avec
 `enregistrer_fiches(code, contenu)`. L’aperçu indique la version précédente et le contenu normalisé.
 Pour enregistrer un brouillon, passer `appliquer=1` et, en cas de correction, `precedente` avec le nom
@@ -836,6 +842,14 @@ Les rubriques adaptées et les caractéristiques reprennent les noms de la mère
 La variante choisie comme modèle est protégée. Lire les photos avec `voir_media_fiche` avant la rédaction.
 Les erreurs sont indiquées par variante. Les PDF des brouillons enregistrés partent en file après l’écriture.
 Retrouver les versions dans `suivre_documents_produit`. Renvoyer le même lot réessaie les PDF manquants.
+
+Pour valider, parcourir toutes les pages de `apercu_fiche(document, modele="actuel")` sans remplacer le contenu.
+Donner à `valider_fiches(document, empreinte)` le nom de cette dernière version enregistrée et son `empreinte`,
+distincte de l’empreinte de pagination. Le serveur vérifie la présentation et les images, les points à vérifier,
+les sources et les constats sur le PDF définitif. Un refus demande de corriger puis de relire. Le commentaire
+de la version garde le compte de l’agent, la date et l’empreinte. Chaque appel valide une seule fiche.
+Le PDF validé de la variante devient une pièce jointe privée de son article. En cas de coupure, relire la version
+et reprendre uniquement celles qui restent en brouillon.
 
 Valider la mère avant ses variantes. Si vous avez préparé les variantes pendant que la mère était encore
 en brouillon, reprendre les codes concernés avec `enregistrer_fiches(code, variantes=[{"code":"F-B","reprendre":1}], appliquer=1)`.

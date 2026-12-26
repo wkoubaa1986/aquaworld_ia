@@ -1,0 +1,83 @@
+"""Validation atomique d'une fiche relue par le client MCP. Aucun travail IA ni commit intermédiaire."""
+
+from html import escape
+import json
+import re
+
+import frappe
+from frappe.utils import get_datetime, now_datetime
+import pymupdf
+
+from . import apercu, constats, contexte as C, latex, redaction, service, structure as S, variantes as V
+
+
+def _derniere(d, v):
+	mere = V.mere_courante(d.name)
+	if not mere or (not v.variante and mere.name != v.name):
+		raise ValueError("Relisez la dernière fiche du produit et son aperçu.")
+	if not v.variante:
+		return
+	if mere.statut != "Validé":
+		raise ValueError("Validez d’abord la fiche du produit, puis reprenez ses variantes avec reprendre=1.")
+	derniere = V.dernieres_fiches(d.name).get(v.variante)
+	if not derniere or derniere.name != v.name or v.version_mere != mere.name:
+		raise ValueError("Relisez la dernière variante de la fiche du produit actuelle.")
+	if service.document(mere.name).empreinte_context != S.empreinte(redaction.contexte_fiche(d)):
+		raise ValueError("Actualisez et validez d’abord la fiche du produit. Le dossier a changé.")
+	if (json.loads(v.contexte_json).get("fiche_variante") or {}).get("mere_validee") is False:
+		raise ValueError("Reprenez la variante avec enregistrer_fiches et reprendre=1 puis relisez son aperçu.")
+	C.article_lisible(v.variante).check_permission("write")
+
+
+def _composer(d, v, empreinte):
+	contenu, ctx = service.contenu_apercu(v, d)
+	if contenu["points_a_verifier"]:
+		raise ValueError("Résolvez les points à vérifier avant de valider la fiche.")
+	if contenu != json.loads(v.contenu_json) or ctx != json.loads(v.contexte_json):
+		raise ValueError("La présentation a changé. Actualisez la fiche puis relisez son aperçu.")
+	for rubrique in contenu["sections"]:
+		if rubrique.get("image"):
+			C.fichier_lisible(rubrique["image"])
+	# Même source que dans apercu_fiche, y compris les octets des images. Seul le PDF final est compilé.
+	args = (contenu, ctx, v.langue, v.rtl, v.numero)
+	tex, fichiers = latex.preparer(*args, valide=False)
+	final, ressources = latex.preparer(*args, valide=True)
+	attendue = apercu.empreinte_sources(contenu, ctx, tex, fichiers)
+	if (fichiers != ressources or (empreinte != attendue and not (
+			v.statut == "Validé" and empreinte == apercu.empreinte_sources(contenu, ctx, final, ressources)))):
+		raise ValueError("Empreinte périmée. Relisez apercu_fiche de la version enregistrée avec le modèle actuel.")
+	pdf, archive = latex.compiler(final, ressources)
+	with pymupdf.open(stream=pdf, filetype="pdf") as lu:
+		bilan = constats.recalculer(v, len(lu))
+	if bilan["constats"]:
+		p = bilan["constats"][0]
+		raise ValueError(f"Constats ouverts ({len(bilan['constats'])}). {p['raison']} {p['solution']}")
+	return final, pdf, archive
+
+
+def valider(document, empreinte):
+	if (not isinstance(document, str) or not document.strip() or not isinstance(empreinte, str)
+			or not re.fullmatch("[0-9a-f]{64}", empreinte)):
+		raise ValueError("Indiquez le document et l’empreinte de son aperçu actuel.")
+	# Même ordre de verrouillage que les créations de versions. Relire le statut après le worker PDF.
+	d = service.dossier(service.document(document, "write").dossier, "write", verrou=True)
+	if (d.etat_traitement in ("En attente", "En cours") and d.debut_traitement
+			and (now_datetime() - get_datetime(d.debut_traitement)).total_seconds() < 3900):
+		raise ValueError("Un traitement est en cours. Attendez la fin puis relisez la fiche.")
+	frappe.db.get_value(C.DOCUMENT, document, "name", for_update=True)
+	v = service.document(document, "write")
+	if (v.dossier != d.name or v.type_document != V.GENRE or v.langue != "fr"
+			or v.statut not in ("Brouillon", "Validé")):
+		raise ValueError("Choisissez une fiche technique française de ce dossier.")
+	_derniere(d, v)
+	composition = _composer(d, v, empreinte)
+	resultat = dict(document=v.name, code=v.variante or d.article, dossier=d.name, statut="Validé", empreinte=empreinte)
+	if v.statut == "Validé":
+		return dict(resultat, deja_validee=True, pdf=v.pdf)
+	pdf = latex.enregistrer_pdf(v, *composition, valider=True)
+	if v.variante and not V.joindre_pdf_article(v):
+		raise ValueError("Impossible de joindre le PDF à la variante. Validation annulée.")
+	compte, date = frappe.session.user, str(now_datetime())
+	v.add_comment("Comment", text=f"Validation par l’agent MCP Articles · {escape(compte)} · {date} · aperçu {empreinte}")
+	return dict(resultat, deja_validee=False, agent="MCP Articles", compte=compte, date=date,
+		pdf=pdf["pdf"], pages=pdf["pages"], joint=bool(v.variante))
