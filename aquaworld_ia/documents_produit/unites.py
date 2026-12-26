@@ -9,6 +9,8 @@ car le métier désigne ses produits ainsi (membrane 75 GPD, réservoir 3,2 G, t
 Ne sont converties que les valeurs faites d'un nombre (ou d'une plage) et d'une unité connue : une référence
 (« PFC-1812-75G »), un texte ou une valeur déjà métrique restent tels quels. Les pouces d'un raccord ou d'un
 filetage sont une désignation, pas une longueur (un filetage 1/4" ne mesure pas 6,35 mm) : ils ne sont pas convertis.
+Une référence de membrane (« 3012-400 GPD » : format 3012, 400 GPD) n'est pas une plage de débits (26/12/2026 : la fiche
+AP-SM-5-400GPD imprimait « 11400–1510 L/jour ») : une ligne nommée « Référence… » ou une « plage » qui descend reste telle quelle.
 
 Module PUR.
 """
@@ -36,6 +38,7 @@ UNITES = (
 POUCES = UNITES[5][0]
 # Un raccord ou un filetage en pouces est une désignation nominale.
 DESIGNATION_NOMINALE = re.compile(r"raccord|filet|taraud|connex|connect|entr[ée]e|sortie|\bports?\b|npt|bsp|inlet|outlet|thread|fitting", re.I)
+REFERENCE = re.compile(r"\s*(?:r[ée]f(?:[ée]rences?|\.|\b)|part\s*(?:number|no\b)|p/n\b)", re.I)
 _NOMBRE = r"(?:\d+\s+\d+\s*/\s*\d+|\d+\s*/\s*\d+|\d{1,3}(?:[   ]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)"
 _VALEUR = re.compile(r"^\s*(" + _NOMBRE + r")(?:\s*(?:-|–|—|à|to)\s*(" + _NOMBRE + r"))?\s*(.+?)\s*$")
 
@@ -57,8 +60,25 @@ def _ecrire(x, langue):
 	return texte if (langue or "fr").lower().startswith("en") else texte.replace(".", ",")
 
 
+def est_reference(valeur, unite="", nom=""):
+	"""Vrai si la ligne donne une référence et non une quantité : son nom le dit, ou sa « plage » descend — le format
+	d'une membrane suivi de son débit (« 3012-400 GPD », « 1812-75 GPD »)."""
+	if REFERENCE.match(nom or ""):
+		return True
+	m = _VALEUR.match(" ".join(f"{valeur or ''} {unite or ''}".split()))
+	try:
+		return bool(m and m.group(2) and _nombre(m.group(1)) > _nombre(m.group(2)))
+	except (ValueError, ZeroDivisionError):
+		return False
+
+
 def convertir(valeur, unite="", nom="", langue="fr"):
 	"""-> « valeur métrique unité », ou None si rien n'est à convertir."""
+	return None if est_reference(valeur, unite, nom) else calculer(valeur, unite, nom, langue)
+
+
+def calculer(valeur, unite="", nom="", langue="fr"):
+	"""Le calcul seul, sans se demander si la ligne est une référence (voir convertir)."""
 	texte = " ".join(f"{valeur or ''} {unite or ''}".split())
 	m = _VALEUR.match(texte)
 	if not m:

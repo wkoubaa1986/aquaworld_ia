@@ -14,3 +14,4 @@ aquaworld_ia.patches.v0_55.design_sel_en_pastilles
 aquaworld_ia.patches.v0_58.dossier_exemple_ap_m
 aquaworld_ia.patches.v0_59.design_sel_en_pastilles_a_cote
 aquaworld_ia.patches.v0_60.assistant_reglages
+aquaworld_ia.patches.v0_66.references_de_membrane

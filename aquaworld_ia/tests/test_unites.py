@@ -53,6 +53,22 @@ class TestUnitesMetriques(unittest.TestCase):
 				self.assertEqual(U.afficher(valeur, unite, nom), " ".join(f"{valeur} {unite}".split()))
 		self.assertEqual(U.afficher("10", '"', "Longueur de cartouche"), '254 mm (10 ")')   # une vraie longueur en pouces
 
+	def test_une_reference_de_membrane_n_est_pas_un_debit(self):
+		for nom, valeur, unite in (
+			("Référence de la membrane", "3012-400 GPD", ""),   # fiche AP-SM-5-400GPD, 24/12/2026
+			("Référence des membranes", "3013-600", "GPD"),
+			("Membrane", "1812-75 GPD", ""),                    # sans le mot « référence » : la plage descend
+			("Membrane", "4040 – 2400 GPD", ""),
+			("Réf. membrane", "400 GPD", ""),
+			("Part number", "400 GPD", ""),
+		):
+			with self.subTest(nom=nom, valeur=valeur):
+				self.assertEqual(U.afficher(valeur, unite, nom), " ".join(f"{valeur} {unite}".split()))
+		# Une vraie plage, un nom qui commence autrement : toujours convertis.
+		self.assertEqual(U.afficher("300-400", "GPD", "Débit"), "1140–1510 L/jour (300-400 GPD)")
+		self.assertEqual(U.afficher("400", "GPD", "Capacité de référence"), "1510 L/jour (400 GPD)")
+		self.assertEqual(U.afficher("116", "psi", "Refoulement"), "8 bar (116 psi)")
+
 	def test_langue_et_deja_converti(self):
 		self.assertEqual(U.afficher("3.2", "G", "Tank", "en"), "12.1 L (3.2 G)")
 		self.assertEqual(U.afficher("75", "GPD", "Membrane", "en"), "284 L/day (75 GPD)")
