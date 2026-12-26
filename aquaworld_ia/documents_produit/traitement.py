@@ -246,7 +246,7 @@ def fiche_une_page(d, genre, ctx):
 		return False
 
 
-def generer(d, genre, ctx):
+def regles_redaction(d, genre, ctx):
 	system = """Tu rédiges en français un document produit technique.
 Réponds uniquement en JSON avec titre, resume, sections:[{titre,texte,article,source}], caracteristiques:[{nom,valeur,unite,article,source,categorie}], gamme:texte, points_a_verifier:[texte].
 Pour chaque caractéristique, categorie est EXACTEMENT l'une des « categories_caracteristiques » fournies, ou une chaîne vide si aucune ne convient ; n'invente pas de catégorie. """ + P.REGLE_CATEGORIES + """
@@ -270,6 +270,11 @@ Le tableau des variantes et les photos sont ajoutés par le système.
 		# Demande 06/11/2026 (« pourquoi ça ne se génère pas automatiquement ? ») : sans source, l'IA ne remplissait
 		# ni applications ni entretien. Option par dossier, désactivée par défaut.
 		system += CONNAISSANCES_GENERALES
+	return system
+
+
+def generer(d, genre, ctx):
+	system = regles_redaction(d, genre, ctx)
 	# Les nombres de la gamme sont comptés ici et fournis à l'IA (gamme.py) ; ils n'entrent pas dans le contexte
 	# enregistré de la version.
 	categories = API.categories_caracteristiques(d)

@@ -145,6 +145,13 @@ def creer(article):
 			d.append("variantes", {"article": a.name})
 			d.save()
 		return {"name": existant}
+	d = dossier_initial(parent, a)
+	d.insert()
+	return {"name": d.name}
+
+
+def dossier_initial(parent, a):
+	"""Les choix de la première ouverture, y compris pour un aperçu sans insertion."""
 	d = frappe.new_doc(C.DOSSIER)
 	d.article = parent.name
 	d.titre = parent.item_name
@@ -167,8 +174,7 @@ def creer(article):
 		d.mises_en_page = json.dumps(depart, ensure_ascii=False)
 	if base["entete"]:
 		d.entete = base["entete"]
-	d.insert()
-	return {"name": d.name}
+	return d
 
 
 def langues():

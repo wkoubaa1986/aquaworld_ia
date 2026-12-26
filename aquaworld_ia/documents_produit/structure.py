@@ -288,6 +288,10 @@ def rubrique(s, portee):
 	return out
 
 
+MAX_POINTS_TRAITES = 80
+LIMITES_LISTES = {"sections": 40, "caracteristiques": 250, "points_a_verifier": 80, "points_resolus": 80}
+
+
 def normaliser(data, contexte):
 	if not isinstance(data, dict):
 		raise ValueError("Le contenu du document est invalide.")
@@ -316,7 +320,7 @@ def normaliser(data, contexte):
 	if isinstance(data.get("caracteristiques"), list):
 		data = {**data, "caracteristiques": [c for c in data["caracteristiques"]
 			if isinstance(c, dict) and (str(c.get("nom") or "").strip() or str(c.get("valeur") or "").strip())]}
-	for cle, limite in (("sections", 40), ("caracteristiques", 250), ("points_a_verifier", 80), ("points_resolus", 80)):
+	for cle, limite in LIMITES_LISTES.items():
 		if not isinstance(data.get(cle, []), list) or len(data.get(cle, [])) > limite:
 			raise ValueError("Liste documentaire invalide : " + cle)
 	for s in data.get("sections", []):
@@ -348,7 +352,7 @@ def normaliser(data, contexte):
 	# Points traités avec l'IA (points.py, 12/11/2026) : {texte, action, information}. Comme les points résolus, ils
 	# ne bloquent pas la validation, ne figurent pas dans le PDF, et la clé n'existe que remplie.
 	traites = data.get("points_traites") or []
-	if not isinstance(traites, list) or len(traites) > 80:
+	if not isinstance(traites, list) or len(traites) > MAX_POINTS_TRAITES:
 		raise ValueError("Liste documentaire invalide : points_traites")
 	traites = [{"texte": texte(t.get("texte", ""), 1000), "action": texte(t.get("action", ""), 1000), "information": texte(t.get("information", ""), 3000)}
 		for t in traites if isinstance(t, dict) and str(t.get("texte") or "").strip()]
@@ -513,3 +517,39 @@ def appliquer_traduction(contenu, paths, sortie, contexte):
 			)
 		poser_chemin(resultat, paths[i], t)
 	return resultat
+
+
+def schema_fiche():
+	"""Schéma JSON de rédaction. Les contrôles croisés restent ceux de normaliser."""
+	def chaine(n):
+		return {"type": "string", "maxLength": n}
+
+	def liste(item, n=None):
+		return {"type": "array", "items": item, **({"maxItems": n} if n is not None else {})}
+
+	def objet(**champs):
+		return {"type": "object", "properties": champs}
+
+	graphe = objet(type={"enum": list(GRAPHE_TYPES)}, titre=chaine(120), axe_x=chaine(80), axe_y=chaine(80),
+		unite=chaine(20), categories=liste(chaine(80), GRAPHE_MAX[0]),
+		series=liste(objet(nom=chaine(80), valeurs=liste({"type": "number"}, GRAPHE_MAX[0])), GRAPHE_MAX[1]))
+	section = objet(titre=chaine(200), texte=chaine(12000), article=chaine(140), source=chaine(600),
+		origine=chaine(200), saut_page={"enum": [0, 1]}, image=chaine(500), graphe=graphe,
+		image_position={"enum": list(POSITIONS_IMAGE)}, image_legende=chaine(300),
+		image_largeur={"type": "integer", "minimum": 20, "maximum": 100},
+		tableau=liste(liste(chaine(300), TABLEAU_MAX[1]), TABLEAU_MAX[0]),
+		tableau_position={"enum": list(POSITIONS_TABLEAU)}, tableau_largeur={"type": "integer", "minimum": 30, "maximum": 70})
+	caracteristique = objet(nom=chaine(600), valeur=chaine(1500), unite=chaine(600), article=chaine(140),
+		source=chaine(600), categorie=chaine(80))
+	variante = objet(article=chaine(140), nom=chaine(500), marque=chaine(140),
+		attributs=liste(objet(nom=chaine(140), valeur=chaine(500))))
+	contenu = objet(titre={**chaine(LIMITE_TITRE), "minLength": 1}, resume=chaine(12000),
+		sous_titre=chaine(LIMITE_SOUS_TITRE), points_cles=liste(chaine(LIMITE_POINT_CLE), POINTS_CLES_MAX),
+		gamme=chaine(3000), sections=liste(section, LIMITES_LISTES["sections"]),
+		caracteristiques=liste(caracteristique, LIMITES_LISTES["caracteristiques"]),
+		points_a_verifier=liste(chaine(1000), LIMITES_LISTES["points_a_verifier"]),
+		points_resolus=liste(chaine(1000), LIMITES_LISTES["points_resolus"]),
+		points_traites=liste(objet(texte=chaine(1000), action=chaine(1000), information=chaine(3000)), MAX_POINTS_TRAITES),
+		libelles=objet(**{k: chaine(200) for k in LIBELLES}), variantes=liste(variante), legendes=liste(chaine(500)))
+	return dict(contenu, required=["titre"], description="Omettre variantes et legendes pour reprendre les données du dossier. "
+		"Conserver les points à vérifier et l’origine des rubriques de variante. Image ou graphe par rubrique.")

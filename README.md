@@ -781,6 +781,15 @@ Si un traitement échoue, le suivi indique la raison ou, à défaut, le type d�
 En cas de `PermissionError`, faites vérifier les droits du compte qui a lancé l’action avant de la relancer.
 Les versions déjà enregistrées restent disponibles.
 
+### Préparer une fiche avec le MCP Articles
+
+Dans le connecteur Articles, `dossier_redaction(code)` accepte la référence du produit ou d’une variante.
+Il montre les données de l’article, les variantes (50 par page, y compris celles hors sélection), les consignes,
+le plan, les catégories, la présentation et la dernière fiche par langue et par référence avec son état.
+Reprendre `debut_suivant` dans `debut` jusqu’à la fin. Les règles sont celles de la rédaction de l’écran.
+Le champ `schema` décrit le contenu JSON attendu. Sans dossier, les choix initiaux sont calculés en mémoire.
+Cette consultation ne crée rien et ne consomme aucun crédit IA du site.
+
 ### La méthode : une fiche technique à variantes, étape par étape (30/11/2026, v0.64.0)
 
 Demandes du 30/11/2026 : « est-ce qu’il y a moyen de mieux contrôler la génération des fiches techniques à partir de

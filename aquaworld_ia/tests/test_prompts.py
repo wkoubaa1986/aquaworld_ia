@@ -55,23 +55,28 @@ class TestPromptDocumentsProduit(unittest.TestCase):
 	def test_les_donnees_de_l_article_sont_des_faits(self):
 		"""06/11/2026 : la fiche disait « annoncé avec pompe et socle métallique » — le nom de l'article est
 		une donnée de l'entreprise, pas une source à nuancer. La prudence reste pour ce qui manque."""
-		import inspect
-
 		from aquaworld_ia.documents_produit import traitement
 
-		systeme = inspect.getsource(traitement.generer) + traitement.REGLES_COMMUNES
+		systeme = traitement.regles_redaction({}, "Fiche technique", {})
 		self.assertIn("énonce-les comme des faits", systeme)
 		self.assertIn("« annoncé »", systeme)
 		self.assertIn("points_a_verifier", systeme)
 		self.assertIn("ne crée pas de rubrique « Présentation »", systeme)   # le résumé est déjà la présentation
 
 	def test_connaissances_generales_sur_option_seulement(self):
-		import inspect
-
+		from unittest.mock import patch
 		from aquaworld_ia.documents_produit import traitement
+		from aquaworld_ia.tests.test_documents_produit import contexte_simple
 
-		src = inspect.getsource(traitement.generer)
-		self.assertIn('if ctx.get("connaissances_generales"):', src)
+		for option in (False, True):
+			ctx = contexte_simple()
+			if option:
+				ctx["connaissances_generales"] = 1
+			with patch.object(traitement, "chat_json", return_value={"sections": [{"titre": "Usage"}]}) as chat:
+				traitement.generer({}, "Fiche technique", ctx)
+			systeme = chat.call_args.args[0]
+			self.assertEqual(systeme, traitement.regles_redaction({}, "Fiche technique", ctx))
+			self.assertEqual(traitement.CONNAISSANCES_GENERALES in systeme, option)
 		self.assertIn("Connaissances générales", traitement.CONNAISSANCES_GENERALES)
 		self.assertIn("Reste interdit sans source : toute valeur chiffrée", traitement.CONNAISSANCES_GENERALES)
 
