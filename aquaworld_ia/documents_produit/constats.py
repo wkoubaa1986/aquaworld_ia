@@ -343,6 +343,22 @@ def _bilan(ouverts, justifications, preuves, portees, parent):
 	return dict(constats=restants, leves=leves)
 
 
+def attente_mere(v):
+	"""La mère courante est la dernière version française du dossier, ordonnée par numéro."""
+	from . import service
+
+	if not (v.variante and v.version_mere and v.langue == "fr" and v.type_document == V.GENRE):
+		return
+	mere = V.mere_courante(v.dossier)
+	if not mere or mere.statut != "Brouillon" or mere.name == v.version_mere:
+		return
+	brouillon = service.document(mere.name)
+	return dict(constat("mere_non_validee", "version_mere", brouillon.name,
+		f"Une version plus récente de la fiche du produit (V{brouillon.numero}) n’est pas validée.",
+		"Diagnostiquez et validez la fiche du produit, puis synchronisez les variantes."),
+		mere_plus_recente=True)
+
+
 def recalculer(v, pages=None):
 	"""Entrée commune à la relecture et à la validation. Relire le dossier, jamais les verdicts de la version."""
 	import json
@@ -356,6 +372,8 @@ def recalculer(v, pages=None):
 	if genre == S.TYPES[1] and v.variante:
 		raise ValueError("Choisissez une version française du produit.")
 	d = service.dossier(v.dossier)
+	if attente := attente_mere(v):
+		return dict(constats=[attente], leves=[])
 	ctx = redaction.contexte_document(d, genre)
 	trace = json.loads(v.contexte_json).get("redaction_agent") or {}
 	if v.variante:
@@ -364,8 +382,6 @@ def recalculer(v, pages=None):
 		from . import synchronisation
 
 		p = V.plan(d, [v.variante])
-		if p["mere"] and p["mere"].statut != "Validé" and p["mere"].name != v.version_mere:
-			p = V.plan_suivi(d, [v.variante])
 		ligne, mere = p["lignes"][v.variante], p["mere"]
 		if not mere or mere.name != v.version_mere:
 			raise ValueError("Actualisez la variante à partir de la fiche du produit en cours.")

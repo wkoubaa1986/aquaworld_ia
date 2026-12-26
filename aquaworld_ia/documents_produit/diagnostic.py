@@ -43,6 +43,10 @@ def issues(v, ctx, p, proposition=None):
 	genre = v.type_document
 	parent = ctx["article"]["name"]
 	document = dict(document=v.name, type_document=genre)
+	if p["code"] == "mere_non_validee" and p.get("mere_plus_recente"):
+		yield _appel("mere", "diagnostiquer_fiche", dict(document=p["valeur"]))
+		yield _appel("synchroniser", "synchroniser_variantes", dict(code=parent, appliquer=0))
+		return
 	regle = K.REGLES.get(p["code"])
 	if not regle:
 		return
@@ -110,6 +114,9 @@ def pour_version(v):
 		C.article_lisible(v.variante)
 	ctx = json.loads(v.contexte_json)
 	contenu = json.loads(v.contenu_json)
+	if attente := K.attente_mere(v):
+		# L'ancienne présentation et les points de la variante seront relus après synchronisation.
+		return _rapport(v, ctx, contenu, None, dict(constats=[attente], leves=[]), attente=True)
 	pages = _pages(v)
 	bilan = dict(constats=[], leves=[])
 	try:
@@ -135,18 +142,22 @@ def pour_version(v):
 	except ValueError as exc:
 		bilan["constats"].append(K.constat("actualisation", "document", v.name, str(exc),
 			"Actualisez le document et relisez la version enregistrée."))
+	return _rapport(v, ctx, contenu, pages, bilan)
+
+
+def _rapport(v, ctx, contenu, pages, bilan, attente=False):
 	ouverts = [situer(p, contenu) for p in bilan["constats"]]
 	proposes = {}
-	if not any(p["code"] == "actualisation" for p in ouverts):
+	if not attente and not any(p["code"] == "actualisation" for p in ouverts):
 		proposes = {(p["endroit"], p["code"], p["valeur"]): p for p in F.propositions(v, contenu, ouverts)}
 	for p in ouverts:
 		proposition = proposes.get((p["endroit"], p["code"], p["valeur"]))
 		p["issues"] = list(issues(v, ctx, p, proposition))
 	leves = [dict(situer(p, contenu), issues=[]) for p in bilan["leves"]]
 	bloquants, avertissements = K.trier(ouverts)
-	points = contenu.get("points_a_verifier") or []
+	points = [] if attente else contenu.get("points_a_verifier") or []
 	trace = ctx.get("redaction_agent") or {}
-	return dict(document=v.name, type_document=v.type_document, langue=v.langue, dossier=v.dossier,
+	r = dict(document=v.name, type_document=v.type_document, langue=v.langue, dossier=v.dossier,
 		code=v.variante or ctx["article"]["name"], statut=v.statut, pages=pages,
 		constats=ouverts, leves=leves, points_a_verifier=points,
 		issues_points=list(issues(v, ctx, {"code": "point"})) if points else [],
@@ -154,6 +165,10 @@ def pour_version(v):
 		avertissements=len(avertissements), nombre_leves=len(leves),
 		controle_ecran=bool(trace and (v.langue == "fr" or trace.get("source_fr"))),
 		pret_a_valider=not (bloquants or points) and v.statut in ("Brouillon", "Validé"))
+	if attente:
+		premier = ouverts[0]["issues"][0]
+		r.update(suivant=premier["outil"], suite=dict(outil=premier["outil"], arguments=premier["arguments"]))
+	return r
 
 
 def diagnostiquer_fiche(document=None, code=None, type_document=V.GENRE):
