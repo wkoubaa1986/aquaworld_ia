@@ -230,7 +230,9 @@ def verifier_nombres(spec, connus, strict=False):
 	textes += [c["nom"] + " " + c["valeur"] for c in spec["caracteristiques"]]
 	if strict:
 		textes += [c.get("unite", "") for c in spec["caracteristiques"]]
-	inconnus = I.nombres_inconnus([n for t in textes for n in I._nombres(t)], connus)
+	from . import constats
+
+	inconnus = constats.nombres_absents(textes, connus)
 	if inconnus and strict:
 		raise ValueError("Nombre absent des données de cette variante : " + ", ".join(I.formater(n) for n in inconnus[:20]))
 	if inconnus:
@@ -242,10 +244,10 @@ def verifier_nombres(spec, connus, strict=False):
 def verifier_mentions(spec, requete):
 	"""Une mention de conformité (CE, NSF, ISO…) écrite dans les spécificités alors qu'elle ne figure dans aucune
 	donnée de l'article ni dans la fiche du produit vient d'une photo : point à vérifier."""
-	from aquaworld_ia.documents_produit import illustrations as I
+	from . import constats
 
 	def mentions(valeur):
-		return set(MENTIONS_CONFORMITE.findall(" ".join(I._textes(valeur))))
+		return constats.mentions(valeur, MENTIONS_CONFORMITE)
 
 	ecrites = mentions([spec.get("titre"), spec.get("legendes"), spec["resume"], spec["sections"], spec["caracteristiques"]])
 	admises = mentions({k: v for k, v in corpus(requete).items() if k not in ("photos", "consignes", "consignes_variantes")})

@@ -60,6 +60,11 @@ class TestFichesAgent(unittest.TestCase):
 		r = agent.enregistrer("M", {"titre": "Correction"}, "DOC-1", 1)
 		self.assertEqual(r["numero"], 2)
 
+	def test_apercu_controle_contenu_final(self):
+		a = agent.enregistrer("M", {**self.contenu, "resume": "Capacité 19 L"})
+		self.assertEqual(a["constats"][0]["valeur"], "19")
+		self.assertFalse(self.docs)
+
 	def test_refus_avant_insertion(self):
 		for valeur in (True, "1", 2):
 			with self.assertRaises(ValueError):

@@ -185,7 +185,7 @@ def appliquer(d, identifiant, appliquer=0, modifie_le=None):
 		"note": "La mère et les variantes suivront à leur actualisation. L’en-tête et les catégories sont partagés avec le manuel. Les consignes et les versions existantes sont conservées."}
 
 
-def conformite(f, contenu, ctx, pages, langue="fr", rtl=False):
+def conformite(f, contenu, ctx, pages, langue="fr", rtl=False, *, verifier_pages=True):
 	"""Vérifier le contenu final et le nombre de pages réellement composé. Aucun appel de rédaction."""
 	from . import une_page as UP, variantes as V
 
@@ -217,9 +217,9 @@ def conformite(f, contenu, ctx, pages, langue="fr", rtl=False):
 		ecarts.append("La mise en page s’écarte du format.")
 	if (ctx.get("entete") or {}).get("nom", "") != f["entete"]:
 		ecarts.append("L’en-tête diffère de celui du format.")
-	if pages is None:
+	if verifier_pages and pages is None:
 		ecarts.append("Nombre de pages à vérifier sur l’aperçu ou le PDF.")
-	elif pages < 1 or (f["modele"] == UP.CLE and pages != 1):
+	elif verifier_pages and (pages < 1 or (f["modele"] == UP.CLE and pages != 1)):
 		ecarts.append("Le nombre de pages ne respecte pas le format.")
 	return {"format": f["id"], "conforme": not ecarts, "ecarts": ecarts, "modele": modele, "pages": pages}
 

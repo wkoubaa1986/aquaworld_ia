@@ -96,6 +96,10 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 			"pages": nombre, "alerte": UP.alerte(mise, langue, rtl, nombre),
 			"empreinte": empreinte_apercu(c, presentation, tex, archive),
 		})
+		if langue == "fr":
+			from . import constats
+
+			compositions[-1]["constats"] = constats.verifier(c, presentation, d.get("consignes_variantes"), nombre)
 		if f:
 			compositions[-1]["conformite"] = formats.conformite(f, c, presentation, nombre, langue, rtl)
 		pdf_par_modele.append((demande, pdf))

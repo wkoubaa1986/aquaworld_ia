@@ -322,26 +322,9 @@ def generer(d, genre, ctx):
 		contenu["points_a_verifier"].append(
 			"Ajoutez un manuel fournisseur pour confirmer les consignes d’installation, d’utilisation et de sécurité."
 		)
-	# Une référence inconnue ne devient jamais une source validée par simple affirmation de l'IA.
-	references = ["Article " + a["name"] for a in [ctx["article"]] + ctx["variantes"]]
-	references += [p["source"] for p in ctx.get("preuves", [])]
-	for row in contenu["sections"] + contenu["caracteristiques"]:
-		if not row.get("source") or not any(ref in row["source"] for ref in references):
-			contenu["points_a_verifier"].append(
-				"Source à confirmer : " + (row.get("titre") or row.get("nom") or "")[:200]
-			)
-		for preuve in ctx.get("preuves", []):
-			if (
-				preuve.get("article")
-				and preuve["article"] != ctx["article"]["name"]
-				and preuve["source"] in row.get("source", "")
-				and row.get("article") != preuve["article"]
-			):
-				contenu["points_a_verifier"].append(
-					"Modèle concerné à vérifier pour « {} » : {} ne justifie que {}.".format(
-						row.get("titre") or row.get("nom"), preuve["source"], preuve["article"]
-					)
-				)
+	from . import constats
+
+	contenu["points_a_verifier"] += constats.points_sources(contenu, ctx)
 	contenu["points_a_verifier"] = list(dict.fromkeys(contenu["points_a_verifier"]))[:80]
 	return contenu
 

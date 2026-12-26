@@ -811,6 +811,13 @@ de la version relue. Un renvoi identique réutilise la version. Le dossier peut 
 L’auteur et le compte sont conservés sans changer le calcul d’actualisation. La rédaction automatique par lot
 protège cette fiche comme une correction humaine. L’enregistrement est réservé au circuit direct des fiches.
 
+L’aperçu de chaque composition française et `enregistrer_fiches` donnent les `constats` du serveur.
+Pour chaque écart, lire `code`, `endroit` (indices depuis zéro), `valeur`, `raison` et `solution`.
+Les contrôles portent sur le contenu final, y compris les légendes, points clés, tableaux et graphes.
+Vérifier le plan et le format du dossier, puis le nombre de pages réel dans l’aperçu.
+Une donnée de variante vaut pour cette variante seule. Le modèle et les règles de présentation
+ne justifient aucun chiffre. Une consigne ne prouve aucune certification.
+
 Pour les variantes, donner le code parent et `variantes` par paquets de 1 à 50. Chaque entrée contient
 `code`, éventuellement `precedente`, et soit `contenu` complet, soit `specificites` avec les seuls changements.
 Par exemple, `{"code":"F-B","specificites":{"resume":"Filtre bleu","specificites":"Cuve bleue"}}`.

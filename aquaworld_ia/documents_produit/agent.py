@@ -5,7 +5,7 @@ import json
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
-from . import contexte as C, redaction, service, structure as S, traitement, variantes as V
+from . import constats, contexte as C, redaction, service, structure as S, traitement, variantes as V
 
 
 def _version(d, ctx, contenu, derniere, precedente, appliquer, **liens):
@@ -13,6 +13,7 @@ def _version(d, ctx, contenu, derniere, precedente, appliquer, **liens):
 	for rubrique in contenu["sections"]:
 		if rubrique.get("image"):
 			C.fichier_lisible(rubrique["image"])
+	ouverts = constats.verifier(contenu, ctx, d.get("consignes_variantes"))
 	trace = {"auteur": "agent", "compte": frappe.session.user}
 	ctx = dict(ctx, redaction_agent=trace)
 	if not liens.get("variante"):
@@ -24,7 +25,7 @@ def _version(d, ctx, contenu, derniere, precedente, appliquer, **liens):
 		and (avant.variante or "") == (liens.get("variante") or "")
 		and (avant.empreinte_variante or "") == (liens.get("empreinte_variante") or ""))
 	resultat = dict(applique=bool(appliquer), dossier=d.name, precedente=avant.name if avant else None,
-		identique=identique, code=liens.get("variante") or d.article)
+		constats=ouverts, identique=identique, code=liens.get("variante") or d.article)
 	if not appliquer:
 		return dict(resultat, contenu=contenu)
 	if identique:
