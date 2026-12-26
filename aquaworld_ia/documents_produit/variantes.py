@@ -588,6 +588,20 @@ def mere_courante(name):
 	return rows[0] if rows else None
 
 
+def derniere_validee(name):
+	"""Un nouveau brouillon ne détache pas les variantes de leur référence validée."""
+	import frappe
+	from . import contexte as C
+
+	mere = mere_courante(name)
+	if not mere or mere.statut == "Validé":
+		return mere
+	rows = frappe.get_all(C.DOCUMENT, filters={"dossier": name, "type_document": GENRE, "langue": "fr",
+		"variante": ["is", "not set"], "statut": "Validé"}, fields=["name", "numero", "statut"],
+		order_by="numero desc, creation desc", limit=1)
+	return rows[0] if rows else None
+
+
 def dernieres_fiches(name):
 	"""{variante: dernière fiche française de la variante}."""
 	import frappe
@@ -616,7 +630,7 @@ def logo_du_dossier(d):
 		return None
 
 
-def plan(d, articles=None):
+def plan(d, articles=None, *, mere=None):
 	"""Pour chaque variante du dossier (ou `articles`) : ses données, ses photos choisies et les empreintes qui
 	disent si sa fiche est à jour. -> {mere, observations, photos, lignes: {article: {...}}}"""
 	from aquaworld_ia.documents_produit import contexte as C
@@ -624,7 +638,7 @@ def plan(d, articles=None):
 	import frappe
 
 	articles = [r.article for r in d.variantes] if articles is None else list(articles)
-	mere = mere_courante(d.name)
+	mere = mere or mere_courante(d.name)
 	contenu_mere = json.loads(frappe.db.get_value(C.DOCUMENT, mere.name, "contenu_json")) if mere else {}
 	logo = logo_du_dossier(d)
 	photos = O.photos_articles(articles)
@@ -651,6 +665,13 @@ def plan(d, articles=None):
 				exemple, instruction, d.get("format_fiche")) if mere else "",
 		}
 	return {"mere": mere, "observations": observations, "photos": photos, "lignes": lignes, "logo_galerie": logo}
+
+
+def plan_suivi(d, articles=None):
+	p = plan(d, articles)
+	if p["mere"] and p["mere"].statut != "Validé" and (validee := derniere_validee(d.name)):
+		return plan(d, articles, mere=validee)
+	return p
 
 
 def diagnostic_variante(avant, ligne, mere):
@@ -695,7 +716,10 @@ def etat(d):
 
 	from aquaworld_ia.documents_produit import contexte as C
 
-	p = plan(d)
+	from . import synchronisation
+
+	p = plan_suivi(d)
+	ctx_mere = {}
 	fiches = dernieres_fiches(d.name)
 	couvertes = set()
 	if p["mere"]:
@@ -704,8 +728,8 @@ def etat(d):
 	contenus = {}
 	if fiches:
 		for r in frappe.get_all(C.DOCUMENT, filters={"name": ["in", [f.name for f in fiches.values()]]},
-				fields=["name", "contenu_json"], limit_page_length=5000):
-			contenus[r.name] = json.loads(r.contenu_json)
+				fields=["name", "contenu_json", "contexte_json", "empreintes_domaines"], limit_page_length=5000):
+			contenus[r.name] = r
 	lignes = []
 	for a, ligne in p["lignes"].items():
 		f = fiches.get(a)
@@ -717,8 +741,9 @@ def etat(d):
 			"protegee": ligne["protegee"],
 			"fiche": {
 				"name": f.name, "numero": f.numero, "statut": f.statut, "pdf": f.pdf or "",
-				"points": len(contenus.get(f.name, {}).get("points_a_verifier", [])),
-				"a_actualiser": not ligne["protegee"] and f.empreinte_variante != ligne["empreinte"],
+				"points": len(json.loads(contenus[f.name].contenu_json).get("points_a_verifier", [])),
+				**synchronisation.etat(d, p, a, json.loads(contenus[f.name].contexte_json), ctx_mere,
+					historique=not contenus[f.name].empreintes_domaines),
 			} if f else None,
 		})
 	distinctes = {x["empreinte"] for liste in p["photos"].values() for x in liste}
@@ -906,11 +931,30 @@ def creer_fiches(d, articles, forcer, progression):
 
 	categories = API.categories_caracteristiques(d)
 	regles = formats.regles(d)
+	from . import synchronisation as Y
+
 	a_faire, taches, reprises = [], [], {}
+	synchronisees, origines = {}, {doc_mere.name: doc_mere}
 	legendes_corrigees, legendes_initiales = {}, {}
 	for a in articles:
 		ligne, precedente = p["lignes"][a], fiches.get(a)
-		if precedente and precedente.empreinte_variante == ligne["empreinte"] and not forcer:
+		if precedente and not forcer and mere.statut == "Validé":
+			try:
+				v = API.document(precedente.name, "write")
+				r, pret = Y._preparer(d, p, v, doc_mere, set(Y.CHOIX), origines)
+				if r.get("origine_illisible"):
+					echecs[a] = r["raison_actualisation"]
+					continue
+				if pret:
+					synchronisees[a] = pret
+					a_faire.append(a)
+					continue
+				if r["classe"] == "a_jour":
+					continue
+			except Exception as exc:
+				echecs[a] = str(exc)[:300]
+				continue
+		elif precedente and precedente.empreinte_variante == ligne["empreinte"] and not forcer:
 			continue
 		a_faire.append(a)
 		if precedente and not forcer:
@@ -931,18 +975,21 @@ def creer_fiches(d, articles, forcer, progression):
 		if regles:
 			taches[-1]["requete"]["regles_format"] = regles
 	if not a_faire:
-		return "Toutes les fiches sont à jour" + (f" · {len(echecs)} variante(s) hors de la fiche du produit" if echecs else "")
+		return f"{len(echecs)} variante(s) en échec · " + next(iter(echecs.values())) if echecs else "Toutes les fiches sont à jour"
 
 	redigees, erreurs = _rediger_specificites(d, taches, progression, 30, 70)
 	echecs.update(erreurs)
 	specs = {**reprises, **redigees}
 	creees = 0
-	prets = [a for a in a_faire if a in specs]
+	prets = [a for a in a_faire if a in specs or a in synchronisees]
 	for i, a in enumerate(prets):
 		progression(f"Fiche et PDF : {i + 1} / {len(prets)} — {a}", 70 + int(28 * i / max(1, len(prets))))
 		try:
-			ctx, contenu, liens = preparer_fiche(d, p, a, ctx_mere, contenu_mere, specs[a],
-				initiales=legendes_initiales.get(a, specs[a].get("legendes")), corrections=legendes_corrigees.get(a))
+			if a in synchronisees:
+				contenu, ctx, liens = synchronisees[a]
+			else:
+				ctx, contenu, liens = preparer_fiche(d, p, a, ctx_mere, contenu_mere, specs[a],
+					initiales=legendes_initiales.get(a, specs[a].get("legendes")), corrections=legendes_corrigees.get(a))
 			v = API.nouvelle_version(d.name, GENRE, contenu, ctx, **liens)
 			frappe.db.commit()
 			creees += 1
@@ -957,8 +1004,8 @@ def creer_fiches(d, articles, forcer, progression):
 			frappe.db.rollback()
 			echecs[a] = "fiche enregistrée, PDF impossible : " + str(e)[:240]
 	message = f"{creees} fiche(s) de variante enregistrée(s)"
-	if reprises:
-		message += f" (dont {sum(1 for a in reprises if a not in echecs)} sans nouvel appel IA)"
+	if reprises or synchronisees:
+		message += f" (dont {sum(1 for a in reprises.keys() | synchronisees.keys() if a not in echecs)} sans nouvel appel IA)"
 	if illisibles:
 		message += f" · {len(illisibles)} photo(s) illisible(s)"
 	if echecs:
@@ -976,7 +1023,7 @@ def valider_fiches(d, articles, progression):
 	from aquaworld_ia.documents_produit.latex import generer_pdf
 
 	articles = _articles_du_lot(d, articles)
-	p = plan(d, articles)
+	p = plan_suivi(d, articles)
 	fiches = dernieres_fiches(d.name)
 	validees, points, perimees, deja, echecs = 0, 0, 0, 0, {}
 	candidates = [a for a in articles if a in fiches and not p["lignes"][a]["protegee"]]

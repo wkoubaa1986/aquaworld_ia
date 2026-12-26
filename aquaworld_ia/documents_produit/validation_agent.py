@@ -8,7 +8,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 import pymupdf
 
-from . import domaines, apercu, confirmations, constats, contexte as C, gamme_agent, latex, redaction, service, structure as S, variantes as V
+from . import synchronisation, apercu, confirmations, constats, contexte as C, gamme_agent, latex, redaction, service, structure as S, variantes as V
 
 
 def verifier_derniere(d, v):
@@ -29,12 +29,14 @@ def verifier_derniere(d, v):
 		raise ValueError("Relisez la dernière fiche du produit et son aperçu.")
 	if not v.variante:
 		return
-	if mere.statut != "Validé":
+	if mere.statut != "Validé" and v.version_mere != mere.name:
+		mere = V.derniere_validee(d.name)
+	if not mere or mere.statut != "Validé":
 		raise ValueError("Validez d’abord la fiche du produit, puis reprenez ses variantes avec reprendre=1.")
 	derniere = V.dernieres_fiches(d.name).get(v.variante)
 	if not derniere or derniere.name != v.name or v.version_mere != mere.name:
 		raise ValueError("Relisez la dernière variante de la fiche du produit actuelle.")
-	if not domaines.a_jour(service.document(mere.name), redaction.contexte_fiche(d)):
+	if not synchronisation.mere_compatible(service.document(mere.name), redaction.contexte_fiche(d), v.variante):
 		raise ValueError("Actualisez et validez d’abord la fiche du produit. Le dossier a changé.")
 	if (json.loads(v.contexte_json).get("fiche_variante") or {}).get("mere_validee") is False:
 		raise ValueError("Reprenez la variante avec enregistrer_fiches et reprendre=1 puis relisez son aperçu.")

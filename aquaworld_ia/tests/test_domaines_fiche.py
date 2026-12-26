@@ -96,3 +96,17 @@ class TestDomaines(unittest.TestCase):
 			{"/files/vue.png": "/files/autre.png", "/files/doc.pdf": "/files/doc.pdf"})
 		self.assertNotEqual(transmis["empreintes_domaines"]["photos"], attendu["photos"])
 		self.assertEqual(transmis["empreintes_domaines"], D.empreintes(transmis["contexte_json"], self.c))
+
+	def test_ancienne_somme_file_ambiguë_exige_les_deux_lignes(self):
+		url = "/files/vue.png"
+		ancien = dict(nom="autre.png", hash="a"*32, image=url, legende="autre")
+		nouveau = dict(nom="vue.png", hash="b"*32, image=url, legende="vue")
+		ctx = dict(variante="V", images=[ancien])
+		cible = dict(variante="V", images=[nouveau])
+		lignes = [frappe._dict(file_name=r["nom"], content_hash=r["hash"]) for r in (ancien, nouveau)]
+		with patch.object(frappe, "get_all", return_value=lignes):
+			self.assertFalse(D.modifications(C.comparer_fichiers(ctx, cible, True), cible))
+			self.assertTrue(D.modifications(C.comparer_fichiers(ctx, cible, False), cible))
+			lignes.pop()
+			self.assertTrue(D.modifications(C.comparer_fichiers(ctx, cible, True), cible))
+		self.assertEqual(ancien["hash"], "a"*32)

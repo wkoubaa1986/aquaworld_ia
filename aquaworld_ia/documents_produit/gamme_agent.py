@@ -66,24 +66,31 @@ def comparer(contenus, infos):
 	return ecarts
 
 
-def preparer_plan(d, demandes):
+def preparer_plan(d, demandes, *, mere=None, suivi=False):
+	def plan(articles):
+		if suivi:
+			return V.plan_suivi(d, articles)
+		return V.plan(d, articles, mere=mere) if mere else V.plan(d, articles)
+
 	erreurs = {}
 	try:
-		p = V.plan(d, demandes)
+		p = plan(demandes)
 	except Exception:
 		# Une photo ou un article devenu inaccessible ne doit pas faire échouer ses voisins.
-		p = V.plan(d, [])
+		p = plan([])
 		for a in demandes:
 			try:
-				p["lignes"].update(V.plan(d, [a])["lignes"])
+				p["lignes"].update(plan([a])["lignes"])
 			except Exception as exc:
 				erreurs[a] = traitement.message_echec(exc, "préparation de la variante")
 	return p, erreurs
 
 
 def suivi(dossier):
+	from . import synchronisation
+
 	d = service.dossier(dossier)
-	p, erreurs = preparer_plan(d, [r.article for r in d.variantes])
+	p, erreurs = preparer_plan(d, [r.article for r in d.variantes], suivi=True)
 	fiches = V.dernieres_fiches(d.name)
 	infos, contenus, groupes = {}, {}, {}
 	lignes, reste = [], defaultdict(list)
@@ -108,7 +115,11 @@ def suivi(dossier):
 					refs.append(a)
 			r.update(document=f.name, constats=len(points), pdf_pret=bool(v.pdf), validee=v.statut == "Validé",
 				en_file=bool(v.get("pdf_agent_demande_par")), erreur=v.get("pdf_agent_erreur") if not v.pdf else None)
-			if f.empreinte_variante != ligne["empreinte"] and not r["protegee"]:
+			if "redaction" in ligne:
+				r.update(synchronisation.etat(d, p, a, ctx, ctx, historique=not v.get("empreintes_domaines")))
+			else:
+				r["a_actualiser"] = f.empreinte_variante != ligne["empreinte"] and not r["protegee"]
+			if r["a_actualiser"]:
 				r["etat"] = "à actualiser"
 			elif r["erreur"]:
 				r["etat"] = "échec"

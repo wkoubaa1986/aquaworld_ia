@@ -186,6 +186,16 @@ def langues():
 	return frappe.get_all("Aquaworld IA Langue", fields=["code", "libelle", "rtl"], order_by="libelle")
 
 
+def contexte_a_jour(v, actuel):
+	if domaines.a_jour(v, actuel):
+		return True
+	if v.get("empreintes_domaines") or not v.get("contexte_json"):
+		return False
+	avant = json.loads(v.contexte_json)
+	return (v.empreinte_context == S.empreinte(S.contexte_version(avant))
+		and not domaines.modifications(C.comparer_fichiers(avant, actuel, True), actuel))
+
+
 def changements_contexte(avant, actuel):
 	libelles = {"article": "article", "variantes": "variantes couvertes ou leurs données", "sources": "sources",
 		"images": "photos ou légendes", "consignes": "consignes de rédaction", "plan": "plan des rubriques",
@@ -198,14 +208,14 @@ def changements_contexte(avant, actuel):
 
 def actualisations(d, versions, contextes):
 	"""Ne renvoyer que le diagnostic, sans charger les preuves de chaque version dans le navigateur."""
-	from . import actualisation, variantes as V
+	from . import actualisation, synchronisation, variantes as V
 
 	empreintes = {genre: S.empreinte(ctx) for genre, ctx in contextes.items()}
 	references = {}
 	for v in versions:
 		if v.langue == "fr":
 			references.setdefault((v.type_document, v.variante or ""), v.name)
-	plan = V.plan(d) if any(v.variante for v in versions) else None
+	plan = V.plan_suivi(d) if any(v.variante for v in versions) else None
 	perimees = {}
 	for v in versions:
 		if v.variante:
@@ -219,21 +229,22 @@ def actualisations(d, versions, contextes):
 		v.pop("empreinte_variante", None)
 		if traduction:
 			v.update(raison_actualisation="Nouvelle version française", actualisation="Retraduire avec l’IA", appel_ia=True)
-		elif perimee:
+		elif perimee or (v.variante and v.langue == "fr" and not v["protegee"]):
 			perimees[v.name] = v
 	# Les instantanés peuvent contenir de longs extraits de sources. Les lire par petits groupes.
 	noms = list(perimees)
 	for i in range(0, len(noms), 50):
 		for r in frappe.get_list(C.DOCUMENT, filters={"name": ["in", noms[i:i + 50]]},
-				fields=["name", "contexte_json", "contenu_json"], limit_page_length=50):
+				fields=["name", "contexte_json", "contenu_json", "empreintes_domaines"], limit_page_length=50):
 			v = perimees[r.name]
 			avant = json.loads(r.contexte_json)
-			if not v.variante and domaines.a_jour(frappe._dict(empreinte_context=v.empreinte_context,
+			if not v.variante and contexte_a_jour(frappe._dict(empreinte_context=v.empreinte_context, empreintes_domaines=r.empreintes_domaines,
 					contexte_json=r.contexte_json), contextes[v.type_document]):
 				v["a_actualiser"] = False
 				continue
 			if v.variante:
-				raison, action, ia = V.diagnostic_variante(avant, plan["lignes"].get(v.variante), plan["mere"])
+				v.update(synchronisation.etat(d, plan, v.variante, avant, contextes.get(V.GENRE), historique=not r.empreintes_domaines))
+				continue
 			else:
 				raison = changements_contexte(avant, contextes[v.type_document])
 				action, ia = "Réécriture du document par l’IA", True
@@ -727,7 +738,11 @@ def corriger(name, contenu):
 
 def _contexte_presentation(v, d):
 	"""Actualise la présentation sans modifier le contenu ni enregistrer de version."""
-	return presentation_actuelle(json.loads(v.contexte_json), d, v.type_document, v.get("variante"))
+	avant = json.loads(v.contexte_json)
+	actuel = presentation_actuelle(avant, d, v.type_document, v.get("variante"))
+	if actuel != avant and not domaines.modifications(C.comparer_fichiers(avant, actuel, not v.get("empreintes_domaines")), actuel):
+		return avant
+	return actuel
 
 
 def presentation_actuelle(ctx, d, genre, variante=None):

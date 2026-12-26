@@ -387,3 +387,49 @@ def ordre_attributs(noms):
 	except Exception:
 		return {}
 	return resultat
+
+
+def comparer_fichiers(avant, actuel, historique=False, cache=None):
+	"""Rendre l'ancien instantané comparable, sans le modifier ni en faire une preuve.
+
+	Avant le calcul sur les octets, une même adresse pouvait avoir deux lignes File
+	avec des hash différents. Exiger les deux traces à cette adresse, dont le couple
+	nom/hash enregistré. Ne jamais appliquer cette tolérance aux nouvelles versions.
+	"""
+	from copy import deepcopy
+
+	cache = {} if cache is None else cache
+	resultat = deepcopy(avant)
+
+	def alias(url, ancien, nouveau, nom=None):
+		if not historique or not url or ancien == nouveau or not all(
+				re.fullmatch("[0-9a-f]{32}", h or "") for h in (ancien, nouveau)):
+			return False
+		if url not in cache:
+			cache[url] = frappe.get_all("File", filters={"file_url": url}, fields=["file_name", "content_hash"])
+		return (any(f.content_hash == ancien and (nom is None or f.file_name == nom) for f in cache[url])
+			and any(f.content_hash == nouveau for f in cache[url]))
+
+	if avant.get("logo") == actuel.get("logo") and alias(avant.get("logo"), avant.get("logo_hash"), actuel.get("logo_hash")):
+		resultat["logo_hash"] = actuel["logo_hash"]
+	remplaces = {}
+	for cle, champ in (("sources", "fichier"), ("images", "image")):
+		vues = {r.get(champ): r for r in actuel.get(cle, [])}
+		for ligne in resultat.get(cle, []):
+			url = ligne.get(champ)
+			ref = vues.get(url)
+			if not ref:
+				continue
+			if alias(url, ligne.get("hash"), ref.get("hash"), ligne.get("nom")):
+				remplaces[ligne["hash"]] = ref["hash"]
+				ligne["hash"] = ref["hash"]
+			if (cle == "images" and avant.get("variante") and ligne.get("nom") and ref.get("nom")
+					and ligne.get("legende") == PurePosixPath(ligne["nom"]).stem
+					and ref.get("legende") == PurePosixPath(ref["nom"]).stem):
+				# Deux légendes de repli, pas une légende saisie.
+				ligne["legende"] = ref["legende"]
+	f = resultat.get("fiche_variante")
+	if f and remplaces and f.get("observations") == empreinte(dict.fromkeys(f.get("photos", []), "")):
+		f["photos"] = [remplaces.get(h, h) for h in f["photos"]]
+		f["observations"] = empreinte(dict.fromkeys(f["photos"], ""))
+	return resultat

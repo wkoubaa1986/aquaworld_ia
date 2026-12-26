@@ -6,7 +6,7 @@ import re
 
 import frappe
 
-from . import domaines, redaction, service, structure as S
+from . import redaction, service, structure as S
 
 # Garder également les références de composants (qui ne sont pas forcément des variantes du dossier).
 REFERENCE = re.compile(r"(?<![\w-])(?=[A-Za-z0-9._/-]*[A-Za-z])(?=[A-Za-z0-9._/-]*[0-9])[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*(?![\w-])")
@@ -72,16 +72,16 @@ def source(d, genre, nom):
 	if not derniere or derniere.name != v.name:
 		raise ValueError("Repartez de la dernière version française validée.")
 	if v.variante:
-		from . import contexte as C, variantes as V
+		from . import contexte as C, synchronisation, variantes as V
 
 		C.article_lisible(v.variante)
-		p = V.plan(d, [v.variante])
+		p = V.plan_suivi(d, [v.variante])
 		ligne = p["lignes"].get(v.variante)
 		if (not ligne or not p["mere"] or p["mere"].statut != "Validé" or v.version_mere != p["mere"].name
 				or v.empreinte_variante != ligne["empreinte"]
-				or not domaines.a_jour(service.document(v.version_mere), redaction.contexte_fiche(d))):
+				or not synchronisation.mere_compatible(service.document(v.version_mere), redaction.contexte_fiche(d), v.variante)):
 			raise ValueError("Actualisez les fiches françaises du produit et de la variante.")
-	elif not domaines.a_jour(v, redaction.contexte_document(d, genre)):
+	elif not service.contexte_a_jour(v, redaction.contexte_document(d, genre)):
 		raise ValueError("Le dossier a changé. Actualisez le français avant de traduire.")
 	ctx, original = json.loads(v.contexte_json), json.loads(v.contenu_json)
 	if original.get("points_a_verifier") or service.presentation_actuelle(ctx, d, genre, v.variante) != ctx:

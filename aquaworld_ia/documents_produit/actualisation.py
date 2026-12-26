@@ -126,9 +126,10 @@ def actualiser_fiche(code=None, document=None, domaines=None, appliquer=0):
 	v = service.document(mere.name, "write" if appliquer else "read")
 	avant, contenu = json.loads(v.contexte_json), json.loads(v.contenu_json)
 	actuel = redaction.contexte_fiche(d)
-	bilan = diagnostic(avant, actuel, contenu)
+	comparable = C.comparer_fichiers(avant, actuel, not v.get("empreintes_domaines"))
+	bilan = diagnostic(comparable, actuel, contenu)
 	ctx = presentation(avant, actuel, choix)
-	changes = D.modifications(avant, ctx)
+	changes = D.modifications(C.comparer_fichiers(avant, ctx, not v.get("empreintes_domaines")), ctx)
 	if document and document != v.name:
 		# Rejeu de la même demande après perte de la réponse, sans toucher à une autre version.
 		initiale = service.document(document)

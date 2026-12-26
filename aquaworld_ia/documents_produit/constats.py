@@ -7,7 +7,7 @@ import re
 
 import frappe
 
-from . import domaines, confirmations as F, formats, gamme, plan as PL, structure as S, une_page, variantes as V
+from . import confirmations as F, formats, gamme, plan as PL, structure as S, une_page, variantes as V
 
 PAGE = S.PAGE_SOURCE
 CONFORMITE = re.compile(r"(?<!\w)(CE(?!\w)|(?i:NSF|ISO|RoHS|WQA|FDA)(?![a-zA-Z]))")
@@ -353,15 +353,19 @@ def recalculer(v, pages=None):
 	if v.variante:
 		if v.variante not in {r.article for r in d.variantes}:
 			raise ValueError("La variante ne figure plus dans le dossier.")
+		from . import synchronisation
+
 		p = V.plan(d, [v.variante])
+		if p["mere"] and p["mere"].statut != "Validé" and p["mere"].name != v.version_mere:
+			p = V.plan_suivi(d, [v.variante])
 		ligne, mere = p["lignes"][v.variante], p["mere"]
-		if not mere or ligne["empreinte"] != v.empreinte_variante:
+		if not mere or mere.name != v.version_mere:
 			raise ValueError("Actualisez la variante à partir de la fiche du produit en cours.")
-		ctx = V.contexte_variante(ctx, ligne["info"], ligne["photos"], mere.name, ligne["empreinte_specifiques"],
-			logo=p["logo_galerie"])
-		ctx["fiche_variante"]["mere_validee"] = mere.statut == "Validé"
-		ctx = service.presentation_actuelle(ctx, d, V.GENRE, v.variante)
-	elif not domaines.a_jour(v, ctx):
+		cible = synchronisation.cible(d, p, v.variante, ctx)
+		if not synchronisation.verifier_empreinte(v, p, cible):
+			raise ValueError("Actualisez la variante à partir de la fiche du produit en cours.")
+		ctx = cible
+	elif not service.contexte_a_jour(v, ctx):
 		raise ValueError("Actualisez le document avant validation. Les données du dossier ont changé.")
 	contenu = S.normaliser(json.loads(v.contenu_json), ctx)
 	if genre == S.TYPES[1]:

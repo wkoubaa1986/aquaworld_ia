@@ -6,7 +6,7 @@ from functools import partial
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
-from . import domaines, constats, contexte as C, gamme_agent, pdf_agent, redaction, service, structure as S, traitement, variantes as V
+from . import constats, contexte as C, gamme_agent, pdf_agent, redaction, service, structure as S, traitement, variantes as V
 
 
 def _version(d, ctx, contenu, derniere, precedente, appliquer, justifications=None, cache=None,
@@ -27,7 +27,7 @@ def _sauver(d, ctx, contenu, derniere, precedente, appliquer, type_document, lie
 	if type_document == V.GENRE and not liens.get("variante") and not liens.get("source_fr"):
 		ctx["correction_humaine"] = True
 	avant = service.document(derniere.name) if derniere else None
-	identique = bool(avant and domaines.a_jour(avant, ctx)
+	identique = bool(avant and service.contexte_a_jour(avant, ctx)
 		and json.loads(avant.contenu_json) == contenu
 		and (avant.source_fr or None) == liens.get("source_fr")
 		and (not liens.get("source_fr") or avant.rtl == liens["rtl"])
@@ -143,22 +143,21 @@ def _specificites(d, demande, ligne, contenu_mere, categories):
 
 
 def _reprendre_apres_validation(d, v, p, appliquer, cache):
-	"""Nouvelle version immuable. Ne changer que la filiation et le point automatique de la mère."""
-	m, a = p["mere"], v.variante
-	ligne = p["lignes"][a]
-	ctx = json.loads(v.contexte_json)
-	fiche = ctx["fiche_variante"]
-	avant = V.base_variante(m.name, False, ligne["empreinte_specifiques"], p["logo_galerie"], d.get("format_fiche"))
-	if (m.statut != "Validé" or v.version_mere != m.name or fiche.get("mere_validee") is not False
-			or S.empreinte(avant) != v.empreinte_variante or v.statut != "Brouillon"
-			or not domaines.a_jour(service.document(m.name), redaction.contexte_fiche(d))
-			or service.presentation_actuelle(ctx, d, V.GENRE, a) != ctx):
+	"""Même comparaison à la mère d'origine que la synchronisation, sous le verrou du lot agent."""
+	from . import synchronisation as Y
+
+	m = service.document(p["mere"].name)
+	if m.statut != "Validé" or not Y.mere_compatible(m, redaction.contexte_fiche(d), v.variante):
 		raise ValueError("D’autres données ont changé. Relisez le dossier puis actualisez la variante.")
-	fiche["mere_validee"] = True
-	contenu = json.loads(v.contenu_json)
-	contenu["points_a_verifier"] = [t for t in contenu["points_a_verifier"] if t != V.point_mere(m.numero)]
+	rapport, pret = Y._preparer(d, p, v, m, set(Y.CHOIX), {m.name: m})
+	if rapport["classe"] == "specificites":
+		raise ValueError("Les données ont changé. " + rapport["raison_actualisation"])
+	if not pret:
+		return dict(code=v.variante, applique=bool(appliquer), identique=True, document=v.name, numero=v.numero,
+			statut=v.statut, pdf_pret=bool(v.pdf))
+	contenu, ctx, liens = pret
 	return _version(d, ctx, contenu, v, v.name, appliquer, ctx["redaction_agent"].get("justifications"), cache,
-		verrou_variante=True, variante=a, version_mere=m.name, empreinte_variante=ligne["empreinte"])
+		verrou_variante=True, **liens)
 
 
 def _variante(d, demande, p, mere, fiches, categories, appliquer, cache):
