@@ -13,7 +13,8 @@ Fiche et manuel partagent sources, photos, marque et en-tête. Chaque onglet a s
 4. Relire et produire — corriger la version, résoudre les points ou **Traiter avec l’IA**. **Générer le PDF**, **Valider et générer le PDF** ou **Traduire**.
 
 Règles utiles
-- Chaque rédaction, correction ou PDF crée une nouvelle version ; les anciennes restent.
+- Chaque nouvelle version conserve les précédentes.
+- Dans Présenter, **Réglages distincts pour les variantes** copie la fiche mère. Avec le QR dans les illustrations juste après la présentation, la galerie s’adapte à la page. Sous 20 mm par case, seules les vues suivantes passent en suite.
 - Résoudre et enregistrer les points. Relire les constats dans voir_version ou diagnostiquer_fiche. Les blocages empêchent la validation MCP et celle des textes de l’agent à l’écran. Avertissements en commentaire, appels MCP dans issues.
 - Mise en page, logo, en-tête ou photos changés : refaire le PDF suffit. Marque commerciale changée ou variantes ajoutées : nouvelle rédaction.
 - Fiche 1 page : « Sous-titre » et « Points clés » se saisissent à Relire. Si l’aperçu fait 2 pages, raccourcir. Choisir le modèle avant de rédiger : l’IA écrit court.

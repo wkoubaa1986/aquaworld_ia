@@ -70,6 +70,7 @@ class TestRedaction(unittest.TestCase):
 	def test_dossier_existant_hors_selection_et_diagnostic_natif(self):
 		self.d.update(name="D", article="M", consignes="Produit", consignes_variantes="Options",
 			plans={"fiche": ["Utilisation"]}, variantes=[frappe._dict(article="V1")],
+			mises_en_page={"variante": {"hauteur_photo_principale": 34}},
 			connaissances_generales=1, variante_modele="EX", marque_document="Marque")
 		self.db.get_value.return_value = "D"
 		self.versions = [frappe._dict(name=n, langue="fr", type_document=V.GENRE, empreinte_context="avant") for n in ("F", "F0")]
@@ -80,6 +81,8 @@ class TestRedaction(unittest.TestCase):
 		self.assertFalse(suite["variantes"][0]["selectionne"])
 		self.assertEqual(r["marque"], "Marque")
 		self.assertEqual(r["consignes_variantes"], "Options")
+		self.assertEqual(r["mise_en_page_variantes"]["hauteur_photo"], 34)
+		self.assertEqual(r["mise_en_page"]["hauteur_photo"], 65)
 		self.assertEqual(r["plan"][0]["titre"], "Utilisation")
 		self.assertIn(T.PL.CONSIGNE, r["regles"]["fiche"])
 		self.assertIn(T.CONNAISSANCES_GENERALES, r["regles"]["fiche"])

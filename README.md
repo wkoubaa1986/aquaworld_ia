@@ -993,6 +993,13 @@ Pour créer un format, donnez à `enregistrer_format_fiche` des `valeurs` dont l
 avant toute création. Réutilisez-le ou indiquez son identifiant dans `distinct_de` si la différence est voulue.
 Un doublon exact reste refusé. Un nouveau dessin de page nécessite du code.
 
+Un format de fiche accepte aussi `mise_en_page_variantes`. Fournissez une disposition complète,
+ou `null` pour reprendre la fiche mère. Les deux dispositions sont enregistrées dans la même version
+du format. Le format retire les adresses et légendes de QR et les choix propres aux fichiers.
+À l’application, chaque disposition retrouve ceux du dossier. La première disposition distincte
+reprend ceux de la mère. Un format sans disposition de variantes rétablit l’héritage.
+La comparaison indique ce changement avant la confirmation. Le manuel reste indépendant.
+
 Pour choisir un format, utilisez `preparer_dossier_produit` avec le code et `valeurs={"format_fiche": "…"}`
 seul. L’écriture et l’application proposent un aperçu par défaut. Pour enregistrer, passez `appliquer=1` et,
 pour un dossier existant, le `modifie_le` de la comparaison. Les modifications de la bibliothèque nécessitent
@@ -1305,6 +1312,21 @@ UN appel par variante — celui des spécificités, étendu). La réponse porte,
 titre proposé par l’IA). Le nom est raccourci s’il le faut, jamais la référence ni la marque. Le titre d’une version
 passe de 140 à 255 caractères (`Document Produit.titre`, migration).
 
+**Présenter les variantes séparément** (26/12/2026). Dans Présenter, ouvrez Mise en page. Cochez
+**Réglages distincts pour les variantes** pour copier la disposition de la mère. Choisissez la fiche mère
+ou toutes les variantes dans **Modifier la présentation de**. Les modifications restent dans le jeu choisi.
+Pour choisir une grande vue ou les largeurs libres par fichier, ouvrez d’abord la fiche de la variante.
+Ces choix suivent chaque fichier là où il apparaît. L’ordre des photos de la mère reste inchangé.
+Décochez pour supprimer le jeu distinct. Enregistrez puis générez le PDF des versions concernées.
+
+Le MCP lit `mise_en_page` et `mise_en_page_variantes` dans `dossier_redaction`. Pour écrire avec
+`preparer_dossier_produit`, envoyez l’objet complet `mises_en_page` avec `fiche`, `manuel` et éventuellement
+`variante`. L’absence de `variante` garde la présentation de la mère et l’ajustement historique de la grille
+à une colonne. La clé présente désigne un jeu complet et indépendant. Préservez le lien du QR.
+Les noms `hauteur_photo_principale` (20–120 mm), `largeur_photo_principale` (20–80 %, plafonnée à
+55 % côte à côte), `nombre_colonnes_galerie` (1–4) et `taille_qr_code` (15–40 mm) sont acceptés à la place
+de `hauteur_photo`, `largeur_photo`, `colonnes_photos` et `qr_taille`. Employez un seul nom par réglage.
+
 **Photos, logo et QR sur la même page A4** (26/12/2026). Dans la fiche détaillée, laissez
 « Le produit en images » juste après la présentation et placez le QR dans les illustrations.
 La page du sommaire, les sauts demandés, le choix « Page entière », l’ordre des blocs et les autres
@@ -1319,6 +1341,12 @@ choisie avec les légendes réelles, puis une grille plus dense (jusqu’à quat
 réduit la photo principale. Les dimensions des photos sont des maxima. Les proportions sont conservées.
 Le minimum de **20 mm** concerne la case, une vue panoramique peut être moins haute.
 Le QR garde sa taille de 15 à 40 mm même quand on masque les légendes des photos.
+
+Les deux cases sont cochées par défaut. Désactiver **Regrouper les photos, le logo et le QR**
+(`regrouper_photos_qr=0`) reprend la disposition historique, où le QR peut passer à la page suivante.
+Avec le regroupement actif, décochez **Conserver la galerie sur une page si possible**
+(`conserver_galerie_sur_une_page=0`) pour privilégier un premier groupe court et laisser les autres
+rangées suivre dans le fil du document. Les deux options utilisent 0 ou 1.
 
 Si la galerie entière ne tient plus à ce minimum, la photo principale, les premières vues, le logo
 et le QR restent ensemble. Les autres vues continuent en grille sur la page suivante, chacune

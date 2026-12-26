@@ -63,6 +63,7 @@ const dpLireCategories = brut => {const vues=new Set();return String(brut||'').s
 const DP_BLOCKS = {presentation:'Description et photo principale',rubriques:'Rubriques du document',caracteristiques:'Caractéristiques techniques',variantes:'Gamme et configurations',illustrations:'Le produit en images'};
 // Les quatre étapes du travail, dans l'ordre où on les fait : l'écran suit cet ordre (refonte du 06/11/2026).
 const DP_POLICES={'':'Noto Sans (par défaut)',noto_sans:'Noto Sans',open_sans:'Open Sans',lato:'Lato',montserrat:'Montserrat',roboto:'Roboto',poppins:'Poppins',oswald:'Oswald',noto_serif:'Noto Serif',eb_garamond:'EB Garamond',inter:'Inter',manrope:'Manrope'};
+const DP_AIDE_MOSAIQUE='Une grande vue à gauche et jusqu’à trois rangs à droite. Le logo et le QR peuvent partager un rang. La photo principale reste dans la présentation.';
 const DP_AIDE_LIBRE='Galerie libre : chaque photo a sa largeur (% de la ligne). Les photos s’enchaînent de gauche à droite et passent à la ligne quand la ligne est pleine : 100 = une photo par ligne, 50 + 50 = deux côte à côte, 30 + 30 + 40 = trois. La hauteur suit les proportions de chaque photo.';
 const DP_STEPS = {preparer:'Préparer',presenter:'Présenter',rediger:'Rédiger',relire:'Relire et produire'};
 // Modèles de consignes de rédaction : un point de départ à modifier, jamais une preuve technique (cf. traitement.generer).
@@ -74,7 +75,7 @@ const DP_CONSIGNES = [
   {nom:'Manuel d’entretien détaillé', texte:'Manuel orienté entretien et dépannage. Détailler chaque opération d’entretien pas à pas (remplacement des cartouches, désinfection, contrôle des fuites), avec la fréquence et les signes qui indiquent qu’elle est nécessaire. Prévoir une rubrique de dépannage sous forme « symptôme → cause probable → action ». Rappeler les consignes de sécurité documentées avant toute intervention.'},
   {nom:'Export / traduction', texte:'Document destiné à être traduit en plusieurs langues. Phrases courtes et sans tournures idiomatiques, vocabulaire technique standard, unités internationales (bar, L/h, mm). Éviter les références propres au marché local (normes ou services locaux) sauf si elles sont dans les sources.'},
 ];
-const dpLayoutDefault = () => ({position_photo:'apres',largeur_photo:65,hauteur_photo:65,alignement_titre:'gauche',couleur:'#087E8B',ordre:['presentation','illustrations','rubriques','caracteristiques','variantes'],position_marque:'avant_titre',alignement_marque:'gauche',largeur_logo:32,afficher_nom_marque:0,logo_x:150,logo_y:8,photos_variantes:0,colonnes_photos:1,hauteur_vignettes:55,style_galerie:'mosaique',photo_grande:'',tableau_variantes:'croise',sauts_page:[],alignement_galerie:'gauche',largeur_galerie:100,galerie_pleine_page:0,largeurs_photos:{},police:'',police_titres:'',taille_police:10,largeur_grande:62,legendes_galerie:1,legende_alignement:'centre',legende_couleur:'texte',largeur_mosaique:100,libelle_croise:'nom_sans_parent',style_titres:'simple',sommaire:0,alignement_vertical_photo:'haut',qr_url:'',qr_legende:'',qr_position:'illustrations',qr_alignement:'droite',qr_taille:22});
+const dpLayoutDefault = () => ({position_photo:'apres',largeur_photo:65,hauteur_photo:65,alignement_titre:'gauche',couleur:'#087E8B',ordre:['presentation','illustrations','rubriques','caracteristiques','variantes'],position_marque:'avant_titre',alignement_marque:'gauche',largeur_logo:32,afficher_nom_marque:0,logo_x:150,logo_y:8,photos_variantes:0,regrouper_photos_qr:1,conserver_galerie_sur_une_page:1,colonnes_photos:1,hauteur_vignettes:55,style_galerie:'mosaique',photo_grande:'',tableau_variantes:'croise',sauts_page:[],alignement_galerie:'gauche',largeur_galerie:100,galerie_pleine_page:0,largeurs_photos:{},police:'',police_titres:'',taille_police:10,largeur_grande:62,legendes_galerie:1,legende_alignement:'centre',legende_couleur:'texte',largeur_mosaique:100,libelle_croise:'nom_sans_parent',style_titres:'simple',sommaire:0,alignement_vertical_photo:'haut',qr_url:'',qr_legende:'',qr_position:'illustrations',qr_alignement:'droite',qr_taille:22});
 const dpLogoUrl = b => dpUrl(b?.logo)+(b?.logo_hash?'?v='+encodeURIComponent(b.logo_hash):'');
 // Dispositions d'une illustration ou d'un tableau dans sa rubrique (07/11/2026) : un pictogramme par choix.
 const DP_POSITIONS={droite:'Texte à gauche · à droite',gauche:'À gauche · texte à droite',dessous:'Sous le texte',dessus:'Au-dessus du texte'};
@@ -285,9 +286,10 @@ class DocumentsProduit {
   renderStructure() {
     const z=this.root.find('.dp-layout'),m=this.layoutValues();
     const options=(items,value)=>Object.entries(items).map(([v,label])=>`<option value="${v}" ${v===value?'selected':''}>${label}</option>`).join('');
-    z.html(`<summary><span>Mise en page · ${this.activeTab==='fiche'?'fiche technique':'manuel'}</span><small class="dp-layout-summary">${dpEsc(this.layoutSummary())}</small></summary>
+    z.html(`<summary><span>Mise en page · ${this.cleDisposition()==='variante'?'variantes':this.activeTab==='fiche'?'fiche technique':'manuel'}</span><small class="dp-layout-summary">${dpEsc(this.layoutSummary())}</small></summary>
       <div class="dp-designer-grid"><div>
       ${this.activeTab==='fiche'?`<div class="dp-bloc dp-bloc-fixe"><div class="dp-bloc-head"><h3>Modèle de la fiche</h3></div>
+      ${this.choixDisposition()}
       <label class="dp-label">Modèle<select class="form-control dp-modele-fiche">${options({'':'Fiche détaillée — plusieurs pages, réglages ci-dessous','une_page':'Fiche 1 page — habillage fixe'},m.modele||'')}</select></label>
       <p class="dp-muted dp-modele-fiche-aide" ${m.modele==='une_page'?'':'hidden'}>Une seule page, toujours habillée de la même façon : en-tête, « FICHE TECHNIQUE / référence », grand titre, sous-titre, présentation, points clés, première photo du produit, caractéristiques en deux tableaux, rubriques sur deux colonnes ; en pied, le QR du produit et l’état du document ; derrière toute la page, le sigle de l’entreprise en filigrane léger. De cette mise en page servent seulement le lien et la légende du QR, et l’intensité, la largeur et l’inclinaison du « Logo en filigrane » (inutile de le cocher) : les autres réglages restent en mémoire pour la fiche détaillée. Le sous-titre et les points clés se saisissent à l’étape Relire. Si l’aperçu annonce 2 pages, raccourcissez les textes.</p></div>`:''}
       <p class="dp-muted">Les réglages suivent l’ordre du document : déplacez un bloc avec ses flèches (ou en le glissant) et ses réglages suivent.</p>
@@ -327,6 +329,9 @@ class DocumentsProduit {
       <label class="dp-label">Alignement<select class="form-control dp-qr-align">${options({gauche:'À gauche',centre:'Centré',droite:'À droite'},m.qr_alignement)}</select></label>
       <label class="dp-label">Taille (mm)<input class="form-control dp-qr-taille" type="number" min="15" max="40" step="1" value="${m.qr_taille}"></label></div>
       <div class="dp-actions" style="margin-top:8px">${this.data.lien_woocommerce?.url?`<button type="button" class="btn btn-default btn-sm dp-qr-woo">Reprendre le lien WooCommerce de l’article</button><span class="dp-muted">${dpEsc(this.data.lien_woocommerce.serveur)} · produit n° ${dpEsc(this.data.lien_woocommerce.id)}</span>`:'<span class="dp-muted">L’article parent n’est pas lié à WooCommerce : saisissez le lien à la main.</span>'}</div>
+      <label class="dp-label"><input type="checkbox" class="dp-regrouper-qr" ${m.regrouper_photos_qr?'checked':''}> Regrouper les photos, le logo et le QR</label>
+      <label class="dp-label"><input type="checkbox" class="dp-label-galerie" ${m.conserver_galerie_sur_une_page?'checked':''}> Conserver la galerie sur une page si possible</label>
+      <p class="dp-muted">Pour la fiche détaillée, placez le QR dans les illustrations juste après la présentation, sans saut de page. Le regroupement garde le QR à sa taille. Une grille plus compacte peut remplacer la disposition choisie. Sous 20 mm par case, les autres vues continuent sur la page suivante.</p>
       <p class="dp-muted dp-qr-status" role="status"></p></div>
       <div class="dp-actions" style="margin-top:14px"><button class="btn btn-default btn-sm dp-copy-layout">Reprendre la présentation d’un autre dossier…</button>${frappe.user.has_role('System Manager')?'<button class="btn btn-default btn-sm dp-set-base" title="Tout nouveau dossier produit partira de la mise en page (fiche et manuel) et de l’en-tête de ce dossier">Faire de cette présentation la base des nouveaux dossiers…</button>':''}<button class="btn btn-default btn-sm dp-reset-layout">Disposition initiale</button></div>
       <p class="dp-muted dp-layout-status" role="status" style="margin-top:10px">La mise en page s’applique en générant le PDF d’une version, sans nouvelle rédaction IA.</p>
@@ -334,22 +339,36 @@ class DocumentsProduit {
       <div class="dp-layout-preview"></div>
       <div class="dp-live-pages"></div></div></div>`);
     this.liveLayout=true;
+    z.find('.dp-separer-variantes').on('change',e=>{
+      this.separerVariantes(e.target.checked);
+      this.renderStructure();this.layoutChanged();
+    });
+    z.find('.dp-cible-disposition').on('change',e=>{
+      this.editionVariantes=e.target.value==='variante';
+      this.renderStructure();
+    });
+    z.find('.dp-regrouper-qr,.dp-label-galerie').on('change',()=>{
+      this.layouts[this.cleDisposition()]={...this.layoutValues(),
+        regrouper_photos_qr:Number(z.find('.dp-regrouper-qr').prop('checked')),
+        conserver_galerie_sur_une_page:Number(z.find('.dp-label-galerie').prop('checked'))};
+      this.layoutChanged();
+    });
     // « dp-modele » est la liste « Variante modèle » de l'étape Préparer, lue par configValues : ne pas réemployer ce nom.
     z.find('.dp-modele-fiche').on('change',e=>{
       const m2={...this.layoutValues()};
       if(e.target.value==='une_page')m2.modele='une_page';else delete m2.modele;
-      this.layouts[this.activeTab]=m2;
+      this.layouts[this.cleDisposition()]=m2;
       z.find('.dp-modele-fiche-aide').prop('hidden',m2.modele!=='une_page');
       // Les champs propres à la fiche 1 page de l'étape Relire suivent le choix, sans recharger la version ouverte.
       const champs=this.root.find('.dp-une-page-champs');
-      if(champs.length)champs.prop('hidden',m2.modele!=='une_page'&&!champs.find('.dp-sous-titre').val().trim()&&!champs.find('.dp-points-cles').val().trim());
+      if(champs.length&&this.cleDisposition()===this.cleDisposition(this.varianteOuverte()))champs.prop('hidden',m2.modele!=='une_page'&&!champs.find('.dp-sous-titre').val().trim()&&!champs.find('.dp-points-cles').val().trim());
       this.renderLayoutPreview();this.layoutChanged();
     });
     z.find('.dp-filigrane,.dp-filigrane-opacite,.dp-filigrane-largeur,.dp-filigrane-rotation,.dp-filigrane-pages,.dp-filigrane-gris,.dp-filigrane-plan,.dp-filigrane-detourer').on('input change',()=>{
       const actif=z.find('.dp-filigrane').prop('checked'),nombre=(selecteur,min,max,def)=>Math.max(min,Math.min(max,Math.round(Number(z.find(selecteur).val())||def)));
       const f={filigrane:actif?1:0,filigrane_opacite:nombre('.dp-filigrane-opacite',3,20,8),filigrane_largeur:nombre('.dp-filigrane-largeur',20,100,60),filigrane_rotation:[0,30,45].includes(Number(z.find('.dp-filigrane-rotation').val()))?Number(z.find('.dp-filigrane-rotation').val()):0,filigrane_pages:z.find('.dp-filigrane-pages').val()==='premiere'?'premiere':'toutes',filigrane_gris:z.find('.dp-filigrane-gris').prop('checked')?1:0,filigrane_plan:z.find('.dp-filigrane-plan').val()==='dessus'?'dessus':'fond',filigrane_detourer:z.find('.dp-filigrane-detourer').prop('checked')?1:0};
       z.find('.dp-filigrane-reglages').css('display',actif?'grid':'none');z.find('.dp-filigrane-opacite-valeur').text(f.filigrane_opacite+' %');z.find('.dp-filigrane-largeur-valeur').text(f.filigrane_largeur+' % de la page');
-      this.layouts[this.activeTab]={...this.layoutValues(),...f};
+      this.layouts[this.cleDisposition()]={...this.layoutValues(),...f};
       this.renderLayoutPreview();this.layoutChanged();
     });
     z.find('.dp-layout-position,.dp-layout-valign,.dp-layout-title-align,.dp-layout-width,.dp-layout-height,.dp-layout-color,.dp-style-titres,.dp-sommaire,.dp-police,.dp-police-titres,.dp-taille-police,.dp-layout-brand-position,.dp-layout-brand-align,.dp-layout-logo-width,.dp-layout-brand-name,.dp-logo-x,.dp-logo-y,.dp-qr-url,.dp-qr-legende,.dp-qr-position,.dp-qr-align,.dp-qr-taille').on('input change',e=>{
@@ -358,7 +377,7 @@ class DocumentsProduit {
       const largeur=borne('.dp-layout-width',20,maximum,65);
       if(Number(z.find('.dp-layout-width').val())>maximum)z.find('.dp-layout-width').val(largeur);
       z.find('.dp-layout-width').attr('max',maximum);
-      this.layouts[this.activeTab]={...this.layoutValues(),position_photo:position,largeur_photo:largeur,hauteur_photo:borne('.dp-layout-height',20,120,65),alignement_vertical_photo:z.find('.dp-layout-valign').val()||'haut',alignement_titre:z.find('.dp-layout-title-align').val(),couleur:z.find('.dp-layout-color').val(),position_marque:z.find('.dp-layout-brand-position').val(),alignement_marque:z.find('.dp-layout-brand-align').val(),largeur_logo:borne('.dp-layout-logo-width',10,70,32),afficher_nom_marque:z.find('.dp-layout-brand-name').prop('checked')?1:0,logo_x:Number(z.find('.dp-logo-x').val())||0,logo_y:Number(z.find('.dp-logo-y').val())||0,
+      this.layouts[this.cleDisposition()]={...this.layoutValues(),position_photo:position,largeur_photo:largeur,hauteur_photo:borne('.dp-layout-height',20,120,65),alignement_vertical_photo:z.find('.dp-layout-valign').val()||'haut',alignement_titre:z.find('.dp-layout-title-align').val(),couleur:z.find('.dp-layout-color').val(),position_marque:z.find('.dp-layout-brand-position').val(),alignement_marque:z.find('.dp-layout-brand-align').val(),largeur_logo:borne('.dp-layout-logo-width',10,70,32),afficher_nom_marque:z.find('.dp-layout-brand-name').prop('checked')?1:0,logo_x:Number(z.find('.dp-logo-x').val())||0,logo_y:Number(z.find('.dp-logo-y').val())||0,
         style_titres:z.find('.dp-style-titres').val()||'simple',sommaire:Number(z.find('.dp-sommaire').val())||0,police:z.find('.dp-police').val()||'',police_titres:z.find('.dp-police-titres').val()||'',taille_police:Number(z.find('.dp-taille-police').val())||10,
         qr_url:(z.find('.dp-qr-url').val()||'').trim(),qr_legende:(z.find('.dp-qr-legende').val()||'').trim().slice(0,120),qr_position:z.find('.dp-qr-position').val(),qr_alignement:z.find('.dp-qr-align').val(),qr_taille:borne('.dp-qr-taille',15,40,22)};
       this.clampLogoPosition();
@@ -379,7 +398,7 @@ class DocumentsProduit {
       if(deux)z.find('.dp-layout-width').val(50);
       z.find('.dp-layout-position').val(deux?'gauche':'apres').trigger('change');
     });
-    z.find('.dp-saut-page').on('change',()=>{this.layouts[this.activeTab]={...this.layoutValues(),sauts_page:z.find('.dp-saut-page:checked').map((_,el)=>el.dataset.block).get()};this.renderLayoutPreview();this.layoutChanged();});
+    z.find('.dp-saut-page').on('change',()=>{this.layouts[this.cleDisposition()]={...this.layoutValues(),sauts_page:z.find('.dp-saut-page:checked').map((_,el)=>el.dataset.block).get()};this.renderLayoutPreview();this.layoutChanged();});
     z.find('.dp-copy-layout').on('click',()=>this.copierPresentation());
     z.find('.dp-set-base').on('click',()=>this.definirPresentationBase());
     // Ordre des photos depuis le bloc « Le produit en images » (demande 07/11/2026) : on déplace la carte de l'étape
@@ -392,9 +411,9 @@ class DocumentsProduit {
       this.renderStructure();this.layoutChanged();
       this.root.find(`.dp-photo-largeur-item[data-image="${CSS.escape(url)}"] .dp-photo-${b.hasClass('dp-photo-up')?'up':'down'}`).trigger('focus');
     });
-    z.find('.dp-reset-layout').on('click',()=>{this.layouts[this.activeTab]=dpLayoutDefault();this.renderStructure();this.layoutChanged();this.showState(this.data.dossier);});
+    z.find('.dp-reset-layout').on('click',()=>{this.layouts[this.cleDisposition()]=dpLayoutDefault();this.renderStructure();this.layoutChanged();this.showState(this.data.dossier);});
     z.find('.dp-photo-group').val(String(m.photos_variantes));z.find('.dp-photo-columns').val(String(m.colonnes_photos));
-    z.find('.dp-photo-group,.dp-photo-columns,.dp-photo-hauteur,.dp-photo-style,.dp-photo-grande,.dp-photo-grande-largeur,.dp-photo-mosaique-largeur,.dp-variant-table,.dp-libelle-croise,.dp-legendes,.dp-legende-align,.dp-legende-couleur,.dp-galerie-align,.dp-galerie-largeur,.dp-galerie-pleine-page,.dp-photo-largeur').on('input change',()=>{const h=Math.max(25,Math.min(90,Math.round(Number(z.find('.dp-photo-hauteur').val())||55))),lg=Math.max(30,Math.min(75,Math.round(Number(z.find('.dp-photo-grande-largeur').val())||62))),lm=Math.max(50,Math.min(100,Math.round(Number(z.find('.dp-photo-mosaique-largeur').val())||100)));this.layouts[this.activeTab]={...this.layoutValues(),largeur_mosaique:lm,photos_variantes:Number(z.find('.dp-photo-group').val()),colonnes_photos:Number(z.find('.dp-photo-columns').val()),hauteur_vignettes:h,style_galerie:z.find('.dp-photo-style').val()||'grille',photo_grande:z.find('.dp-photo-grande').val()||'',largeur_grande:lg,tableau_variantes:z.find('.dp-variant-table').val()||'liste',libelle_croise:z.find('.dp-libelle-croise').val()||'nom_sans_parent',legendes_galerie:Number(z.find('.dp-legendes').val()),legende_alignement:z.find('.dp-legende-align').val()||'gauche',legende_couleur:z.find('.dp-legende-couleur').val()||'texte',alignement_galerie:z.find('.dp-galerie-align').val()||'gauche',largeur_galerie:Math.max(50,Math.min(100,Math.round(Number(z.find('.dp-galerie-largeur').val())||100))),galerie_pleine_page:z.find('.dp-galerie-pleine-page').prop('checked')?1:0,largeurs_photos:Object.fromEntries(z.find('.dp-photo-largeur').map((_,el)=>[[el.dataset.image,Math.max(10,Math.min(100,Math.round(Number(el.value)||100)))]]).get().filter(([,v])=>v!==100))};const mos=this.layoutValues().style_galerie==='mosaique',libre=this.layoutValues().style_galerie==='libre';z.find('.dp-photo-grande-zone').prop('hidden',!mos);if(libre!==!!z.find('.dp-photo-largeur').length){this.renderStructure();return;}z.find('.dp-photo-style-aide').text(libre?DP_AIDE_LIBRE:mos?'La mosaïque se réduit d’elle-même pour tenir dans la place qui reste sur la page (la hauteur des vignettes est un maximum) ; au-delà de quatre photos, les suivantes viennent en grille dessous. La grande photo à gauche, jusqu’à trois petites empilées à droite (le QR code des illustrations compte comme une petite) ; au-delà, grille. La photo principale (★, étape Préparer) est dans le bloc de présentation, pas dans la galerie.':'');this.renderLayoutPreview();this.layoutChanged();});
+    z.find('.dp-photo-group,.dp-photo-columns,.dp-photo-hauteur,.dp-photo-style,.dp-photo-grande,.dp-photo-grande-largeur,.dp-photo-mosaique-largeur,.dp-variant-table,.dp-libelle-croise,.dp-legendes,.dp-legende-align,.dp-legende-couleur,.dp-galerie-align,.dp-galerie-largeur,.dp-galerie-pleine-page,.dp-photo-largeur').on('input change',()=>{const h=Math.max(25,Math.min(90,Math.round(Number(z.find('.dp-photo-hauteur').val())||55))),lg=Math.max(30,Math.min(75,Math.round(Number(z.find('.dp-photo-grande-largeur').val())||62))),lm=Math.max(50,Math.min(100,Math.round(Number(z.find('.dp-photo-mosaique-largeur').val())||100)));this.layouts[this.cleDisposition()]={...this.layoutValues(),largeur_mosaique:lm,photos_variantes:Number(z.find('.dp-photo-group').val()),colonnes_photos:Number(z.find('.dp-photo-columns').val()),hauteur_vignettes:h,style_galerie:z.find('.dp-photo-style').val()||'grille',photo_grande:z.find('.dp-photo-grande').val()||'',largeur_grande:lg,tableau_variantes:z.find('.dp-variant-table').val()||'liste',libelle_croise:z.find('.dp-libelle-croise').val()||'nom_sans_parent',legendes_galerie:Number(z.find('.dp-legendes').val()),legende_alignement:z.find('.dp-legende-align').val()||'gauche',legende_couleur:z.find('.dp-legende-couleur').val()||'texte',alignement_galerie:z.find('.dp-galerie-align').val()||'gauche',largeur_galerie:Math.max(50,Math.min(100,Math.round(Number(z.find('.dp-galerie-largeur').val())||100))),galerie_pleine_page:z.find('.dp-galerie-pleine-page').prop('checked')?1:0,largeurs_photos:this.largeursDisposition(z)};const mos=this.layoutValues().style_galerie==='mosaique',libre=this.layoutValues().style_galerie==='libre';z.find('.dp-photo-grande-zone').prop('hidden',!mos);if(libre!==(m.style_galerie==='libre')){this.renderStructure();this.layoutChanged();return;}z.find('.dp-photo-style-aide').text(libre?DP_AIDE_LIBRE:mos?DP_AIDE_MOSAIQUE:'');this.renderLayoutPreview();this.layoutChanged();});
     this.renderColumnChoices();this.renderLayoutOrder();this.renderLayoutPreview();
     z.closest('.dp-card').addClass('dp-live-on');
     this.planifierPages('layout',300);
@@ -402,7 +421,7 @@ class DocumentsProduit {
   formatFicheHtml() {
     const formats=this.data.formats||[],f=this.data.format_applique;
     if(!formats.length&&!f)return '';
-    const labels={mise_en_page:'mise en page',plan:'plan',categories:'catégories',entete:'en-tête'};
+    const labels={mise_en_page:'mise en page',mise_en_page_variantes:'présentation des variantes',plan:'plan',categories:'catégories',entete:'en-tête'};
     const ecarts=Object.keys(f?.ecarts||{}).map(k=>labels[k]).join(', ');
     return `<div class="dp-card"><h3>Format de fiche</h3>
       <p>${f?dpEsc(f.id):'Aucun format appliqué'}${f&&!f.actif?' · inactif':f?.ancienne_version?' · version disponible '+dpEsc(f.derniere):''}
@@ -417,14 +436,17 @@ class DocumentsProduit {
     if(this.unsaved())return frappe.msgprint('Enregistrez vos modifications avant de comparer les formats.');
     const args={name:this.name,identifiant:this.root.find('.dp-format-fiche').val(),modifie_le:this.data.dossier.modified};
     const r=await dpCall('appliquer_format',args);
-    const labels={format_fiche:'Format',mise_en_page:'Mise en page',plan:'Plan',categories:'Catégories',entete:'En-tête'};
+    const labels={format_fiche:'Format',mise_en_page:'Mise en page',mise_en_page_variantes:'Présentation des variantes',plan:'Plan',categories:'Catégories',entete:'En-tête'};
     const texte=(k,v)=>k==='plan'?dpPlanResume(v):k==='categories'?v.join(', '):v||'—';
     const lignes=Object.entries(r.changements).map(([k,{actuel,attendu}])=>{
-      if(k==='mise_en_page'){
+      if(k==='mise_en_page_variantes'&&(!actuel||!attendu)){
+        return '<li>Présentation des variantes · '+(attendu?'activer des réglages distincts':'reprendre la mise en page de la mère')+'</li>';
+      }
+      if(k==='mise_en_page'||k==='mise_en_page_variantes'){
         const cles=[...new Set([...Object.keys(actuel),...Object.keys(attendu)])];
         const diff=cles.filter(x=>JSON.stringify(actuel[x])!==JSON.stringify(attendu[x]));
         const valeur=(m,x)=>x==='modele'?(m[x]==='une_page'?'Fiche 1 page':'Fiche détaillée'):JSON.stringify(m[x])??'par défaut';
-        return '<li>Mise en page<ul>'+diff.map(x=>`<li>${dpEsc(x==='modele'?'Modèle':x)} · ${dpEsc(valeur(actuel,x))} → ${dpEsc(valeur(attendu,x))}</li>`).join('')+'</ul></li>';
+        return '<li>'+labels[k]+'<ul>'+diff.map(x=>`<li>${dpEsc(x==='modele'?'Modèle':x)} · ${dpEsc(valeur(actuel,x))} → ${dpEsc(valeur(attendu,x))}</li>`).join('')+'</ul></li>';
       }
       return `<li>${labels[k]} · ${dpEsc(texte(k,actuel))} → ${dpEsc(texte(k,attendu))}</li>`;
     });
@@ -482,21 +504,47 @@ class DocumentsProduit {
       <label class="dp-label">Où placer les vues des variantes<select class="form-control dp-photo-group"><option value="2">En vignette dans le tableau des variantes</option><option value="1">Avec la référence et les caractéristiques de chaque variante</option><option value="0">Dans les illustrations à la fin</option></select></label>
       <label class="dp-label">Libellé dans le tableau croisé<select class="form-control dp-libelle-croise">${options({nom_sans_parent:'Nom de la variante sans le nom du produit',nom:'Nom complet de la variante',reference:'Référence (ex. AP-M-AJ-5-SM)'},m.libelle_croise)}</select></label></div>
       <p class="dp-muted">Le tableau croisé demande au moins deux attributs (et six colonnes au plus) : sinon la liste groupée est imprimée.</p><p class="dp-muted">Une vignette n’apparaît que pour une variante qui a sa propre photo (champ Produit / variante de la photo, étape Préparer).</p>`;
-    if(cle==='illustrations')return `<div class="dp-grid"><label class="dp-label">Galeries de photos<select class="form-control dp-photo-columns"><option value="1">Une photo par ligne</option><option value="2">Deux photos par ligne</option><option value="3">Trois photos par ligne</option><option value="4">Quatre photos par ligne</option></select></label>
+    if(cle!=='illustrations')return '';
+    const variante=this.cleDisposition()==='variante';
+    const galerie=this.photosDisposition();
+    const autreVue=m.photo_grande&&!galerie.some(im=>im.image===m.photo_grande);
+    const vide=variante?'Ouvrez une fiche de variante pour régler ses vues complémentaires.':'Aucune autre photo que la principale (★, étape Préparer).';
+    return `<div class="dp-grid"><label class="dp-label">Galeries de photos<select class="form-control dp-photo-columns"><option value="1">Une photo par ligne</option><option value="2">Deux photos par ligne</option><option value="3">Trois photos par ligne</option><option value="4">Quatre photos par ligne</option></select></label>
       <label class="dp-label">Hauteur des vignettes (mm) · galeries à plusieurs colonnes<input class="form-control dp-photo-hauteur" type="number" min="25" max="90" step="1" value="${m.hauteur_vignettes}"></label>
       <label class="dp-label">Disposition des galeries<select class="form-control dp-photo-style"><option value="mosaique" ${m.style_galerie==='mosaique'?'selected':''}>Une grande photo + trois petites à côté (par défaut)</option><option value="grille" ${m.style_galerie==='grille'?'selected':''}>Grille régulière</option><option value="libre" ${m.style_galerie==='libre'?'selected':''}>Libre : une largeur par photo</option></select></label>
       <label class="dp-label">Alignement des photos<select class="form-control dp-galerie-align">${options({gauche:'À gauche',centre:'Centrées (chaque ligne, dernière comprise)'},m.alignement_galerie)}</select></label>
       <label class="dp-label">Largeur de la galerie (% de la ligne) · centrée en dessous de 100<input class="form-control dp-galerie-largeur" type="number" min="50" max="100" step="1" value="${m.largeur_galerie}"></label>
       <label class="dp-label"><input type="checkbox" class="dp-galerie-pleine-page" ${m.galerie_pleine_page?'checked':''}> Page entière : le bloc a sa page à lui (les blocs suivants repartent sur une page neuve) et la hauteur des vignettes de la grille est calculée pour la remplir ; une photo large reste bornée par sa colonne, moins de colonnes = photos plus grandes</label></div>
-      <div class="dp-photo-libre-zone"><div class="dp-label">Photos de la galerie · ordre (↑ ↓, le même qu’à l’étape Préparer)${m.style_galerie==='libre'?' · largeur de chaque photo (% de la ligne)':''}</div>
-      <div class="dp-photo-largeurs">${(()=>{const galerie=(this.root.find('.dp-image').length?this.configValues().images:(this.data.dossier.images||[])).slice(1);return galerie.map((im,i)=>`<div class="dp-photo-largeur-item ${m.style_galerie==='libre'?'':'sans-largeur'}" data-image="${dpEsc(im.image)}"><img src="${dpUrl(im.image)}" alt=""><span>${dpEsc(im.legende||im.image.split('/').pop())}${im.article?' · '+dpEsc(im.article):''}</span><span class="dp-photo-ordre"><button type="button" class="btn btn-xs btn-default dp-photo-up" title="Monter" ${i?'':'disabled'}>↑</button><button type="button" class="btn btn-xs btn-default dp-photo-down" title="Descendre" ${i<galerie.length-1?'':'disabled'}>↓</button></span>${m.style_galerie==='libre'?`<input class="form-control input-sm dp-photo-largeur" type="number" min="10" max="100" step="5" data-image="${dpEsc(im.image)}" value="${m.largeurs_photos?.[im.image]||100}">`:''}</div>`).join('')||'<span class="dp-muted">Aucune autre photo que la principale (★, étape Préparer).</span>';})()}</div></div>
-      <div class="dp-grid dp-photo-grande-zone" ${m.style_galerie==='mosaique'?'':'hidden'}><label class="dp-label">Largeur de la grande photo (% de la mosaïque)<input class="form-control dp-photo-grande-largeur" type="number" min="30" max="75" step="1" value="${m.largeur_grande}"></label><label class="dp-label">Largeur totale de la mosaïque (% de la ligne) · centrée en dessous de 100<input class="form-control dp-photo-mosaique-largeur" type="number" min="50" max="100" step="1" value="${m.largeur_mosaique}"></label><label class="dp-label">Grande photo de la mosaïque<select class="form-control dp-photo-grande"><option value="">La première de la galerie</option>${(this.data.dossier.images||[]).slice(1).map(im=>`<option value="${dpEsc(im.image)}" ${m.photo_grande===im.image?'selected':''}>${dpEsc(im.legende||im.image.split('/').pop())}${im.article?' · '+dpEsc(im.article):''}</option>`).join('')}</select></label></div>
-      <p class="dp-muted dp-photo-style-aide">${m.style_galerie==='libre'?DP_AIDE_LIBRE:m.style_galerie==='mosaique'?'La grande photo à gauche, jusqu’à trois petites empilées à droite (le QR code des illustrations compte comme une petite) ; au-delà, grille. La photo principale (★, étape Préparer) est dans le bloc de présentation, pas dans la galerie.':'Pour tenir sur une page : trois ou quatre photos par ligne et des vignettes de 30 à 40 mm.'}</p>
+      <div class="dp-photo-libre-zone">
+        <div class="dp-label">${variante?'Vues de la variante ouverte':'Photos de la galerie · ordre (↑ ↓, le même qu’à l’étape Préparer)'}${m.style_galerie==='libre'?' · largeur de chaque photo (% de la ligne)':''}</div>
+        <div class="dp-photo-largeurs">${galerie.map((im,i)=>`
+          <div class="dp-photo-largeur-item ${m.style_galerie==='libre'?'':'sans-largeur'}" data-image="${dpEsc(im.image)}">
+            <img src="${dpUrl(im.image)}" alt="">
+            <span>${dpEsc(im.legende||im.image.split('/').pop())}${im.article?' · '+dpEsc(im.article):''}</span>
+            <span class="dp-photo-ordre">${variante?'':`
+              <button type="button" class="btn btn-xs btn-default dp-photo-up" title="Monter" ${i?'':'disabled'}>↑</button>
+              <button type="button" class="btn btn-xs btn-default dp-photo-down" title="Descendre" ${i<galerie.length-1?'':'disabled'}>↓</button>`}</span>
+            ${m.style_galerie==='libre'?`<input class="form-control input-sm dp-photo-largeur" type="number" min="10" max="100" step="5" data-image="${dpEsc(im.image)}" value="${m.largeurs_photos?.[im.image]||100}">`:''}
+          </div>`).join('')||`<span class="dp-muted">${vide}</span>`}</div>
+      </div>
+      <div class="dp-grid dp-photo-grande-zone" ${m.style_galerie==='mosaique'?'':'hidden'}><label class="dp-label">Largeur de la grande photo (% de la mosaïque)<input class="form-control dp-photo-grande-largeur" type="number" min="30" max="75" step="1" value="${m.largeur_grande}"></label><label class="dp-label">Largeur totale de la mosaïque (% de la ligne) · centrée en dessous de 100<input class="form-control dp-photo-mosaique-largeur" type="number" min="50" max="100" step="1" value="${m.largeur_mosaique}"></label><label class="dp-label">Grande photo de la mosaïque<select class="form-control dp-photo-grande"><option value="">La première de la galerie</option>${variante&&autreVue?`<option selected value="${dpEsc(m.photo_grande)}">Vue d’une autre variante</option>`:''}${galerie.map(im=>`<option value="${dpEsc(im.image)}" ${m.photo_grande===im.image?'selected':''}>${dpEsc(im.legende||im.image.split('/').pop())}${im.article?' · '+dpEsc(im.article):''}</option>`).join('')}</select></label></div>
+      <p class="dp-muted dp-photo-style-aide">${m.style_galerie==='libre'?DP_AIDE_LIBRE:m.style_galerie==='mosaique'?DP_AIDE_MOSAIQUE:'Pour tenir sur une page : trois ou quatre photos par ligne et des vignettes de 30 à 40 mm.'}</p>
       <h4 style="font-size:13px;margin:12px 0 6px">Légendes des photos</h4>
       <div class="dp-grid"><label class="dp-label">Légendes sous les photos<select class="form-control dp-legendes"><option value="1" ${m.legendes_galerie?'selected':''}>Affichées</option><option value="0" ${m.legendes_galerie?'':'selected'}>Masquées (sauf celle du QR code)</option></select></label>
       <label class="dp-label">Alignement des légendes<select class="form-control dp-legende-align">${options({gauche:'À gauche',centre:'Centrées',droite:'À droite'},m.legende_alignement)}</select></label>
       <label class="dp-label">Couleur des légendes<select class="form-control dp-legende-couleur">${options({texte:'Comme le texte',titres:'Couleur des titres',gris:'Gris'},m.legende_couleur)}</select></label></div>`;
-    return '';
+  }
+  photosDisposition() {
+    if(this.cleDisposition()==='variante')return this.current?.doc.variante?(this.current.contexte?.images||[]).slice(1):[];
+    return (this.root.find('.dp-image').length?this.configValues().images:(this.data.dossier.images||[])).slice(1);
+  }
+  largeursDisposition(z) {
+    const largeurs=this.cleDisposition()==='variante'?{...this.layoutValues().largeurs_photos}:{};
+    z.find('.dp-photo-largeur').each((_,el)=>{
+      const valeur=Math.max(10,Math.min(100,Math.round(Number(el.value)||100)));
+      if(valeur===100)delete largeurs[el.dataset.image];else largeurs[el.dataset.image]=valeur;
+    });
+    return largeurs;
   }
   renderColumnChoices() {
     const m=this.layoutValues(),cote=['gauche','droite'].includes(m.position_photo);
@@ -505,7 +553,25 @@ class DocumentsProduit {
     this.root.find('.dp-layout-valign-zone').toggle(cote);
     this.root.find('.dp-column-proportions').text(cote?`Deux colonnes : photo ${m.largeur_photo} % · description ${100-m.largeur_photo} %${m.alignement_vertical_photo==='centre'?' · centrées en hauteur':''}.`:'Une colonne : la photo et la description se suivent sur la page.');
   }
-  layoutValues() { return {...dpLayoutDefault(),...DP_FILIGRANE,...(this.layouts?.[this.activeTab]||{})}; }
+  cleDisposition(variante=this.editionVariantes) {
+    return this.activeTab==='fiche'&&variante&&this.layouts?.variante?'variante':this.activeTab;
+  }
+  layoutValues(cle=this.cleDisposition()) {
+    return {...dpLayoutDefault(),...DP_FILIGRANE,...(this.layouts?.[cle]||{})};
+  }
+  separerVariantes(separer) {
+    if(separer&&!this.layouts.variante)this.layouts.variante=JSON.parse(JSON.stringify(this.layouts.fiche||{}));
+    if(!separer)delete this.layouts.variante;
+    this.editionVariantes=separer;
+  }
+  choixDisposition() {
+    if(this.activeTab!=='fiche')return '';
+    return `<label class="dp-label"><input type="checkbox" class="dp-separer-variantes" ${this.layouts.variante?'checked':''}> Réglages distincts pour les variantes</label>
+      ${this.layouts.variante?`<label class="dp-label">Modifier la présentation de<select class="form-control dp-cible-disposition">
+        <option value="fiche">La fiche mère</option><option value="variante" ${this.editionVariantes?'selected':''}>Toutes les fiches de variantes</option>
+      </select></label><p class="dp-muted">Décochez pour supprimer les réglages distincts et suivre de nouveau la fiche mère.</p>`:
+      '<p class="dp-muted">Les variantes suivent la fiche mère. Cochez pour partir d’une copie de ses réglages.</p>'}`;
+  }
   // Le QR de l'aperçu vient du serveur (même générateur que le PDF), avec un délai pour ne pas l'appeler à chaque frappe.
   loadQrPreview() {
     clearTimeout(this.qrTimer);
@@ -524,7 +590,7 @@ class DocumentsProduit {
   clampLogoPosition() {
     const m=this.layoutValues(),height=m.largeur_logo*18/32+(m.afficher_nom_marque?8:0);
     if(m.position_marque==='libre'){
-      this.layouts[this.activeTab]={...m,logo_x:Math.max(0,Math.min(210-m.largeur_logo,Math.round(m.logo_x*10)/10)),logo_y:Math.max(0,Math.min(Math.floor((297-height)*10)/10,Math.round(m.logo_y*10)/10))};
+      this.layouts[this.cleDisposition()]={...m,logo_x:Math.max(0,Math.min(210-m.largeur_logo,Math.round(m.logo_x*10)/10)),logo_y:Math.max(0,Math.min(Math.floor((297-height)*10)/10,Math.round(m.logo_y*10)/10))};
     }
     const actuel=this.layoutValues();
     this.root.find('.dp-logo-x').attr('max',210-m.largeur_logo).val(actuel.logo_x);
@@ -532,14 +598,14 @@ class DocumentsProduit {
   }
   moveFreeLogo(x,y) {
     if(!this.canMoveLogo())return;
-    this.layouts[this.activeTab]={...this.layoutValues(),logo_x:x,logo_y:y};this.clampLogoPosition();
+    this.layouts[this.cleDisposition()]={...this.layoutValues(),logo_x:x,logo_y:y};this.clampLogoPosition();
     const m=this.layoutValues();this.root.find('.dp-free-brand').css({left:m.logo_x/210*100+'%',top:m.logo_y/297*100+'%'});
     this.root.find('.dp-free-coordinates').text(`X : ${m.logo_x.toFixed(1)} mm · Y : ${m.logo_y.toFixed(1)} mm`);this.layoutChanged();
   }
   freeBackgroundKey() {
-    const m=this.layoutValues(),configuration={...this.configValues()};delete configuration.mises_en_page;
-    const mise_en_page={};['position_photo','largeur_photo','hauteur_photo','alignement_vertical_photo','alignement_titre','couleur','ordre','qr_url','qr_legende','qr_position','qr_alignement','qr_taille'].forEach(k=>mise_en_page[k]=m[k]);
-    return JSON.stringify({name:this.name,type:this.activeTab,document:this.current?.doc.name,contenu:this.root.find('.dp-editor').length?this.captureDocument():this.current?.contenu,configuration,mise_en_page});
+    const configuration={...this.configValues()};delete configuration.mises_en_page;
+    const mise_en_page=this.layoutValues();delete mise_en_page.logo_x;delete mise_en_page.logo_y;
+    return JSON.stringify({name:this.name,type:this.cleDisposition(),configuration,mise_en_page,...this.sourceApercu('layout')});
   }
   async loadFreeBackground() {
     if(this.freePreviewLoading)return;
@@ -547,7 +613,7 @@ class DocumentsProduit {
     try{
       if(this.data.peut_ecrire)await this.saveConfig();
       const key=this.freeBackgroundKey();
-      const resultat=await dpCall('apercu_placement_logo',{name:this.name,type_document:this.typeActif(),mise_en_page:this.layoutValues(),document_name:this.current?.doc.name,contenu:this.current?(this.root.find('.dp-editor').length?this.captureDocument():this.current.contenu):undefined});
+      const resultat=await dpCall('apercu_placement_logo',{name:this.name,type_document:this.typeActif(),mise_en_page:this.layoutValues(),...this.sourceApercu('layout')});
       if(key===this.freeBackgroundKey()&&resultat?.image?.startsWith('data:image/png;base64,'))this.freeBackground={key,...resultat};
     }catch{this.freePreviewError='Le fond PDF n’a pas pu être préparé. Vous pouvez placer le logo sur la page blanche et réessayer.';}
     finally{this.freePreviewLoading=false;this.renderLayoutPreview();this.showState(this.data.dossier);}
@@ -585,6 +651,18 @@ class DocumentsProduit {
     statut.text('Recomposition prévue…');
     this.pagesTimer=setTimeout(()=>this.composerPages(cible),delai);
   }
+  versionApercu(cible) {
+    const ouverte=this.current?.doc.type_document===this.typeActif()?this.current.doc:null;
+    const cle=cible==='review'?this.cleDisposition(ouverte?.variante||false):this.cleDisposition();
+    const correspond=v=>this.cleDisposition(v.variante||false)===cle;
+    const doc=ouverte&&correspond(ouverte)?ouverte:null;
+    const derniere=doc?null:(this.data.documents||[]).find(v=>v.type_document===this.typeActif()&&v.langue==='fr'&&!!v.variante===(cle==='variante'));
+    return {doc,derniere,cle};
+  }
+  sourceApercu(cible) {
+    const {doc,derniere}=this.versionApercu(cible);
+    return {document_name:doc?.name||derniere?.name||null,contenu:doc&&this.root.find('.dp-editor').length?this.captureDocument():undefined};
+  }
   async composerPages(cible) {
     if(this.activeStep!==(cible==='layout'?'presenter':'relire'))return;   // l'étape n'est plus affichée : inutile
     if(this.pagesEnCours){this.pagesRelance=cible;return;}
@@ -592,13 +670,10 @@ class DocumentsProduit {
     if(!zone.length)return;
     this.pagesEnCours=true;statut.text('Composition du PDF…');zone.addClass('dp-pages-pending');
     try{
-      const doc=this.current?.doc.type_document===this.typeActif()?this.current.doc:null;
-      // Sans version ouverte à l'étape Relire, l'aperçu prend la dernière version française du produit plutôt qu'un
-      // document d'exemple vide (12/11/2026 : « pourquoi il n'y a pas la description avant le tableau ? »).
-      const derniere=doc?null:(this.data.documents||[]).find(v=>v.type_document===this.typeActif()&&v.langue==='fr'&&!v.variante);
-      const r=await dpCall('apercu_document',{name:this.name,document_name:doc?.name||derniere?.name||null,type_document:this.typeActif(),contenu:doc&&this.root.find('.dp-editor').length?this.captureDocument():undefined,mise_en_page:this.layoutValues(),echelle:cible==='layout'?1.2:1.4});
+      const {doc,derniere,cle}=this.versionApercu(cible);
+      const r=await dpCall('apercu_document',{name:this.name,...this.sourceApercu(cible),type_document:this.typeActif(),mise_en_page:this.layoutValues(cle),echelle:cible==='layout'?1.2:1.4});
       zone.html(`<div class="dp-apercu-pages dp-apercu-pages-live">${r.pages.map((p,i)=>`<figure><img src="${p}" alt="Page ${i+1}"><figcaption>Page ${i+1}</figcaption></figure>`).join('')}</div>`);
-      statut.text(`${r.total} page${r.total>1?'s':''}${doc?'':derniere?` · version ${derniere.numero} (${derniere.statut})`:' · exemple (aucune version rédigée)'} · à jour${r.alerte?' · ⚠ '+r.alerte:''}`);
+      statut.text(`${r.total} page${r.total>1?'s':''}${doc?'':derniere?` · version ${derniere.numero} (${derniere.variante||'produit'} · ${derniere.statut})`:' · exemple (aucune version rédigée)'} · à jour${r.alerte?' · ⚠ '+r.alerte:''}`);
     }catch(e){statut.text('Composition impossible : '+(e?.message||'vérifiez les réglages.'));}
     finally{zone.removeClass('dp-pages-pending');this.pagesEnCours=false;if(this.pagesRelance){const c=this.pagesRelance;this.pagesRelance=null;this.composerPages(c);}}
   }
@@ -606,7 +681,7 @@ class DocumentsProduit {
     if(!this.data.peut_ecrire||this.switchingTab||this.busy())return;
     const m=this.layoutValues(),ordre=[...m.ordre],i=ordre.indexOf(from),j=ordre.indexOf(to);
     if(i<0||j<0||i===j)return;
-    ordre.splice(i,1);ordre.splice(j,0,from);this.layouts[this.activeTab]={...m,ordre};
+    ordre.splice(i,1);ordre.splice(j,0,from);this.layouts[this.cleDisposition()]={...m,ordre};
     // Les réglages suivent l'ordre du document (demande 06/11/2026) : le panneau entier se réordonne.
     const haut=window.scrollY;this.renderStructure();this.layoutChanged();this.showState(this.data.dossier);window.scrollTo({top:haut});
     this.root.find(`.dp-bloc[data-block="${from}"] .dp-bloc-head button`).first().trigger('focus');
@@ -661,6 +736,7 @@ class DocumentsProduit {
   rendre() {
     this.loadSequence=(this.loadSequence||0)+1;
     this.brandInfo=null;this.brandLoading=true;
+    this.editionVariantes=!!this.varianteOuverte();
     this.layouts=typeof this.data.dossier.mises_en_page==='string'?JSON.parse(this.data.dossier.mises_en_page||'{}'):(this.data.dossier.mises_en_page||{});
     this.plans=typeof this.data.dossier.plans==='string'?JSON.parse(this.data.dossier.plans||'{}'):(this.data.dossier.plans||{});
     const d=this.data.dossier, selected=new Set(d.variantes.map(v=>v.article)),versions=this.documentsActifs(),manuel=this.activeTab==='manuel';
@@ -910,7 +986,7 @@ class DocumentsProduit {
     const connus=new Set(values.images.map(cle));
     for(const im of images)if(!connus.has(cle(im))){values.images.push(im);connus.add(cle(im));}
     if(values.images.length>20)throw new Error('Sélectionnez au maximum 20 photos au total.');
-    values.mises_en_page[this.activeTab]={...this.layoutValues(),...presentation};
+    values.mises_en_page[this.activeTab]={...this.layoutValues(this.activeTab),...presentation};
     await dpCall('enregistrer',{name:this.name,data:values,modified:this.data.dossier.modified});
     this.data=await dpCall('charger',{name:this.name});this.rendre();
     frappe.show_alert({message:'Photos sélectionnées. Générez le PDF pour les appliquer.',indicator:'green'});
@@ -939,7 +1015,12 @@ class DocumentsProduit {
     const sequence=this.loadSequence=(this.loadSequence||0)+1,dossier=this.name,type=this.typeActif();
     const current=await dpCall('lire_document',{name,avec_controles:1});
     if(sequence!==this.loadSequence||dossier!==this.name||type!==this.typeActif()||current.doc.type_document!==type||(current.doc.variante||'')!==this.varianteOuverte())return;
-    this.current=current;this.selectedVersions[this.cleVersions()]=name;this.dirty=false;this.root.find('.dp-versions').val(name);this.renderDocument();this.renderLayoutPreview();this.updateBar();
+    this.current=current;this.selectedVersions[this.cleVersions()]=name;this.dirty=false;this.root.find('.dp-versions').val(name);
+    if(this.cleDisposition()==='variante'){
+      this.renderStructure();
+      this.showState(this.data.dossier);
+    }
+    this.renderDocument();this.renderLayoutPreview();this.updateBar();
   }
   diagnosticHtml() {
     const {diagnostic:d,confirmables=[]}=this.current;
@@ -1012,7 +1093,7 @@ class DocumentsProduit {
       ${doc.variante?'<div class="dp-sub" style="margin-top:8px">Fiche d’une variante : ce qui est « Repris de la fiche du produit » est remplacé à chaque actualisation — corrigez-le dans la fiche du produit. Ce qui est « Propre à cette variante » est conservé tant que la variante, ses photos et leurs observations ne changent pas.</div>':''}
       <div class="dp-sub" style="margin-top:8px">${doc.source_fr?`Traduction de la version française <a href="#" class="dp-source-fr">${dpEsc(doc.source_fr)}</a> · `:''}En-tête : ${dpEsc(ctx.entete?.nom||'Logo de la marque')} · Marque : ${dpEsc(ctx.marque_document||ctx.article.brand||'Non renseignée')}</div>
       ${(ctx.marque_document||ctx.article.brand||'')!==(this.data.contexte.marque_document||this.data.contexte.article.brand||'')?'<div class="dp-warning" style="margin-top:10px">Pour utiliser la marque sélectionnée, rédigez une nouvelle version (étape Rédiger).</div>':''}
-      <div class="dp-review dp-review-split"><div class="dp-editor" ${doc.rtl?'dir="rtl"':''}><label class="dp-label">Titre</label><input class="form-control dp-title" value="${dpEsc(c.titre)}">${doc.type_document==='Fiche technique'?`<div class="dp-une-page-champs" ${this.layouts?.fiche?.modele==='une_page'||c.sous_titre||(c.points_cles||[]).length?'':'hidden'}><label class="dp-label">Sous-titre <span class="dp-muted">— fiche 1 page : la nature du produit, sous le grand titre</span></label><input class="form-control dp-sous-titre" maxlength="120" value="${dpEsc(c.sous_titre||'')}"><label class="dp-label">Points clés <span class="dp-muted">— fiche 1 page : un par ligne, 4 au plus, courts (« Sac de 25 kg »)</span></label><textarea class="form-control dp-points-cles" rows="3">${dpEsc((c.points_cles||[]).join('\n'))}</textarea></div>`:''}<label class="dp-label">Présentation <button type="button" class="btn btn-default btn-xs dp-ia-resume" style="margin-left:8px" ${doc.langue==='fr'?'':'disabled'}>✦ Réécrire avec l’IA…</button></label><textarea class="form-control dp-summary">${dpEsc(c.resume)}</textarea>
+      <div class="dp-review dp-review-split"><div class="dp-editor" ${doc.rtl?'dir="rtl"':''}><label class="dp-label">Titre</label><input class="form-control dp-title" value="${dpEsc(c.titre)}">${doc.type_document==='Fiche technique'?`<div class="dp-une-page-champs" ${this.layoutValues(this.cleDisposition(doc.variante||false)).modele==='une_page'||c.sous_titre||(c.points_cles||[]).length?'':'hidden'}><label class="dp-label">Sous-titre <span class="dp-muted">— fiche 1 page : la nature du produit, sous le grand titre</span></label><input class="form-control dp-sous-titre" maxlength="120" value="${dpEsc(c.sous_titre||'')}"><label class="dp-label">Points clés <span class="dp-muted">— fiche 1 page : un par ligne, 4 au plus, courts (« Sac de 25 kg »)</span></label><textarea class="form-control dp-points-cles" rows="3">${dpEsc((c.points_cles||[]).join('\n'))}</textarea></div>`:''}<label class="dp-label">Présentation <button type="button" class="btn btn-default btn-xs dp-ia-resume" style="margin-left:8px" ${doc.langue==='fr'?'':'disabled'}>✦ Réécrire avec l’IA…</button></label><textarea class="form-control dp-summary">${dpEsc(c.resume)}</textarea>
       ${c.sections.length?'<p class="dp-muted" style="margin:10px 0 0">Dans le texte d’une rubrique, une ligne qui commence par ## devient un sous-titre dans le PDF — par exemple « ## Remplacement des cartouches ».</p>':''}
       <div class="dp-sections">${c.sections.map((s,i)=>this.sectionHtml(s,i,c.sections.length,scope,doc)).join('')}</div>
       <button class="btn btn-default btn-xs dp-add-section" style="margin-top:10px">Ajouter une rubrique</button>
@@ -1327,7 +1408,7 @@ class DocumentsProduit {
     const zone=d.fields_dict.pages.$wrapper;zone.html('<p class="dp-muted">Composition du document…</p>');d.show();
     try{
       if(this.data.peut_ecrire)await this.saveConfig();
-      const r=await dpCall('apercu_document',{name:this.name,document_name:this.current.doc.name,contenu:this.captureDocument()});
+      const r=await dpCall('apercu_document',{name:this.name,document_name:this.current.doc.name,contenu:this.captureDocument(),mise_en_page:this.layoutValues(this.cleDisposition(this.current.doc.variante||false))});
       zone.html(`<p class="dp-muted">${r.total} page${r.total>1?'s':''}${r.total>r.pages.length?' (les '+r.pages.length+' premières affichées)':''} · aperçu non enregistré : utilisez « Enregistrer » puis « Générer le PDF » pour le conserver.</p>${r.alerte?`<div class="dp-warning">${dpEsc(r.alerte)}</div>`:''}<div class="dp-apercu-pages">${r.pages.map((p,i)=>`<figure><img src="${p}" alt="Page ${i+1}"><figcaption>Page ${i+1}</figcaption></figure>`).join('')}</div>`);
     }catch(e){zone.html(`<div class="dp-warning">${dpEsc(e?.message||'La composition a échoué. Vérifiez le message affiché et les images des rubriques.')}</div>`);}
   }

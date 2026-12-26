@@ -47,11 +47,16 @@ class TestApercu(unittest.TestCase):
 
 	def test_variante_sans_mere_ni_dossier(self):
 		self.a.update(name="V", variant_of="A")
+		self.d.mises_en_page = {"fiche": {"modele": "une_page"}, "variante": {"hauteur_photo": 42}}
 		with patch.object(A.medias, "photos", return_value={"V": []}):
 			infos, pages, _ = A.apercu_fiche(code="V", contenu=dict(self.c, titre="V — Filtre"), modele="une_page")
 			self.assertEqual(infos["code"], "V")
 			self.assertEqual(infos["compositions"][0]["pages"], 1)
 			self.assertTrue(next(pages)[1])
+			self.assertEqual(infos["modele_dossier"], "")
+			actuel = A.apercu_fiche(code="V", contenu=dict(self.c, titre="V — Filtre"), modele="actuel")[0]
+			self.assertEqual(actuel["compositions"][0]["modele"], "")
+			self.assertIsNotNone(actuel["empreinte"])
 
 	def test_version_langue_et_pagination(self):
 		self.v.langue, self.v.rtl = "ar", 1

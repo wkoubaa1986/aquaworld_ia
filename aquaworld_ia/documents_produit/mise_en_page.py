@@ -242,8 +242,10 @@ def configuration(valeur):
 		return {}
 	if isinstance(valeur, str):
 		valeur = json.loads(valeur)
-	if not isinstance(valeur, dict) or set(valeur) - {"fiche", "manuel"}:
-		raise ValueError("Les mises en page doivent correspondre à la fiche et au manuel.")
+	if not isinstance(valeur, dict) or set(valeur) - {"fiche", "variante", "manuel"}:
+		raise ValueError("Les mises en page doivent correspondre à la fiche, aux variantes ou au manuel.")
+	if "variante" in valeur and not isinstance(valeur["variante"], dict):
+		raise ValueError("Donnez la disposition des variantes ou retirez la clé variante.")
 	if isinstance(valeur.get("manuel"), dict) and valeur["manuel"].get("modele"):
 		raise ValueError("Le modèle « Fiche 1 page » ne concerne que la fiche technique, pas le manuel.")
 	return {cle: normaliser(v) for cle, v in valeur.items()}
@@ -258,11 +260,12 @@ def initiale(url_site, base=None):
 	manuel. Position, taille et légende se règlent ensuite à l'étape Présenter ; vider l'adresse retire le QR.
 	`base` (16/11/2026) : la mise en page de base des Réglages ({"fiche": …, "manuel": …}, voir `base`), dont le
 	nouveau dossier part ; le QR du produit s'y ajoute. {} sans lien valide ni base. PURE."""
-	base = {cle: de_base(v) for cle, v in (base or {}).items() if cle in TYPES.values()}
+	base = {cle: de_base(v) for cle, v in (base or {}).items() if cle in (*TYPES.values(), "variante")}
 	qr = {}
 	if isinstance(url_site, str) and QR_URL.fullmatch(url_site.strip()) and len(url_site.strip()) <= 500:
 		qr = {"qr_url": url_site.strip(), "qr_legende": LEGENDE_QR_SITE}
-	return {cle: normaliser({**base.get(cle, {}), **qr}) for cle in TYPES.values() if qr or cle in base}
+	cles = [*TYPES.values(), "variante"] if "variante" in base else TYPES.values()
+	return {cle: normaliser({**base.get(cle, {}), **qr}) for cle in cles if qr or cle in base}
 
 
 def valeur(disposition, cle):
@@ -271,8 +274,11 @@ def valeur(disposition, cle):
 	return (disposition or {}).get(cle, PHOTOS_DEFAUTS[cle] if cle in PHOTOS_DEFAUTS else FILIGRANE_DEFAUTS[cle])
 
 
-def pour_document(dossier, genre):
-	return normaliser(configuration(dossier.get("mises_en_page")).get(TYPES[genre]))
+def pour_document(dossier, genre, variante=None):
+	pages = configuration(dossier.get("mises_en_page"))
+	if variante and TYPES[genre] == "fiche" and "variante" in pages:
+		return pages["variante"]
+	return pages.get(TYPES[genre]) or normaliser()
 
 
 def appliquer(ctx, dossier, genre):
@@ -282,7 +288,7 @@ def appliquer(ctx, dossier, genre):
 		from .formats import reference
 
 		resultat[cle] = reference(dossier.get(cle))
-	disposition = pour_document(dossier, genre)
+	disposition = pour_document(dossier, genre, ctx.get("variante"))
 	if disposition == normaliser():
 		resultat.pop("mise_en_page", None)
 	else:

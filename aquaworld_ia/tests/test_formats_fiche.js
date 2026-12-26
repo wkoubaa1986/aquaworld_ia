@@ -18,6 +18,7 @@ function ecran() {
       return {message:{format:{id:'B · v2'},note:'Conservé',regles:'<texte>',changements:{
         format_fiche:{actuel:null,attendu:'B · v2'},
         mise_en_page:{actuel:{},attendu:{modele:'une_page'}},
+        mise_en_page_variantes:{actuel:null,attendu:{qr_taille:30}},
         plan:{actuel:[],attendu:[{titre:'Usage',sous:[]}]}
       }}};
     }
@@ -40,6 +41,7 @@ test('format enregistré, écart et comparaison avant confirmation',async()=>{
   assert.equal(appels.length,1);
   assert.equal(appels[0].args.appliquer,undefined);
   assert.match(frappe.texte,/Fiche détaillée → Fiche 1 page/);
+  assert.match(frappe.texte,/activer des réglages distincts/);
   assert.match(frappe.texte,/Usage/);
   assert.doesNotMatch(frappe.texte,/<texte>/);
   await frappe.confirmer();
@@ -55,6 +57,49 @@ test('lecture seule et modifications non enregistrées',async()=>{
   page.unsaved=()=>true;
   await page.comparerFormat();
   assert.equal(appels.length,0);
+});
+
+test('disposition indépendante, aperçu de la bonne version et retour à la mère',()=>{
+  const {page}=ecran();
+  page.activeTab='fiche';
+  page.layouts={fiche:{qr_taille:30,ordre:['presentation']},manuel:{hauteur_photo:25}};
+  const doc={name:'M',type_document:page.typeActif(),langue:'fr'};
+  const variante={...doc,name:'V',variante:'Produit-B'};
+  page.current={doc};
+  page.data.documents=[variante,doc];
+  assert.equal(page.layoutValues().regrouper_photos_qr,1);
+  assert.equal(page.layoutValues().conserver_galerie_sur_une_page,1);
+  assert.equal(page.cleDisposition(true),'fiche');
+  page.separerVariantes(true);
+  assert.match(page.choixDisposition(),/Toutes les fiches de variantes/);
+  assert.equal(page.cleDisposition(),'variante');
+  assert.equal(page.layoutValues().qr_taille,30);
+  page.layouts.variante.qr_taille=15;
+  page.layouts.variante.ordre.push('illustrations');
+  assert.equal(page.layouts.fiche.ordre.length,1);
+  assert.equal(page.versionApercu('layout').derniere.name,'V');
+  assert.equal(page.versionApercu('review').doc.name,'M');
+  assert.equal(page.layoutValues(page.versionApercu('review').cle).qr_taille,30);
+  page.editionVariantes=false;
+  page.current={doc:variante};
+  assert.equal(page.versionApercu('layout').derniere.name,'M');
+  assert.equal(page.layoutValues(page.versionApercu('review').cle).qr_taille,15);
+  page.editionVariantes=true;
+  page.data.dossier.images=[{}, {image:'/files/mere.jpg'}];
+  page.current.contexte={images:[{}, {image:'/files/B.jpg'}]};
+  page.layouts.variante.largeurs_photos={'/files/A.jpg':25};
+  const galerie=page.blocSettingsHtml('illustrations',page.layoutValues(),()=> '');
+  assert.match(galerie,/B\.jpg/);
+  assert.doesNotMatch(galerie,/mere\.jpg|dp-photo-up/);
+  const mesures=page.largeursDisposition({find:()=>({each:f=>f(0,{dataset:{image:'/files/B.jpg'},value:55})})});
+  assert.deepEqual({...mesures},{'/files/A.jpg':25,'/files/B.jpg':55});
+  page.activeTab='manuel';
+  assert.equal(page.choixDisposition(),'');
+  assert.equal(page.layoutValues().hauteur_photo,25);
+  page.activeTab='fiche';
+  page.separerVariantes(false);
+  assert.ok(!('variante' in page.layouts));
+  assert.equal(page.layoutValues(page.versionApercu('review').cle).qr_taille,30);
 });
 
 test('les constats bloquants restent visibles avec zéro point, les données sont échappées',()=>{

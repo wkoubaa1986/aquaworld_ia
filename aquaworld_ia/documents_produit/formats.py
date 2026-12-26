@@ -5,7 +5,8 @@ import json
 from . import mise_en_page as M, plan as PL, structure as S
 
 DOCTYPE = "Format Fiche"
-CHAMPS = {"type_document", "nom", "description", "actif", "modele", "mise_en_page", "plan", "categories", "regles", "entete"}
+CHAMPS = {"type_document", "nom", "description", "actif", "modele", "mise_en_page", "mise_en_page_variantes",
+	"plan", "categories", "regles", "entete"}
 
 
 def du_type(f, type_document):
@@ -28,6 +29,11 @@ def normaliser(valeurs):
 	genre = S.verifier_type(valeurs.get("type_document", S.TYPES[0]))
 	manuel = genre == S.TYPES[1]
 	mise = M.de_base(valeurs.get("mise_en_page"))
+	variante = valeurs.get("mise_en_page_variantes")
+	if variante is not None:
+		if manuel:
+			raise ValueError("La disposition des variantes concerne les formats de fiche.")
+		variante = M.de_base(variante)
 	if manuel and (valeurs.get("modele") or mise.get("modele")):
 		raise ValueError("Le manuel ne propose pas de modèle 1 page.")
 	if manuel and (valeurs.get("categories") or valeurs.get("entete")):
@@ -54,20 +60,31 @@ def normaliser(valeurs):
 	return {
 		"type_document": genre, "nom": nom_format(valeurs.get("nom", "")), "description": S.texte(valeurs.get("description", ""), 1000),
 		"actif": actif, "modele": modele, "mise_en_page": mise, "plan": propre,
+		**({"mise_en_page_variantes": variante} if variante is not None else {}),
 		"categories": [] if manuel else S.categories(categories), "regles": S.texte(valeurs.get("regles", ""), 4000),
 		"entete": S.texte(valeurs.get("entete", ""), 140),
 	}
 
 
 def champs_doc(valeurs):
-	return {**valeurs, "mise_en_page": json.dumps(valeurs["mise_en_page"], ensure_ascii=False),
-		"plan": json.dumps(valeurs["plan"], ensure_ascii=False), "categories": "\n".join(valeurs["categories"])}
+	"""La colonne JSON existante du format porte aussi la disposition facultative des variantes."""
+	doc = dict(valeurs)
+	mise = dict(doc["mise_en_page"])
+	if "mise_en_page_variantes" in doc:
+		mise["variante"] = doc.pop("mise_en_page_variantes")
+	doc.update(mise_en_page=json.dumps(mise, ensure_ascii=False),
+		plan=json.dumps(doc["plan"], ensure_ascii=False), categories="\n".join(doc["categories"]))
+	return doc
 
 
 def valeurs_doc(doc):
+	mise = json.loads(doc.mise_en_page or "{}")
+	if not isinstance(mise, dict):
+		raise ValueError("Mise en page de format invalide.")
+	variante = mise.pop("variante", None)
 	return normaliser({
 		"type_document": doc.get("type_document") or S.TYPES[0], "nom": doc.nom, "description": doc.description or "", "actif": doc.actif,
-		"modele": doc.modele or "", "mise_en_page": json.loads(doc.mise_en_page or "{}"),
+		"modele": doc.modele or "", "mise_en_page": mise, "mise_en_page_variantes": variante,
 		"plan": json.loads(doc.plan or "[]"), "categories": doc.categories or "",
 		"regles": doc.regles or "", "entete": doc.entete or "",
 	})
@@ -111,7 +128,7 @@ def version_suivante(valeurs, precedente=None, appliquer=False):
 		raise ValueError("Ce nom existe déjà ou le format a changé. Relisez la dernière version.")
 	if actuelle:
 		du_type(actuelle, valeurs["type_document"])
-	if actuelle and valeurs == {k: actuelle[k] for k in CHAMPS}:
+	if actuelle and valeurs == {k: actuelle[k] for k in CHAMPS if k in actuelle}:
 		return {"applique": False, "inchange": True, "format": actuelle}
 	entetes.instantane(valeurs["entete"])
 	version = actuelle["version"] + 1 if actuelle else 1
@@ -135,7 +152,9 @@ def ecarts(d, f):
 	controle = {"mise_en_page": M.de_base(M.pour_document(d, genre)), "plan": PL.pour_document(d, genre)}
 	if genre == S.TYPES[0]:
 		controle.update(categories=service.categories_caracteristiques(d), entete=d.get("entete") or "")
-	return {k: {"actuel": v, "attendu": f[k]} for k, v in controle.items() if v != f[k]}
+		variante = M.configuration(d.get("mises_en_page")).get("variante")
+		controle["mise_en_page_variantes"] = M.de_base(variante) if variante else None
+	return {k: {"actuel": v, "attendu": f.get(k)} for k, v in controle.items() if v != f.get(k)}
 
 
 def diagnostic(d, type_document=S.TYPES[0]):
@@ -152,10 +171,18 @@ def affecter(d, f):
 	"""Le manuel ne modifie aucun réglage partagé avec les fiches."""
 	partie = M.TYPES[f["type_document"]]
 	pages = M.configuration(d.get("mises_en_page"))
-	actuelle = pages.get(partie, {})
-	base = M.de_base(actuelle)
-	propres = {k: v for k, v in actuelle.items() if k not in base}
-	pages[partie] = M.normaliser({**f["mise_en_page"], **propres})
+
+	def avec_produit(mise, actuelle):
+		base = M.de_base(actuelle)
+		propres = {k: v for k, v in actuelle.items() if k not in base}
+		return M.normaliser({**mise, **propres})
+
+	pages[partie] = avec_produit(f["mise_en_page"], pages.get(partie, {}))
+	if partie == "fiche":
+		if f.get("mise_en_page_variantes"):
+			pages["variante"] = avec_produit(f["mise_en_page_variantes"], pages.get("variante", pages[partie]))
+		else:
+			pages.pop("variante", None)
 	plans = PL.configuration(d.get("plans"))
 	if f["plan"]:
 		plans[partie] = f["plan"]
@@ -229,9 +256,10 @@ def conformite(f, contenu, ctx, pages, langue="fr", rtl=False, *, verifier_pages
 	mise = M.de_base(ctx.get("mise_en_page"))
 	attendue = f["mise_en_page"]
 	if ctx.get("variante"):
+		attendue = f.get("mise_en_page_variantes") or attendue
 		attendue = V.mise_en_page_variante({**ctx, "mise_en_page": attendue})["mise_en_page"]
 	modele = UP.CLE if UP.compose(mise, langue, rtl) else ""
-	if modele != f["modele"]:
+	if modele != attendue.get("modele", ""):
 		ecarts.append("Le modèle composé diffère de celui du format.")
 	if mise != attendue:
 		ecarts.append("La mise en page s’écarte du format.")
@@ -239,7 +267,7 @@ def conformite(f, contenu, ctx, pages, langue="fr", rtl=False, *, verifier_pages
 		ecarts.append("L’en-tête diffère de celui du format.")
 	if verifier_pages and pages is None:
 		ecarts.append("Nombre de pages à vérifier sur l’aperçu ou le PDF.")
-	elif verifier_pages and (pages < 1 or (f["modele"] == UP.CLE and pages != 1)):
+	elif verifier_pages and (pages < 1 or (attendue.get("modele") == UP.CLE and pages != 1)):
 		ecarts.append("Le nombre de pages ne respecte pas le format.")
 	return {"format": f["id"], "conforme": not ecarts, "ecarts": ecarts, "modele": modele, "pages": pages}
 
@@ -311,7 +339,7 @@ def similaires(valeurs):
 		if resume["modele"] != valeurs["modele"]:
 			continue
 		f = lire(resume["id"])
-		differences = [k for k in ("entete", "regles") if f[k] != valeurs[k]]
+		differences = [k for k in ("entete", "regles", "mise_en_page_variantes") if f.get(k) != valeurs.get(k)]
 		if f["plan"] != valeurs["plan"] or f["categories"] != valeurs["categories"]:
 			continue
 		a, b = f["mise_en_page"], valeurs["mise_en_page"]
@@ -338,7 +366,7 @@ def enregistrer(valeurs, precedente=None, document=None, appliquer=0, distinct_d
 		f = du_type(lire(precedente), type_document)
 		if valeurs.get("nom", f["nom"]) != f["nom"]:
 			raise ValueError("Le nom est commun à toutes les versions.")
-		base = {k: f[k] for k in CHAMPS}
+		base = {k: f[k] for k in CHAMPS if k in f}
 	elif document:
 		exemple = redaction.exemple(document, type_document)
 		base = {"mise_en_page": exemple["presentation"]["base_reutilisable"],

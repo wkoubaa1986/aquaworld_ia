@@ -10,6 +10,28 @@ from aquaworld_ia.tests.test_documents_produit import contenu_simple, contexte_s
 
 
 class TestMiseEnPage(unittest.TestCase):
+	def test_empreinte_historique_et_disposition_variante(self):
+		from aquaworld_ia.documents_produit import structure as S
+
+		genre = "Fiche technique"
+		url = "https://exemple.invalid/produit"
+		fiche = {"position_photo": "apres", "largeur_photo": 65, "hauteur_photo": 65, "alignement_titre": "gauche",
+			"couleur": "#087E8B", "ordre": ["presentation", "illustrations", "rubriques", "caracteristiques", "variantes"],
+			"qr_url": url}
+		ctx = contexte_simple()
+		pages = {"fiche": {**fiche, "regrouper_photos_qr": 1, "conserver_galerie_sur_une_page": 1}}
+		d = {"mises_en_page": pages}
+		for identite in ({}, {"variante": "TEST-P-V"}):
+			self.assertEqual(S.empreinte(M.appliquer({**ctx, **identite}, d, genre)),
+				S.empreinte({**ctx, **identite, "mise_en_page": fiche}))
+		self.assertNotIn("variante", M.configuration(pages))
+		pages["variante"] = {"hauteur_photo_principale": 37}
+		self.assertEqual(M.appliquer(ctx, d, genre)["mise_en_page"], fiche)
+		self.assertEqual(M.appliquer(dict(ctx, variante="V"), d, genre)["mise_en_page"]["hauteur_photo"], 37)
+		self.assertEqual(M.initiale(url, M.base(pages))["variante"], {**fiche, "hauteur_photo": 37, "qr_legende": M.LEGENDE_QR_SITE})
+		with self.assertRaises(ValueError):
+			M.configuration({"variante": "fiche"})
+
 	def test_validation_et_compatibilite(self):
 		ctx = contexte_simple()
 		self.assertEqual(M.appliquer(ctx, {}, "Fiche technique"), ctx)

@@ -133,7 +133,7 @@ def _verifier(action: str, p: dict) -> dict:
 				raise Refus("Ce format est déjà appliqué.")
 			params.update(identifiant=r["format"]["id"], modifie_le=r["modifie_le"])
 			libelles = {"format_fiche": "format", "mise_en_page": "mise en page", "entete": "en-tête",
-				"categories": "catégories", "plan": "plan"}
+				"mise_en_page_variantes": "présentation des variantes", "categories": "catégories", "plan": "plan"}
 			lignes.extend([["Réglages remplacés", ", ".join(libelles[k] for k in r["changements"])],
 				["Effet", r["note"]]])
 			return {"titre": "Appliquer le format " + params["identifiant"], "lignes": lignes, "params": params}

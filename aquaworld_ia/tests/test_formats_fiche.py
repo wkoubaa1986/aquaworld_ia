@@ -9,6 +9,19 @@ from aquaworld_ia.documents_produit import formats as F, mise_en_page as M, stru
 
 
 class TestFormat(unittest.TestCase):
+	def test_disposition_variante_facultative_dans_le_json_du_format(self):
+		mise = {"hauteur_photo_principale": 40, "qr_url": "https://exemple.invalid/a", "photo_grande": "/files/a.jpg"}
+		f = F.normaliser({"nom": "Deux", "mise_en_page_variantes": mise})
+		champs = F.champs_doc(f)
+		self.assertNotIn("mise_en_page_variantes", champs)
+		self.assertEqual(F.valeurs_doc(frappe._dict(champs)), f)
+		self.assertEqual(f["mise_en_page_variantes"], M.normaliser({"hauteur_photo": 40}))
+		ancien = F.normaliser({"nom": "Un"})
+		self.assertNotIn("mise_en_page_variantes", ancien)
+		self.assertNotIn("variante", json.loads(F.champs_doc(ancien)["mise_en_page"]))
+		with self.assertRaises(ValueError):
+			F.normaliser({"nom": "Manuel", "type_document": S.TYPES[1], "mise_en_page_variantes": mise})
+
 	def test_aller_retour_sans_donnees_de_produit(self):
 		valeurs = F.normaliser({"nom": "  Filtre ", "modele": "une_page", "plan": [" Usage "],
 			"categories": [" Débit", "débit"], "regles": "Concis", "entete": "Officiel",
@@ -83,6 +96,34 @@ class TestApplication(unittest.TestCase):
 				"manuel": {"taille_police": 12}})
 		self.enterContext(patch.object(F, "lire", return_value=self.f))
 		self.dernier = self.enterContext(patch.object(F, "dernier", return_value=self.f))
+
+	def test_variante_distincte_puis_retour_a_la_mere(self):
+		from aquaworld_ia.documents_produit import service
+
+		d = self.d
+		disposition = M.normaliser({"style_galerie": "grille", "nombre_colonnes_galerie": 4, "taille_qr_code": 32})
+		self.f["mise_en_page_variantes"] = disposition
+		r = F.appliquer(d, self.f["id"])
+		self.assertEqual(r["changements"]["mise_en_page_variantes"], {"actuel": None, "attendu": disposition})
+		self.assertNotIn("variante", d.mises_en_page)
+		F.affecter(d, self.f)
+		self.assertEqual(F.ecarts(d, self.f), {})
+		ctx = {"variante": "V", "images": [], "article": {"name": "A", "brand": ""}}
+		with patch("aquaworld_ia.documents_produit.entetes.instantane", return_value={}), \
+				patch("aquaworld_ia.documents_produit.marques.effective", return_value="autre"):
+			v = service.presentation_actuelle(ctx, d, S.TYPES[0], "V")
+		self.assertEqual(v["mise_en_page"]["qr_url"], "https://exemple.invalid/a")
+		self.assertEqual(M.de_base(v["mise_en_page"]), disposition)
+		self.assertEqual(M.pour_document(d, S.TYPES[0])["modele"], "une_page")
+		self.assertEqual(M.pour_document(d, S.TYPES[1])["taille_police"], 12)
+		c = {"sections": [{"titre": x, "texte": "Texte"} for x in ("Usage", "Pose")]}
+		self.assertTrue(F.conformite(self.f, c, v, 2)["conforme"])
+		del self.f["mise_en_page_variantes"]
+		self.assertFalse(F.conformite(self.f, c, v, 2)["conforme"])
+		self.assertIsNone(F.ecarts(d, self.f)["mise_en_page_variantes"]["attendu"])
+		F.affecter(d, self.f)
+		self.assertNotIn("variante", M.configuration(d.mises_en_page))
+		self.assertEqual(M.pour_document(d, S.TYPES[0], "V"), M.pour_document(d, S.TYPES[0]))
 
 	def test_apercu_puis_application_et_ecarts(self):
 		d = self.d
@@ -225,10 +266,11 @@ class TestEcran(unittest.TestCase):
 
 		d = frappe._dict(name="D", titre="A", modified="hier")
 		identifiant = "F · v1"
-		r = {"changements": {"plan": {}}, "modifie_le": "hier", "format": {"id": identifiant}, "note": "Note"}
+		r = {"changements": {"plan": {}, "mise_en_page_variantes": {}}, "modifie_le": "hier", "format": {"id": identifiant}, "note": "Note"}
 		with patch.object(actions, "_dossier_libre", return_value=d), patch.object(F, "appliquer", return_value=r) as voir, \
 				patch.object(service, "appliquer_format") as ecrire:
 			carte = actions._verifier("appliquer_format", {"nom": "D", "format_fiche": identifiant})
+			self.assertIn("présentation des variantes", str(carte["lignes"]))
 			voir.assert_called_once_with(d, identifiant)
 			ecrire.assert_not_called()
 			actions._executer("appliquer_format", carte["params"])

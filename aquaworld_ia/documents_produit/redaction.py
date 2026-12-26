@@ -124,6 +124,7 @@ def dossier_redaction(code, debut=0, limite=None, commun=1, type_document=V.GENR
 		resultat.pop("consignes_variantes")
 		resultat["regles"]["preuves_agent"] = manuel_agent.REGLES
 	else:
+		resultat["mise_en_page_variantes"] = M.configuration(d.get("mises_en_page")).get("variante")
 		resultat["regles"]["variante"] = V.systeme(bool(d.get("variante_modele")))
 	return resultat
 

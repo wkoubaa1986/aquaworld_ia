@@ -111,7 +111,7 @@ def apercu_fiche(document=None, code=None, contenu=None, modele="les_deux", debu
 	if type(debut) is not int or debut < 0:
 		raise ValueError("Position d’image invalide.")
 	d, c, ctx, langue, rtl, numero, valide = _preparer(document, code, contenu, genre, source_fr, langue)
-	disposition = M.pour_document(d, genre)
+	disposition = M.pour_document(d, genre, ctx.get("variante"))
 	if genre == S.TYPES[1]:
 		service.verifier_images(c, ctx, manuel=True)
 	actuel = disposition.get("modele", "")

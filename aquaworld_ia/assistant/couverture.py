@@ -50,8 +50,8 @@ FONCTIONS = {
 		"service.apercu_editeur_entete": "interne",
 		"service.enregistrer_editeur_entete": "expliquee",
 		"service.detail_cout": "lue",
-		"service.enregistrer": "expliquee",
-		"service.appliquer_format": "action",
+		"service.enregistrer": "expliquee",  # Présenter, dont la galerie et les réglages distincts de variantes
+		"service.appliquer_format": "action",  # comparaison de la mère et des variantes avant confirmation
 		"service.copier_presentation": "expliquee",
 		"service.definir_presentation_base": "expliquee",
 		"service.plan_depuis_version": "interne",
