@@ -95,6 +95,8 @@ def synchroniser_variantes(code, variantes=None, domaines=None, appliquer=0):
 	cibles = Y.selection(d, variantes)
 	if not cibles:
 		raise ValueError("Sélectionnez les variantes dans le dossier.")
+	if attente := Y.attente_mere(d):
+		return attente
 	mere = V.derniere_validee(d.name)
 	if not mere:
 		raise ValueError("Validez d’abord la fiche du produit.")
@@ -139,6 +141,8 @@ def _synchroniser(d, r, cibles):
 			ligne["issue"] = appel("diagnostiquer_fiche", document=ligne["document"])
 
 	resultat = Y.synchroniser(d, cibles, set(args["domaines"]), args["appliquer"], bilan=controler)
+	if "mere_en_attente" in resultat:
+		raise ValueError("Une nouvelle fiche du produit attend sa validation. Relisez son diagnostic.")
 	for ligne in resultat["variantes"]:
 		if ligne.get("erreur"):
 			ligne["classe"] = "echec"
@@ -269,6 +273,8 @@ def jeton(lignes):
 
 def valider_fiches_lot(code=None, variantes=None, toutes=0, documents=None, appliquer=0, jeton_lot=None):
 	d, args = _selection(code, variantes, toutes, documents, appliquer)
+	if attente := Y.attente_mere(d, args):
+		return attente
 	attendus = []
 	if appliquer:
 		if not isinstance(jeton_lot, str) or not re.fullmatch("[0-9a-f]{64}", jeton_lot):
@@ -307,6 +313,8 @@ def _valider(r, limite):
 		if monotonic() >= limite:
 			return
 		d = R.verrou(r)
+		if Y.attente_mere(d, r["arguments"]):
+			raise ValueError("Une nouvelle fiche du produit attend sa validation. Relisez son diagnostic.")
 		cible = r["cibles"][i]
 		attendu = r["attendus"][i] if appliquer else {}
 		if appliquer and not attendu["admissible"]:
@@ -429,6 +437,8 @@ def suivre_lot_fiches(lot=None, code=None, *, suivi=None):
 	if code is not None:
 		d = actualisation.ouvrir(code, None, 0)
 		r = R.dernier(dossier=d.name)
+		if not r and (attente := Y.attente_mere(d)):
+			return attente
 	else:
 		r = R.dernier(name=lot)
 	if not r:
@@ -456,6 +466,11 @@ def suivre_lot_fiches(lot=None, code=None, *, suivi=None):
 		resultat["erreur"] = r.get("erreur")
 		resultat = guider(resultat, appel(r["outil"], **r["arguments"]))
 	if etat != "Terminé":
+		resultat["pret_a_valider"] = False
+	if attente := Y.attente_mere(d):
+		# Les totaux et les liens appartiennent au rapport historique. Seule la suite
+		# dépend de la mère aujourd'hui en attente.
+		resultat = guider(dict(mere_en_attente=attente["mere_en_attente"], **resultat, etat=etat), attente["suite"])
 		resultat["pret_a_valider"] = False
 	suite = resultat.pop("suite")
 	return dict(resultat, etat=etat, suite=suite)

@@ -229,7 +229,41 @@ def synchroniser_variantes(code, variantes=None, domaines=None, appliquer=0):
 	return synchroniser(d, selection(d, variantes), actualisation.selection(domaines, CHOIX), appliquer)
 
 
+def attente_mere(d, selection=None):
+	"""Ne pas traiter la génération précédente quand une nouvelle mère attend sa validation."""
+	from . import diagnostic as controles
+
+	courante = V.mere_courante(d.name)
+	if not courante or courante.statut != "Brouillon":
+		return
+	if selection is not None:
+		# La validation explicite de la mère seule reste possible. L'absence de toute
+		# mère antérieure garde le contrôle unitaire des variantes du premier brouillon.
+		fiches = V.dernieres_fiches(d.name)
+		if "documents" in selection:
+			noms = set(selection["documents"])
+			cibles = (v for v in fiches.values() if v.name in noms)
+		else:
+			codes = selection.get("variantes") or [r.article for r in d.variantes]
+			cibles = (fiches[a] for a in codes if a in fiches)
+		if not any(v.version_mere and v.version_mere != courante.name for v in cibles):
+			return
+	ancienne = V.derniere_validee(d.name)
+	if not ancienne or ancienne.name == courante.name:
+		return
+	service.document(ancienne.name)
+	bilan = controles.diagnostiquer_fiche(document=courante.name)
+	attente = dict(document=courante.name, numero=courante.numero, bloquants=bilan["bloquants"],
+		resume=bilan["resume"], avertissements=bilan["avertissements"])
+	return dict(mere_en_attente=attente, dossier=d.name, mere=ancienne.name, applique=False,
+		pret_a_valider=False, resume={"mere_non_validee": 1}, bloquants=1, avertissements=0,
+		succes=[], echecs=[], variantes=[], inchangees=[], documents=[], suivant="diagnostiquer_fiche",
+		suite=dict(outil="diagnostiquer_fiche", arguments=dict(document=courante.name)))
+
+
 def synchroniser(d, variantes, choix, appliquer, *, bilan=None):
+	if attente := attente_mere(d):
+		return attente
 	cochees = {r.article for r in d.variantes}
 	m = V.derniere_validee(d.name)
 	if not m:

@@ -55,7 +55,7 @@ class Synchroniser(unittest.TestCase):
 		self.enterContext(patch.object(frappe, "get_doc", return_value=Mock(name="R")))
 		self.enterContext(patch.object(L.R, "conserver"))
 		self.enterContext(patch.object(L.R, "dernier", return_value=None))
-		self.enterContext(patch.object(L.constats, "recalculer", return_value={"constats": []}))
+		self.enterContext(patch.object(L.constats, "recalculer", return_value={"constats": [], "leves": []}))
 
 	def test_simulation_sans_ecriture_rejeu_et_reprise(self):
 		r = L.synchroniser_variantes("M", [])
@@ -122,7 +122,7 @@ class File(unittest.TestCase):
 		self.enterContext(patch.object(L.traitement, "_progres", side_effect=self.progres))
 		self.enterContext(patch.object(L.V, "joindre_pdf_article", return_value=True))
 		self.enterContext(patch.object(self.a.confirmations, "note_validation", return_value=""))
-		self.enterContext(patch.object(L.constats, "recalculer", return_value={"constats": []}))
+		self.enterContext(patch.object(L.constats, "recalculer", return_value={"constats": [], "leves": []}))
 		self.enterContext(patch.object(self.a.latex, "preparer", side_effect=self.preparer))
 		with pymupdf.open() as pdf:
 			pdf.new_page()
@@ -225,6 +225,52 @@ class File(unittest.TestCase):
 		r = self.executer(L.valider_fiches_lot(**s["suite"]["arguments"]))
 		self.assertEqual(r["totaux"], {"validé": 1, "refusé": 2})
 		self.assertIn("dernière", r["echecs"][1]["raison"])
+
+	def test_brouillon_plus_recent_aucune_ecriture_et_suivi_historique(self):
+		with patch.object(L.V, "derniere_validee", return_value=self.t.m):
+			ancien = self.executer(L.valider_fiches_lot(code="M", toutes=1))
+			self.t.nouvelle()
+			m = self.t.courante
+			m.statut = "Brouillon"
+			self.a.latex.compiler.reset_mock()
+			L.service.programmer.reset_mock()
+			frappe.get_doc.reset_mock()
+			for appliquer in (0, 1):
+				for r in (L.Y.synchroniser_variantes("M", appliquer=appliquer),
+						L.synchroniser_variantes("M", appliquer=appliquer),
+						L.valider_fiches_lot(code="M", toutes=1, appliquer=appliquer),
+						L.valider_fiches_lot(documents=self.noms, appliquer=appliquer),
+						L.valider_fiches_lot(**ancien["suite"]["arguments"])):
+					self.assertEqual(r["mere_en_attente"]["document"], m.name)
+					self.assertFalse(r["applique"])
+					self.assertEqual(r["suite"], L.appel("diagnostiquer_fiche", document=m.name))
+			r = L.suivre_lot_fiches(lot=ancien["lot"])
+			self.assertEqual(r["totaux"], ancien["totaux"])
+			self.assertEqual(r["mere_en_attente"]["numero"], m.numero)
+			self.assertFalse(r["pret_a_valider"])
+			self.assertEqual(r["suite"], L.appel("diagnostiquer_fiche", document=m.name))
+			self.rapports.clear()
+			self.assertEqual(L.suivre_lot_fiches(code="M")["suite"], r["suite"])
+			self.a.latex.compiler.assert_not_called()
+			frappe.get_doc.assert_not_called()
+			L.service.programmer.assert_not_called()
+			self.assertFalse(self.fichiers)
+			self.assertEqual(len(self.t.docs), 5)
+			self.assertEqual(L.valider_fiches_lot(documents=[m.name])["etat"], "En attente")
+
+	def test_nouveau_brouillon_pendant_attente_en_file(self):
+		sim = self.executer(L.valider_fiches_lot(code="M", toutes=1))
+		lot = L.valider_fiches_lot(**sim["suite"]["arguments"])["lot"]
+		self.t.nouvelle()
+		self.t.courante.statut = "Brouillon"
+		with patch.object(L.V, "derniere_validee", return_value=self.t.m):
+			frappe.db.get_value.side_effect = lambda dt, *a, **kw: 1 if dt == "User" else lot
+			L.executer(self.d.name, self.d.token_traitement, "auteur", lot)
+			r = L.suivre_lot_fiches(lot=lot)
+			self.assertEqual(r["etat"], "Échec")
+			self.assertEqual(r["suite"]["arguments"]["document"], self.t.courante.name)
+			self.assertEqual(r["traites"], 0)
+			self.assertFalse(self.fichiers)
 
 	def test_refus_conserve_et_erreur_isolee(self):
 		p = L.constats.constat("nombre_absent", "titre", "8", "Absent", "Vérifier")
