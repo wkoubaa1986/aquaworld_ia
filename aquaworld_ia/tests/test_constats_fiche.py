@@ -46,6 +46,13 @@ class TestConstats(unittest.TestCase):
 			{("nombre_absent", "legendes.0", "6"), ("nombre_absent", "resume", "6")})
 		self.assertTrue(self.verifier(legendes=[acc.replace("6", "7"), pack]))
 
+	def test_nom_de_photo_numerique_ne_masque_pas_une_mesure(self):
+		self.ctx["images"] = [{"nom": "6.jpg", "legende": "6"}]
+		self.assertFalse(self.verifier(legendes=["6"]))
+		r = self.verifier(legendes=["6 bar"], resume="6 V",
+			caracteristiques=[dict(nom="Pression", valeur="6", unite="bar", source="Article M")])
+		self.assertEqual(r, {("nombre_absent", k, "6") for k in ("legendes.0", "resume", "caracteristiques.0")})
+
 	def test_consigne_et_plan(self):
 		self.assertFalse(self.verifier(dict(self.ligne, source="Consignes", texte="120 L")))
 		self.assertIn(("conformite_absente", "sections.0", "CE"),

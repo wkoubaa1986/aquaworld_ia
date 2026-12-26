@@ -31,6 +31,12 @@ class TestNombresConnus(unittest.TestCase):
 		self.assertEqual(list(I._nombres("DC24V IP65 -5 °C")), [24, 65, -5])
 
 
+	def test_nom_numerique_de_photo_sans_effet_sur_les_cellules(self):
+		ctx = {"images": [{"nom": "6.jpg", "legende": "6"}]}
+		self.assertEqual(I.corpus_nombres({"legendes": ["6"]}, ctx), set())
+		self.assertEqual(I.corpus_nombres({"caracteristiques": [{"valeur": "6"}]}, ctx), {6})
+		self.assertEqual(I.nombres_du_tableau([["6", "6 bar", "6 V"]], ctx), [6, 6, 6])
+
 	def test_corpus_et_inconnus(self):
 		ctx, c = _contenu()
 		connus = I.corpus_nombres(c, ctx, "ajoute 7 étages à 130,5 GPD")

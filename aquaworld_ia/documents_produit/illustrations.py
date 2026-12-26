@@ -39,6 +39,28 @@ REGLE_NOMBRES = ("Chaque nombre que tu écris est recopié tel quel depuis la ru
 
 # ---- nombres connus : pur, testé ----------------------------------------------------------------------------
 
+def _noms_fichiers(ctx, champs):
+	for champ in champs:
+		for src in ctx.get(champ) or []:
+			if not isinstance(src, dict):
+				continue
+			if isinstance(src.get("nom"), str):
+				yield src["nom"]
+			for k in ("fichier", "image"):
+				if isinstance(src.get(k), str):
+					yield unquote(src[k].rsplit("/", 1)[-1])
+
+
+def noms_photos(ctx):
+	"""Nom du fichier et légende de repli d'observations.choisir_photos."""
+	if not isinstance(ctx, dict):
+		return set()
+	noms = noms_photos(ctx.get("contexte"))
+	for nom in _noms_fichiers(ctx, ("images", "photos")):
+		noms.update((nom.strip(), PurePosixPath(nom).stem.strip()))
+	return noms
+
+
 def identifiants(ctx, dossier=None, document=None):
 	"""Codes effectivement présents dans le contexte ou la requête, sans consulter le site."""
 	valeurs = set()
@@ -78,19 +100,12 @@ def identifiants(ctx, dossier=None, document=None):
 		article(ctx["gamme"].get("article"))
 	for a in ctx.get("variantes") or []:
 		article(a)
-	for champ in ("sources", "images", "photos", "preuves"):
-		for src in ctx.get(champ) or []:
-			if not isinstance(src, dict):
-				continue
-			noms = [src.get("nom")]
-			for k in ("fichier", "image"):
-				if isinstance(src.get(k), str):
-					noms.append(unquote(src[k].rsplit("/", 1)[-1]))
-			for nom in noms:
-				ajouter(nom)
-				if champ in ("images", "photos") and isinstance(nom, str):
-					# Même légende de repli que observations.choisir_photos.
-					ajouter(PurePosixPath(nom).stem)
+	for nom in _noms_fichiers(ctx, ("sources", "preuves")):
+		ajouter(nom)
+	for nom in noms_photos(ctx):
+		# « 6.jpg » peut donner la légende « 6 », sans masquer une pression de 6 bar.
+		if not NOMBRE.fullmatch(unicodedata.normalize("NFKC", nom)):
+			ajouter(nom)
 	return frozenset(valeurs)
 
 
@@ -125,23 +140,27 @@ def valeurs_numeriques(texte):
 			continue
 
 
-def _textes(valeur):
+def _textes(valeur, photos=(), champ=None):
 	"""Tous les textes d'une structure JSON (dict / liste / scalaire)."""
 	if isinstance(valeur, dict):
-		for v in valeur.values():
-			yield from _textes(v)
+		for k, v in valeur.items():
+			yield from _textes(v, photos, k)
 	elif isinstance(valeur, (list, tuple)):
 		for v in valeur:
-			yield from _textes(v)
+			yield from _textes(v, photos, champ)
 	elif valeur is not None and not isinstance(valeur, bool):
+		if champ in ("nom", "legende", "legendes") and str(valeur).strip() in photos:
+			return
 		yield str(valeur)
 
 
 def corpus_nombres(contenu, ctx, instruction=""):
 	"""L'ensemble des nombres connus : document à l'écran, contexte (sans en-tête ni mise en page), instruction."""
 	connus = set()
-	codes = identifiants(ctx if ctx is not None else contenu)
-	for t in _textes([contenu, {k: v for k, v in (ctx or {}).items() if k not in CLES_HORS_PROMPT}, instruction]):
+	base = ctx if ctx is not None else contenu
+	codes = identifiants(base)
+	donnees = [contenu, {k: v for k, v in (ctx or {}).items() if k not in CLES_HORS_PROMPT}, instruction]
+	for t in _textes(donnees, noms_photos(base)):
 		connus.update(_nombres(t, codes))
 	return connus
 

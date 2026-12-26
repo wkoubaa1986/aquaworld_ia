@@ -121,6 +121,7 @@ def _champs(contenu, ctx):
 		return "\n".join(I._textes(objet))
 
 	cible = ctx.get("variante") or ctx["article"]["name"]
+	photos = I.noms_photos(ctx)
 	for k in ("titre", "sous_titre", "resume", "gamme", "libelles"):
 		if contenu.get(k):
 			yield k, textes(contenu[k]), cible, None
@@ -130,6 +131,8 @@ def _champs(contenu, ctx):
 			if k == "variantes":
 				portee = valeur["article"]
 			elif k == "legendes":
+				if valeur.strip() in photos and I.NOMBRE.fullmatch(valeur.strip()):
+					continue
 				portee = ctx["images"][i].get("article") or cible
 			yield f"{k}.{i}", textes(valeur), portee, None
 	for k in ("sections", "caracteristiques"):
