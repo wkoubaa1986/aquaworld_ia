@@ -115,6 +115,25 @@ def _specificites(d, demande, ligne, contenu_mere, categories):
 	return spec
 
 
+def _reprendre_apres_validation(d, v, p, appliquer, cache):
+	"""Nouvelle version immuable. Ne changer que la filiation et le point automatique de la mère."""
+	m, a = p["mere"], v.variante
+	ligne = p["lignes"][a]
+	ctx = json.loads(v.contexte_json)
+	fiche = ctx["fiche_variante"]
+	avant = V.base_variante(m.name, False, ligne["empreinte_specifiques"], p["logo_galerie"], d.get("format_fiche"))
+	if (m.statut != "Validé" or v.version_mere != m.name or fiche.get("mere_validee") is not False
+			or S.empreinte(avant) != v.empreinte_variante or v.statut != "Brouillon"
+			or service.document(m.name).empreinte_context != S.empreinte(redaction.contexte_fiche(d))
+			or service.presentation_actuelle(ctx, d, V.GENRE, a) != ctx):
+		raise ValueError("D’autres données ont changé. Relisez le dossier puis actualisez la variante.")
+	fiche["mere_validee"] = True
+	contenu = json.loads(v.contenu_json)
+	contenu["points_a_verifier"] = [t for t in contenu["points_a_verifier"] if t != V.point_mere(m.numero)]
+	return _version(d, ctx, contenu, v, v.name, appliquer, ctx["redaction_agent"].get("justifications"), cache,
+		verrou_variante=True, variante=a, version_mere=m.name, empreinte_variante=ligne["empreinte"])
+
+
 def _variante(d, demande, p, mere, fiches, categories, appliquer, cache):
 	a = demande["code"]
 	if not isinstance(a, str) or a not in p["lignes"]:
@@ -127,11 +146,13 @@ def _variante(d, demande, p, mere, fiches, categories, appliquer, cache):
 	if demande.get("reprendre") == 1:
 		if set(demande) != {"code", "reprendre"}:
 			raise ValueError("Reprenez le PDF avec code et reprendre uniquement.")
-		if a not in fiches or fiches[a].empreinte_variante != ligne["empreinte"]:
+		if a not in fiches:
 			raise ValueError("Rédigez d’abord la fiche à jour de cette variante.")
 		v = service.document(fiches[a].name, "write" if appliquer else "read")
 		if not json.loads(v.contexte_json).get("redaction_agent"):
 			raise ValueError("Cette fiche n’a pas été rédigée par l’agent.")
+		if v.empreinte_variante != ligne["empreinte"]:
+			return _reprendre_apres_validation(d, v, p, appliquer, cache)
 		return dict(code=a, applique=bool(appliquer), identique=True, document=v.name, numero=v.numero,
 			statut=v.statut, pdf_pret=bool(v.pdf))
 	if ("contenu" in demande) == ("specificites" in demande):

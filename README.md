@@ -837,6 +837,12 @@ La variante choisie comme modèle est protégée. Lire les photos avec `voir_med
 Les erreurs sont indiquées par variante. Les PDF des brouillons enregistrés partent en file après l’écriture.
 Retrouver les versions dans `suivre_documents_produit`. Renvoyer le même lot réessaie les PDF manquants.
 
+Valider la mère avant ses variantes. Si vous avez préparé les variantes pendant que la mère était encore
+en brouillon, reprendre les codes concernés avec `enregistrer_fiches(code, variantes=[{"code":"F-B","reprendre":1}], appliquer=1)`.
+Si seul le statut de la mère a changé, le serveur crée une version avec le même texte et les mêmes justifications.
+Seul le rappel automatique de validation de la mère disparaît. Relire le nouvel aperçu. Toute autre modification
+demande une actualisation. Pour une variante déjà à jour, la reprise réessaie uniquement le PDF manquant.
+
 Pour une gamme entière, lire `dossier_redaction(code, limite=10)` puis reprendre `debut_suivant` dans
 `debut` avec `commun=0`. La partie commune et la fiche mère se lisent une seule fois.
 Les paquets de variantes distinctes peuvent partir ensemble. Une seconde écriture simultanée sur la même

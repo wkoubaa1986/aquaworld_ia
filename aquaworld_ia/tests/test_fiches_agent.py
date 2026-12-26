@@ -239,3 +239,32 @@ class TestFichesAgent(unittest.TestCase):
 			finally:
 				liberer.set()
 			self.assertTrue(all(f.result()["applique"] for f in ecritures))
+
+	def test_reprendre_seul_changement_de_statut_sans_reecrire_ni_effacer_un_point(self):
+		self.preparer_lot()
+		m = self.docs["DOC-1"]
+		m.statut = "Brouillon"
+		autre = V.POINT_MERE + " selon la notice"
+		lot = [{"code": "V1", "specificites": {"resume": "Bleu", "points_a_verifier": [autre]}},
+			{"code": "V2", "contenu": dict(self.contenu, resume="Vert")}]
+		agent.enregistrer("M", variantes=lot, appliquer=1)
+		for v in list(self.docs.values())[1:]:
+			V.dernieres_fiches.return_value[v.variante] = v
+		m.statut = "Validé"
+		reprise = [dict(code=v["code"], reprendre=1) for v in lot]
+		self.d.consignes_variantes = "Autre règle"
+		refus = agent.enregistrer("M", variantes=reprise, appliquer=1)
+		self.assertTrue(all("changé" in v["erreur"] for v in refus["variantes"]))
+		self.d.consignes_variantes = ""
+		agent.enregistrer("M", variantes=reprise)
+		self.assertEqual(len(self.docs), 3)
+		r = agent.enregistrer("M", variantes=reprise, appliquer=1)
+		self.assertEqual(r["pdf_demandes"], ["DOC-4", "DOC-5"], r)
+		for i, code in enumerate(("V1", "V2")):
+			ancien, nouveau = self.docs[f"DOC-{2+i}"], self.docs[f"DOC-{4+i}"]
+			contenu = json.loads(ancien.contenu_json)
+			contenu["points_a_verifier"] = [autre] if not i else []
+			self.assertEqual(json.loads(nouveau.contenu_json), contenu)
+			self.assertEqual(nouveau.empreinte_variante, V.plan(self.d)["lignes"][code]["empreinte"])
+			self.assertFalse(json.loads(ancien.contexte_json)["fiche_variante"]["mere_validee"])
+			self.assertTrue(json.loads(nouveau.contexte_json)["fiche_variante"]["mere_validee"])

@@ -312,6 +312,10 @@ def origine_rubrique(s, titres, absents=None):
 	return candidats[0] if len(candidats) == 1 else titre
 
 
+def point_mere(numero_mere):
+	return f"{POINT_MERE} (version {numero_mere}) : validez-la, puis actualisez cette fiche."
+
+
 def deriver(contenu_mere, ctx, spec, mere_validee=True, numero_mere=1):
 	"""La fiche de la variante : ses spécificités, puis la fiche du produit adaptée à sa configuration. `ctx` vient
 	de `contexte_variante`. Une rubrique propre à la variante qui porte le titre d'une rubrique du produit la
@@ -352,7 +356,7 @@ def deriver(contenu_mere, ctx, spec, mere_validee=True, numero_mere=1):
 	lignes += [c for cle, c in propres.items() if cle not in places]
 	points = list(spec["points_a_verifier"])
 	if not mere_validee:
-		points.append(f"{POINT_MERE} (version {numero_mere}) : validez-la, puis actualisez cette fiche.")
+		points.append(point_mere(numero_mere))
 	contenu = {
 		"titre": spec.get("titre") or titre_variante(info, ctx.get("marque_document") or ctx["article"].get("brand") or ""),
 		"resume": spec["resume"] or contenu_mere.get("resume", ""),
