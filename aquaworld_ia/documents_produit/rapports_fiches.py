@@ -19,7 +19,7 @@ def dernier(**filtres):
 
 def conserver(r):
 	frappe.db.set_value(TABLE, r["lot"], dict(rapport=json.dumps(r, ensure_ascii=False, default=str),
-		jeton_lot=r.get("jeton_lot")))
+		jeton_lot=r.get("jeton_lot") if not r["arguments"]["appliquer"] else None))
 
 
 def occupe(d):
@@ -38,7 +38,7 @@ def ouvrir(d, outil, arguments, cibles, *, differe, **options):
 	doc = frappe.get_doc(dict(doctype=TABLE, dossier=d.name, cle=cle))
 	doc.flags.rapport_interne = True
 	doc.insert(ignore_permissions=True)
-	r = dict(lot=doc.name, dossier=d.name, outil=outil, arguments=arguments, cibles=cibles,
+	r = dict(lot=doc.name, cle=cle, dossier=d.name, outil=outil, arguments=arguments, cibles=cibles,
 		documents=[], etat="En attente", progression=0, **options)
 	if differe:
 		r["token"] = service.programmer(d, "aquaworld_ia.documents_produit.lots_fiches.executer", lot=doc.name)

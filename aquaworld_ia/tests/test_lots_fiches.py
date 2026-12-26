@@ -86,3 +86,139 @@ class Synchroniser(unittest.TestCase):
 		with patch.object(L.R, "occupe", return_value=True), patch.object(L.R, "dernier", return_value=None):
 			with self.assertRaisesRegex(ValueError, "traitement"):
 				L.synchroniser_variantes("M", appliquer=1)
+
+
+class File(unittest.TestCase):
+	def setUp(self):
+		from copy import deepcopy
+		from aquaworld_ia.tests import test_synchronisation_fiches as sync
+		import pymupdf
+
+		self.t = sync.TestSynchronisation()
+		self.t.setUp()
+		self.addCleanup(self.t.doCleanups)
+		self.d = self.t.d
+		self.rapports = {}
+		self.fichiers = {}
+		self.a = L.validation_agent
+		from datetime import datetime
+		for module in (L, L.R, self.a):
+			self.enterContext(patch.object(module, "now_datetime", datetime.now))
+		self.enterContext(patch.object(frappe, "session", frappe._dict(user="auteur")))
+		self.enterContext(patch.object(frappe, "only_for"))
+		self.enterContext(patch.object(frappe, "set_user"))
+		self.enterContext(patch.object(frappe, "has_permission"))
+		self.enterContext(patch.object(frappe, "get_doc", side_effect=self.creer_lot))
+		self.enterContext(patch.object(L.service, "programmer", side_effect=self.programmer))
+		self.enterContext(patch.object(L.R, "conserver", side_effect=lambda r: self.rapports.update({r["lot"]: deepcopy(r)})))
+		self.enterContext(patch.object(L.R, "dernier", side_effect=self.dernier))
+		self.enterContext(patch.object(L.traitement, "_progres", side_effect=self.progres))
+		self.enterContext(patch.object(L.V, "joindre_pdf_article", return_value=True))
+		self.enterContext(patch.object(self.a.confirmations, "note_validation", return_value=""))
+		self.enterContext(patch.object(L.constats, "recalculer", return_value={"constats": []}))
+		self.enterContext(patch.object(self.a.latex, "preparer", side_effect=self.preparer))
+		with pymupdf.open() as pdf:
+			pdf.new_page()
+			self.pdf = pdf.tobytes()
+		self.enterContext(patch.object(self.a.latex, "compiler", return_value=(self.pdf, b"zip")))
+		self.enterContext(patch.object(self.a.latex, "enregistrer_pdf", side_effect=self.enregistrer))
+		frappe.db.get_value.side_effect = lambda *a, **kw: 1
+		for v in self.t.docs.values():
+			v.update(add_comment=Mock(), rtl=False)
+		self.noms = [f.name for f in self.t.fiches.values()]
+
+	def creer_lot(self, champs):
+		return frappe._dict(champs, name=str(len(self.rapports)), flags=frappe._dict(), insert=Mock())
+
+	def dernier(self, **filtres):
+		from copy import deepcopy
+
+		for r in reversed(list(self.rapports.values())):
+			if all(r.get("lot" if k == "name" else k) == v for k, v in filtres.items()):
+				return deepcopy(r)
+
+	def programmer(self, d, methode, lot):
+		d.update(etat_traitement="En attente", token_traitement=lot, debut_traitement=L.now_datetime())
+		return lot
+
+	def progres(self, nom, token, message, pourcentage, etat):
+		self.d.update(etat_traitement=etat, progression=pourcentage)
+
+	def preparer(self, c, ctx, *a, valide=False):
+		return c["titre"] + str(valide), {}
+
+	def enregistrer(self, v, tex, pdf, archive, valider=False):
+		v.pdf = "/" + v.name + ".pdf"
+		self.fichiers[v.pdf] = pdf
+		if valider:
+			v.statut = "Validé"
+		return dict(pdf=v.pdf, pages=1)
+
+	def executer(self, reponse):
+		lot = reponse["lot"]
+		L.executer(self.d.name, self.d.token_traitement, "auteur", lot)
+		r = self.rapports[lot]
+		self.assertEqual(r["etat"], "Terminé", r.get("erreur"))
+		return L.resultat_documents(r)
+
+	def test_empreinte_sur_chaque_apercu_et_rejeu(self):
+		import json
+
+		attente = L.valider_fiches_lot(code="M", toutes=1)
+		self.assertEqual(attente, L.valider_fiches_lot(code="M", toutes=1))
+		sim = self.executer(attente)
+		self.assertEqual(sim["totaux"], {"admissible": 3}, sim)
+		self.assertFalse(self.fichiers)
+		self.assertEqual(sim["jeton_lot"], L.jeton(sim["documents"]))
+		self.assertTrue(all(l["pages"] == 1 for l in sim["documents"]))
+		v = self.t.fiches["B"]
+		v.contenu_json = json.dumps(dict(json.loads(v.contenu_json), titre="Modification"))
+		args = sim["suite"]["arguments"]
+		rapport = self.executer(L.valider_fiches_lot(**args))
+		self.assertEqual(rapport["totaux"], {"validé": 2, "refusé": 1}, rapport)
+		self.assertIn("périmée", rapport["echecs"][0]["raison"])
+		self.assertEqual(self.executer(L.valider_fiches_lot(**args))["totaux"], {"déjà validé": 2, "refusé": 1})
+		self.assertEqual(self.a.latex.enregistrer_pdf.call_count, 2)
+		self.assertIn(rapport["lot"], self.t.fiches["C"].add_comment.call_args.kwargs["text"])
+
+	def test_selection_et_jeton(self):
+		for args in (dict(code="M"), dict(documents=[]), dict(code="M", toutes=True),
+				dict(code="M", variantes=["B", "B"]), dict(documents=self.noms, toutes=1),
+				dict(code="M", toutes=1, appliquer=1)):
+			with self.assertRaises(ValueError):
+				L.valider_fiches_lot(**args)
+		r = self.executer(L.valider_fiches_lot(documents=[*self.noms, self.t.m.name]))
+		self.assertEqual(r["documents"][0]["document"], self.t.m.name)
+		for changement in (dict(documents=self.noms), dict(jeton_lot="a" * 64)):
+			with self.assertRaisesRegex(ValueError, "Jeton"):
+				L.valider_fiches_lot(**dict(r["suite"]["arguments"], **changement))
+
+	def test_mere_non_validee_points_et_derniere_version(self):
+		import json
+
+		self.t.m.statut = "Brouillon"
+		s = self.executer(L.valider_fiches_lot(code="M", toutes=1))
+		self.assertEqual(s["totaux"], {"refusé": 3})
+		self.assertIn("d’abord", s["echecs"][0]["raison"])
+		self.t.m.statut = "Validé"
+		v = self.t.fiches["A"]
+		v.contenu_json = json.dumps(dict(json.loads(v.contenu_json), points_a_verifier=["Contrôle"]))
+		s = self.executer(L.valider_fiches_lot(code="M", toutes=1))
+		self.assertEqual(s["documents"][0]["points_a_verifier"], ["Contrôle"])
+		self.t.fiches["B"] = frappe._dict(name="Autre")
+		r = self.executer(L.valider_fiches_lot(**s["suite"]["arguments"]))
+		self.assertEqual(r["totaux"], {"validé": 1, "refusé": 2})
+		self.assertIn("dernière", r["echecs"][1]["raison"])
+
+	def test_refus_conserve_et_erreur_isolee(self):
+		p = L.constats.constat("nombre_absent", "titre", "8", "Absent", "Vérifier")
+		L.constats.recalculer.side_effect = lambda v, pages: {"constats": [p] if v.variante == "B" else []}
+		s = self.executer(L.valider_fiches_lot(code="M", variantes=["A", "B", "C", "X"]))
+		self.assertEqual(s["resume"], {"nombre_absent": 1})
+		self.assertEqual(s["bloquants"], 1)
+		L.constats.recalculer.side_effect = None
+		self.a.latex.enregistrer_pdf.side_effect = [frappe.PermissionError(), {"pdf": "/c", "pages": 1}]
+		r = self.executer(L.valider_fiches_lot(**s["suite"]["arguments"]))
+		self.assertEqual(r["totaux"], {"validé": 1, "refusé": 3})
+		self.assertIn("Accès refusé", r["echecs"][0]["raison"])
+		self.assertEqual(r["succes"], [self.t.fiches["C"].name])

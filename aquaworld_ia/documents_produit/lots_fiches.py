@@ -3,14 +3,16 @@
 from collections import Counter
 from html import escape
 import json
+import re
 
 import frappe
 from frappe.utils import now_datetime
 
 from . import actualisation, constats, contexte as C, domaines as D, rapports_fiches as R, service
-from . import synchronisation as Y, traitement, variantes as V
+from . import synchronisation as Y, traitement, variantes as V, validation_agent, structure as S
 
 SYNC = "synchroniser_variantes"
+VALIDER = "valider_fiches_lot"
 # Mesure DEV sur 45 variantes : 1,2 s pour simuler, 2,2 s pour appliquer.
 SEUIL_SYNC = 50
 
@@ -173,6 +175,8 @@ def executer(name, token, utilisateur, lot):
 				frappe.has_permission(C.DOCUMENT, "create", throw=True)
 				_synchroniser(d, r, r["cibles"][i:i + SEUIL_SYNC])
 				R.enregistrer(r)
+		elif r["outil"] == VALIDER:
+			_valider(r)
 		else:
 			raise ValueError("Outil de lot inconnu.")
 		R.verrou(r)
@@ -183,3 +187,148 @@ def executer(name, token, utilisateur, lot):
 		r = R.dernier(name=lot, dossier=name)
 		R.verrou(r)
 		R.enregistrer(r, "Échec", traitement.message_echec(exc, "lot de fiches")[:500])
+
+
+def _liste(valeur):
+	if (not isinstance(valeur, list) or not 1 <= len(valeur) <= 250
+			or any(not isinstance(n, str) or not n.strip() for n in valeur) or len(set(valeur)) != len(valeur)):
+		raise ValueError("Donnez de 1 à 250 identifiants distincts.")
+	return valeur
+
+
+def dossier_documents(documents):
+	"""Le premier document accessible détermine le dossier. Les autres seront contrôlés un à un."""
+	for nom in _liste(documents):
+		try:
+			return service.document(nom, "write").dossier
+		except (frappe.DoesNotExistError, frappe.PermissionError):
+			continue
+	raise frappe.PermissionError()
+
+
+def _selection(code, variantes, toutes, documents, appliquer):
+	for valeur in (toutes, appliquer):
+		if type(valeur) is not int or valeur not in (0, 1):
+			raise ValueError("toutes et appliquer doivent valoir 0 ou 1.")
+	if documents is not None:
+		if code is not None or variantes is not None or toutes:
+			raise ValueError("Indiquez les documents seuls ou un produit et ses variantes.")
+		nom = dossier_documents(documents)
+		args = dict(documents=sorted(documents))
+	else:
+		if bool(toutes) == (variantes is not None):
+			raise ValueError("Indiquez une liste de variantes ou toutes=1.")
+		nom = actualisation.ouvrir(code, None, 0).name
+		args = dict(code=code, toutes=1) if toutes else dict(code=code, variantes=sorted(_liste(variantes)))
+	return service.dossier(nom, "write", verrou=True), args
+
+
+def _cibles(d, args, avec_mere=False):
+	if "documents" in args:
+		# Ne pas communiquer les références des versions sans droit d'accès.
+		cibles = []
+		for nom in args["documents"]:
+			try:
+				v = service.document(nom, "write")
+				mere = v.dossier == d.name and not v.variante and v.type_document == V.GENRE and v.langue == "fr"
+			except (frappe.DoesNotExistError, frappe.PermissionError):
+				mere = False
+			cibles.append(dict(document=nom, mere=mere))
+		return sorted(cibles, key=lambda x: not x["mere"])
+	selection = {r.article for r in d.variantes}
+	codes = args.get("variantes") or sorted(selection)
+	fiches = V.dernieres_fiches(d.name)
+	resultat = []
+	if avec_mere and (mere := V.mere_courante(d.name)):
+		resultat.append(dict(document=mere.name, mere=True))
+	for a in codes:
+		fiche = fiches.get(a) if a in selection else None
+		resultat.append(dict(code=a, document=fiche.name if fiche else None))
+	if not resultat or len(resultat) > 250:
+		raise ValueError("Sélectionnez de 1 à 250 fiches dans le dossier.")
+	return resultat
+
+
+def jeton(lignes):
+	return S.empreinte([[l["document"], l.get("empreinte")] for l in lignes])
+
+
+def valider_fiches_lot(code=None, variantes=None, toutes=0, documents=None, appliquer=0, jeton_lot=None):
+	d, args = _selection(code, variantes, toutes, documents, appliquer)
+	attendus = []
+	if appliquer:
+		if not isinstance(jeton_lot, str) or not re.fullmatch("[0-9a-f]{64}", jeton_lot):
+			raise ValueError("Simulez valider_fiches_lot puis reprenez son jeton_lot.")
+		sim = R.dernier(dossier=d.name, jeton_lot=jeton_lot)
+		if (not sim or sim["outil"] != VALIDER or sim["etat"] != "Terminé"
+				or sim["arguments"] != dict(args, appliquer=0) or jeton(sim["documents"]) != jeton_lot):
+			raise ValueError("Jeton de lot inconnu pour cette sélection. Refaites la simulation.")
+		cibles = sim["cibles"]
+		attendus = sim["documents"]
+		args["jeton_lot"] = jeton_lot
+	else:
+		if jeton_lot is not None:
+			raise ValueError("Omettez jeton_lot pour simuler.")
+		cibles = _cibles(d, args)
+	r = R.ouvrir(d, VALIDER, dict(args, appliquer=appliquer), cibles, differe=True, attendus=attendus)
+	return en_attente(r)
+
+
+def _refus(ligne, exc, d):
+	raison = traitement.message_echec(exc, "fiche")[:500]
+	if isinstance(exc, frappe.PermissionError):
+		ligne.clear()
+		ligne.update(document=None)
+	nom = ligne.get("document")
+	issue = appel("diagnostiquer_fiche", document=nom) if nom else appel("dossier_redaction", code=d.article)
+	ligne.update(statut="refusé", admissible=False, raison=raison, issue=issue)
+
+
+def _valider(r):
+	appliquer = r["arguments"]["appliquer"]
+	for i in range(len(r["documents"]), len(r["cibles"])):
+		d = R.verrou(r)
+		cible = r["cibles"][i]
+		attendu = r["attendus"][i] if appliquer else {}
+		if appliquer and not attendu["admissible"]:
+			r["documents"].append(attendu)
+			R.enregistrer(r)
+			continue
+		ligne = dict(document=cible["document"], pages=None, empreinte=None)
+		frappe.db.savepoint("valider_fiche")
+		try:
+			if not cible["document"]:
+				ligne["code"] = cible["code"]
+				raise ValueError("Variante hors sélection ou sans fiche. Relisez le dossier de rédaction.")
+			if appliquer:
+				ligne["finale"] = attendu["finale"]
+			b = validation_agent.traiter(d, cible["document"], attendu.get("empreinte"),
+				rapport=ligne, lot=r["lot"] if appliquer else None)
+			ligne.update(admissible=True, pdf=b["pdf"], statut="déjà validé" if b["deja_validee"]
+				else "validé" if appliquer else "admissible")
+		except Exception as exc:
+			frappe.db.rollback(save_point="valider_fiche")
+			_refus(ligne, exc, d)
+		ouverts = ligne.pop("constats", [])
+		synthese = bilan(ligne.get("points_a_verifier", []), ouverts, pret=ligne["admissible"])
+		ligne.update(synthese, alertes=constats.trier(ouverts)[1])
+		r["documents"].append(ligne)
+		R.enregistrer(r)
+	if not appliquer:
+		r["jeton_lot"] = jeton(r["documents"])
+
+
+def resultat_documents(r):
+	lignes, args = r["documents"], r["arguments"]
+	refus = [l for l in lignes if l["statut"] == "refusé"]
+	if r.get("jeton_lot") and any(l["admissible"] for l in lignes):
+		suite = appel(VALIDER, **dict(args, appliquer=1, jeton_lot=r["jeton_lot"]))
+	elif refus:
+		suite = refus[0]["issue"]
+	else:
+		suite = appel("suivre_documents_produit", dossiers=[r["dossier"]], gamme=1)
+	return guider(dict(lot=r["lot"], dossier=r["dossier"], applique=bool(args["appliquer"]),
+		jeton_lot=r.get("jeton_lot"), documents=lignes, totaux=dict(Counter(l["statut"] for l in lignes)),
+		succes=[l["document"] for l in lignes if l["statut"] != "refusé"],
+		echecs=[dict(document=l["document"], raison=l["raison"], issue=l["issue"]) for l in refus],
+		**totaliser(lignes)), suite)
